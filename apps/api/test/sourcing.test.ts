@@ -106,6 +106,15 @@ test('serial numbers: one unit in one place, named on every issue, back only if 
   await a.post(`/sales/invoices/${inv.id}/return`, back(serials('C')))
   assert.match(await a.fails(422, 'POST', `/sales/invoices/${inv.id}/return`, back(serials('C'))), /did not move/)
 
+  // between sites: named when shipped, and again where they turn out good, damaged or missing
+  const shop = (await a.post('/warehouses', { code: 'SH', name: 'فرع', kind: 'store', source_id: 1 })).id
+  const tr = await a.post('/transfers', { from_id: 1, to_id: shop, date: D0, lines: [{ product_id: p, qty: 2 }] }); await a.post(`/transfers/${tr.id}/confirm`)
+  const tl = (await a.get(`/transfers/${tr.id}`)).lines[0].id
+  await a.post(`/transfers/${tr.id}/ship`, { date: D0, lines: [{ line_id: tl, qty: 2, pick: serials('A', 'C') }] })
+  assert.match((await a.get(`/transfers/${tr.id}`)).lines[0].lots, /A, C/)
+  assert.match(await a.fails(422, 'POST', `/transfers/${tr.id}/receive`, { date: D0, lines: [{ line_id: tl, qty: 1, damaged_qty: 1 }] }), /which serial/)
+  await a.post(`/transfers/${tr.id}/receive`, { date: D0, lines: [{ line_id: tl, qty: 1, damaged_qty: 1, codes: { good: serials('C'), damaged: serials('A') } }] })
+
   // two tills selling the same handset: one wins
   const two = await Promise.all([1, 2].map(() => so([{ product_id: p, qty: 1, price: 150 }])))
   const r = await Promise.all(two.map((x) => a.call('POST', `/sales/orders/${x.id}/ship`, { date: D0, lines: [{ order_line_id: x.lines[0].id, qty: 1, pick: serials('D') }] })))

@@ -27,7 +27,7 @@ packaging/android     WebView client for a running server
 3. **Money is `Decimal`/`NUMERIC`, never a float.** Use `prorate()` for partial quantities: taking the last part returns the exact remainder, so no cents are stranded.
 4. **Lock order:** partner → order → invoice → stock (sorted) → number sequence. Use `FOR NO KEY UPDATE`; plain `FOR UPDATE` conflicts with foreign-key checks and causes deadlocks.
 5. **Corrections are new documents** (return, void, reversal). Posted rows are immutable.
-6. **Migrations are append-only:** add `003_*.sql`; never edit one that has been released.
+6. **Migrations are append-only:** add `004_*.sql`; never edit one that has been released. Each one runs in every company's schema.
 7. **Issue through `issue()`**, passing `own` when serving an allocated line. It enforces allocations, open waves, expiry and first-expired-first-out in one place.
 
 ## Supply chain
@@ -36,6 +36,16 @@ packaging/android     WebView client for a running server
 - **Allocation** promises quantity to one order or transfer line. A **wave** freezes allocations, assigns batches and posts every shipment in one transaction; short picks return to free stock.
 - **Requisition progress is derived** from live purchase orders (`requisition_progress`), so cancelling an order reopens the requisition.
 - **Planning** walks sites from stores up to depots, so a depot sees the demand its sites are about to place. It shares an advisory lock with MRP.
+
+- **Serial numbers** are batches of quantity one, so tracing, expiry and recall work the same way. **Quality** holds goods in the blocked site until a decision releases or rejects them. **Bins** only say where stock lies inside a site; they never change quantity or value.
+
+## Companies
+
+Every company is its own PostgreSQL schema with the same tables; `public` holds the first company, the company list and the sessions. A request runs with the search path of the session's company, so no query needs a company filter and none can forget it. Consolidation reads each schema, translates it and drops partners marked as group companies.
+
+## E-invoices
+
+Issued inside the invoice's transaction: UBL XML, TLV QR and a hash that includes the previous invoice's hash. The counter is locked, so the chain has no gaps. Signing and submission to the authority's platform are not implemented.
 
 ## Automatic postings
 
@@ -54,6 +64,11 @@ packaging/android     WebView client for a running server
 | Payroll | Salaries, employer insurance (by cost center) | Net pay, insurance payable |
 | Asset purchase | Fixed assets, input VAT | Payables |
 | Depreciation | Depreciation expense | Accumulated depreciation |
+| Landed cost | Inventory, or cost of sales for the part already sold | Import costs to distribute |
+| Advance received / paid | Bank / supplier advances | Customer advances / bank |
+| Currency revaluation | Unrealised loss, or the balance | The balance, or unrealised gain (reversed the next day) |
+| End-of-service provision | End-of-service expense | End-of-service provision |
+| Till closed | Cash over/short, or cash | Cash, or cash over/short |
 | Approved hours | Project labour | Labour charged to projects |
 
 Revenue is recognised at invoice and cost at delivery, so bill promptly around period ends. Returned goods go back to stock at the cost they left with; purchase returns leave at current average cost and the difference goes to price variance.

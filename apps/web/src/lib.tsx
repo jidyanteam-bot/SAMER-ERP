@@ -34,10 +34,21 @@ export const useSend = (onDone?: (r: any) => void) =>
   })
 
 /** Present only inside the Android app, whose WebView can neither download blobs nor print by itself. */
-export const android = (window as any).SSERPAndroid as { saveFile(name: string, text: string): void; print(): void; changeServer(): void } | undefined
+export const android = (window as any).SSERPAndroid as { saveFile(name: string, text: string): void; saveData?(name: string, mime: string, base64: string): void; print(): void; changeServer(): void } | undefined
+/** Hands a file to the user: a normal download, or the save dialog of the Android app. */
+export async function saveFile(name: string, data: string | Blob, type = 'text/plain') {
+  const blob = typeof data === 'string' ? new Blob([data], { type }) : data
+  if (android?.saveData) {
+    const url = await new Promise<string>((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result as string); r.onerror = fail; r.readAsDataURL(blob) })
+    return android.saveData(name, blob.type || 'application/octet-stream', url.slice(url.indexOf(',') + 1))
+  }
+  if (android) return android.saveFile(name, await blob.text()) // app version 0.2 knows text only
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name })
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+}
 export const printPage = () => (android ? android.print() : print())
 
-export type User = { id: number; name: string; email: string; role: string; permissions: string[] }
+export type User = { id: number; name: string; email: string; role: string; permissions: string[]; company_id: number; companies: { id: number; name: string }[] }
 export const UserContext = createContext<User>(null!)
 export function useCan() {
   const u = useContext(UserContext)
@@ -58,6 +69,7 @@ export const STATUS: Record<string, [...Label, 'good' | 'warn' | 'bad' | 'mute' 
   issued: ['تحت التشغيل', 'In progress', 'warn'], active: ['نشط', 'Active', 'good'], left: ['منتهية خدمته', 'Left', 'mute'], disposed: ['مستبعد', 'Disposed', 'mute'], approved: ['معتمد', 'Approved', 'good'], rejected: ['مرفوض', 'Rejected', 'bad'],
   in_transit: ['بالطريق', 'In transit', 'warn'], ordered: ['صدر به أمر شراء', 'Ordered', 'good'], expired: ['منتهية', 'Expired', 'bad'], near: ['قاربت الانتهاء', 'Expiring soon', 'warn'], fresh: ['صالحة', 'Fresh', 'good'],
   planned: ['مخطط', 'Planned', 'mute'], todo: ['للتنفيذ', 'To do', 'mute'], doing: ['قيد التنفيذ', 'Doing', 'brand'], review: ['مراجعة', 'Review', 'warn'],
+  closed: ['مغلق', 'Closed', 'mute'], awarded: ['تمت الترسية', 'Awarded', 'good'], accepted: ['مقبول', 'Accepted', 'good'], matched: ['مطابق', 'Matched', 'good'], packed: ['جاهز للشحن', 'Packed', 'mute'], shipped: ['مع الناقل', 'With carrier', 'warn'], delivered: ['سُلّم للعميل', 'Delivered', 'good'], returned: ['أعيد', 'Returned', 'bad'], queued: ['في الانتظار', 'Queued', 'warn'], sent: ['أُرسل', 'Sent', 'good'], failed: ['فشل', 'Failed', 'bad'],
   new: ['جديدة', 'New', 'mute'], qualified: ['مؤهلة', 'Qualified', 'brand'], proposal: ['عرض سعر', 'Proposal', 'brand'], negotiation: ['تفاوض', 'Negotiation', 'warn'], won: ['مكسوبة', 'Won', 'good'], lost: ['خاسرة', 'Lost', 'bad'],
 }
 export const ENUM: Record<string, Label> = {
@@ -69,6 +81,8 @@ export const ENUM: Record<string, Label> = {
   buy: ['شراء', 'Buy'], make: ['تصنيع', 'Make'], insert: ['إضافة', 'Create'], update: ['تعديل', 'Update'], delete: ['حذف', 'Delete'],
   payment: ['مقبوضات ومدفوعات', 'Receipts and payments'], payroll: ['رواتب', 'Payroll'], delivery: ['تسليم', 'Delivery'], receipt: ['استلام', 'Receipt'], sale_return: ['مرتجع مبيعات', 'Sales return'], purchase_return: ['مرتجع للمورد (RTV)', 'Return to vendor (RTV)'],
   move: ['نقل', 'Transfer'], damage: ['تسجيل تالف', 'Report damage'], restore: ['إعادة للبيع', 'Restore to stock'], scrap: ['إتلاف', 'Scrap'], depot: ['مستودع رئيسي (Depot)', 'Depot'], warehouse: ['مستودع', 'Warehouse'], store: ['فرع / معرض', 'Store'], transit: ['بالطريق', 'In transit'], blocked: ['محجوز', 'Blocked'],
+  value: ['حسب القيمة', 'By value'], by_qty: ['حسب الكمية', 'By quantity'], weight: ['حسب الوزن', 'By weight'], measure: ['قياس', 'Measurement'], pass: ['مطابق / معيب', 'Pass / fail'], production: ['إنتاج', 'Production'],
+  fixed: ['عدد ثابت', 'Fixed number'], percent: ['نسبة مئوية', 'Percentage'], aql: ['جدول AQL', 'AQL table'], termination: ['إنهاء من صاحب العمل', 'Terminated by employer'], resignation: ['استقالة', 'Resignation'], end_of_contract: ['انتهاء العقد', 'End of contract'], cause: ['فصل لسبب مشروع (م 80)', 'Dismissed for cause (art. 80)'],
   planning: ['التخطيط', 'Planning'], allocation: ['التوزيع', 'Distribution'], assemble: ['تجميع طقم', 'Assemble'], disassemble: ['تفكيك طقم', 'Disassemble'], kit: ['طقم (KD)', 'Kit (KD)'],
   all: ['الكل', 'All'], sale_only: ['أوامر البيع', 'Sales orders'], transfer_only: ['أوامر النقل', 'Transfers'], priority: ['الأولوية أولاً', 'Priority first'], fair: ['حصص متناسبة', 'Fair share'], need: ['حسب الاحتياج', 'By need'], by_sales: ['حسب المبيعات', 'By sales'], equal: ['بالتساوي', 'Equally'],
 }

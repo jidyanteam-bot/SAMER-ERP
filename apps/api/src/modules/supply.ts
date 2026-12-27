@@ -426,7 +426,7 @@ export function supplyRoutes(app: FastifyInstance) {
     const [t] = await sql`update transfers set status = 'confirmed' where id = ${id} and status = 'draft' returning *`
     return t ?? fail('الأمر ليس مسودة', 'The transfer is not a draft')
   })
-  route(app, { method: 'POST', url: '/transfers/:id/ship', perm: write, tag, summary: 'Ship from the source site', body: z.object({ date: zDate.default(today), lines: z.array(z.object({ line_id: zId, qty: zQty })).min(1).optional() }) }, (c) => shipTransfer(c, c.id, c.body))
+  route(app, { method: 'POST', url: '/transfers/:id/ship', perm: write, tag, summary: 'Ship from the source site', body: z.object({ date: zDate.default(today), lines: z.array(z.object({ line_id: zId, qty: zQty, pick: z.array(zCode).max(1000).optional() })).min(1).optional() }) }, (c) => shipTransfer(c, c.id, c.body))
   route(app, { method: 'POST', url: '/transfers/:id/receive', perm: write, tag, summary: 'Receive: good, damaged and missing quantities', body: zReceive }, (c) => receiveTransfer(c, c.id, c.body))
   route(app, { method: 'POST', url: '/transfers/:id/cancel', perm: write, tag, summary: 'Cancel, or close the unshipped remainder' }, async ({ sql, id }) => {
     const t = await lockTransfer(sql, id)

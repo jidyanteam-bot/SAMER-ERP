@@ -37,7 +37,7 @@ const months = [5, 4, 3, 2, 1, 0].map((k) => { const d = new Date(Date.UTC(Y, M 
 const start = monthStart(...months[0]!)
 const cap = (d: string) => (d > today() ? today() : d)
 
-await a('PUT', '/settings', { company: { name: 'شركة الأثاث الحديث (بيانات تجريبية)', tax_number: '300000000000003', address: 'الرياض', phone: '0110000000' } })
+await a('PUT', '/settings', { company: { name: 'شركة الأثاث الحديث (بيانات تجريبية)', tax_number: '300000000000003', address: 'الرياض، حي العليا، شارع التحلية', phone: '0110000000', street: 'شارع التحلية', building: '7421', district: 'العليا', city: 'الرياض', postal: '12241', cr_number: '1010000000', gln: '6281000000006' }, einvoicing: true })
 await a('POST', '/currencies', { code: 'USD', name: 'دولار أمريكي', rate: 3.75 })
 await a('POST', '/currencies', { code: 'EUR', name: 'يورو', rate: 4.1 })
 const cc: number[] = []
@@ -156,6 +156,52 @@ const po = await a('POST', '/purchases/orders', { partner_id: wood, warehouse_id
 await a('POST', `/purchases/orders/${po.id}/confirm`)
 await a('POST', '/leaves', { employee_id: staff[3], type: 'annual', from_date: addDays(today(), 10), to_date: addDays(today(), 14), reason: 'إجازة عائلية' })
 for (const [title, company, stage, probability, expected_value] of [['تجهيز فرع جدة', 'مقاهي السحاب', 'proposal', 60, 85000], ['أثاث قاعات تدريب', 'أكاديمية رواد', 'qualified', 35, 140000], ['مكاتب المقر الجديد', 'بنك الخليج الرقمي', 'negotiation', 75, 320000], ['استفسار كراسي', 'عيادات الشفاء', 'new', 10, 18000]]) await a('POST', '/opportunities', { title, company, stage, probability, expected_value, expected_close: addDays(today(), 30) })
+
+// sourcing: a price list, a supplier contract, a quotation round and freight on an import
+const retail = await add('/price-lists', { name: 'أسعار المعرض (شاملة الضريبة)', currency: 'SAR', includes_tax: true, lines: [{ product_id: chair, price: 749 }, { product_id: chair, min_qty: 10, price: 699 }, { product_id: polish, price: 45 }, { product_id: desk, price: 1899 }] })
+const contract = await add('/contracts', { partner_id: metal, start_date: today(), end_date: addDays(today(), 365), currency: 'SAR', notes: 'توريد سنوي', lines: [{ product_id: leg, price: 57, committed_qty: 600 }, { product_id: leg, min_qty: 100, price: 54 }] })
+await cfo('POST', `/contracts/${contract}/activate`)
+const steel = await partner('S-005', 'Gulf Steel Works', 'supplier', { currency: 'USD' })
+const rfq = await add('/rfqs', { warehouse_id: 1, due_date: addDays(today(), 7), notes: 'التسليم على دفعتين', suppliers: [metal, steel, wood], lines: [{ product_id: leg, qty: 200 }, { product_id: varnish, qty: 80 }] })
+const [q1, q2] = (await a('GET', `/rfqs/${rfq}`)).lines.map((l: any) => l.id)
+await a('POST', `/rfqs/${rfq}/quote`, { partner_id: metal, currency: 'SAR', lead_days: 7, prices: [{ rfq_line_id: q1, price: 56 }, { rfq_line_id: q2, price: 35 }] })
+await a('POST', `/rfqs/${rfq}/quote`, { partner_id: steel, currency: 'USD', lead_days: 21, valid_until: addDays(today(), 30), prices: [{ rfq_line_id: q1, price: 13.9 }] })
+const [import1] = (await a('GET', '/landed-costs/receipts')).filter((r: any) => r.partner === 'Euro Office GmbH')
+await a('POST', '/landed-costs', { memo: 'شحن بحري وتخليص', amount: 2400, shipments: [import1.id] })
+await a('POST', '/purchases/invoices', { partner_id: land, date: today(), external_ref: 'FRT-118', lines: [{ description: 'شحن بحري وتخليص', account_id: acc['2117'], price: 2400, tax_id: 1 }] })
+// serial numbers, bins, quality and a carrier
+const lamp = await product('TR-LAMP', 'مصباح مكتبي ذكي', 'goods', 'قطعة', 140, 320, { supplier_id: world, track_serials: true, weight: 1.4, barcode: '6281000000021' })
+const order = async (partner_id: number, lines: any[]) => { const o = await a('POST', '/purchases/orders', { partner_id, warehouse_id: 1, date: today(), lines }); if ((await a('POST', `/purchases/orders/${o.id}/confirm`)).status === 'pending') await cfo('POST', `/purchases/orders/${o.id}/approve`); return a('GET', `/purchases/orders/${o.id}`) }
+const lo = await order(wood, [{ product_id: lamp, qty: 24 }])
+await a('POST', `/purchases/orders/${lo.id}/ship`, { delivery_note: 'DN-601', lines: [{ order_line_id: lo.lines[0].id, qty: 24, lots: Array.from({ length: 24 }, (_, i) => ({ code: `LMP-${String(1001 + i)}`, qty: 1 })) }] })
+for (const [warehouse_id, aisle, bays, levels] of [[1, 'A', 4, 3], [1, 'B', 3, 3], [2, 'S', 2, 2]]) await a('POST', '/bins/generate', { warehouse_id, aisle, bays, levels })
+const bins = Object.fromEntries((await a('GET', '/bins?warehouse_id=1&limit=100')).rows.map((b: any) => [b.code, b.id])), waiting = await a('GET', '/putaway?warehouse_id=1')
+const shelf = (p: number, bin: string, lines = 99) => waiting.filter((x: any) => x.product_id === p).slice(0, lines).map((x: any) => ({ product_id: p, lot_id: x.lot_id, to_bin_id: bins[bin], qty: x.qty }))
+await a('POST', '/putaway', { warehouse_id: 1, lines: [...shelf(polish, 'A-01-2'), ...shelf(chair, 'B-02-1'), ...shelf(lamp, 'A-02-1', 16)] })
+await a('POST', '/quality/plans', { product_id: varnish, sampling: 'fixed', sample_value: 3, lines: [{ name: 'اللزوجة', kind: 'measure', min: 85, max: 95, unit: 'KU' }, { name: 'سلامة العبوة', kind: 'pass' }] })
+for (const [n, done] of [[60, true], [45, false]] as const) {
+  const o = await order(wood, [{ product_id: varnish, qty: n }])
+  await a('POST', `/purchases/orders/${o.id}/ship`, {})
+  if (!done) continue
+  const { id } = (await a('GET', '/quality/inspections?status=open')).rows[0], { results } = await a('GET', `/quality/inspections/${id}`)
+  await a('POST', `/quality/inspections/${id}/decide`, { accepted_qty: n, results: results.map((r: any) => (r.kind === 'measure' ? { id: r.id, low: 88, high: 92 } : { id: r.id, failed: 0 })) })
+}
+const carrier = await add('/carriers', { code: 'FAST', name: 'الناقل السريع', phone: '920000000', tracking_url: 'https://example.com/track?id={no}' })
+const dn = (await a('GET', '/shipments?kind=delivery&limit=2')).rows
+for (const [i, s] of dn.entries()) { const p = await a('POST', `/shipments/${s.id}/parcels`, { carrier_id: carrier, boxes: 2 + i, weight: 34, cost: 60, tracking_no: `FS${88120 + i}` }); await a('POST', `/parcels/${p.id}/status`, { status: 'shipped' }); if (i) await a('POST', `/parcels/${p.id}/status`, { status: 'delivered' }) }
+// the showroom till
+const walkin = await partner('C-000', 'عميل نقدي', 'customer', { payment_days: 0 })
+const till = await add('/pos/registers', { code: 'POS-1', name: 'كاشير المعرض', warehouse_id: 2, customer_id: walkin, cash_account_id: acc['1101'], card_account_id: bank, price_list_id: retail })
+const cashier = await as('sales'), shift = await cashier('POST', '/pos/sessions', { register_id: till, opening_cash: 500 })
+for (const [lines, card] of [[[{ product_id: polish, qty: 2 }], 0], [[{ product_id: chair, qty: 1 }], 749], [[{ product_id: polish, qty: 1 }, { product_id: chair, qty: 1 }], 500]] as const) await cashier('POST', '/pos/sales', { session_id: shift.id, lines, card, tendered: 500 })
+// treasury: an advance, a bank statement partly matched, and foreign balances at last month's end
+await a('POST', '/payments', { direction: 'in', partner_id: customers[1], date: today(), bank_account_id: bank, currency: 'SAR', amount: 15000, advance: true, reference: 'دفعة مقدمة' })
+const booked = (await a('GET', `/bank/ledger?account_id=${bank}`)).filter((l: any) => l.payment).slice(0, 14)
+await a('POST', '/bank/import', { account_id: bank, content: ['Date,Description,Reference,Amount', ...booked.map((l: any) => `${l.date},${l.payment} ${l.partner},${l.payment},${l.amount}`), `${today()},رسوم إدارة الحساب,,-57.50`, `${today()},إيداع نقدي غير معروف,,1200.00`].join('\n') })
+const lastEnd = addDays(monthStart(Y, M), -1)
+if ((await a('GET', `/fx/exposure?date=${lastEnd}`)).length) await cfo('POST', '/fx/revaluations', { date: lastEnd, rates: { EUR: 4.18 } }).catch(() => {})
+// what the staff would be owed if they left
+await cfo('POST', '/eos/provision', { year: Number(lastEnd.slice(0, 4)), month: Number(lastEnd.slice(5, 7)) })
 
 const bad = (await a('GET', '/reports/integrity')).filter((r: any) => !r.ok)
 if (bad.length) throw new Error(`Demo data does not reconcile: ${JSON.stringify(bad)}`)

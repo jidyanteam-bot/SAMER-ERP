@@ -39,8 +39,13 @@
   .grid-table td { @apply px-3 py-2.5 border-b border-line align-top; }
   .grid-table tbody tr:last-child td { @apply border-b-0; }
   .grid-table .end { @apply text-end whitespace-nowrap; }
+  .grid-table .num { white-space: nowrap; }
+  .receipt { width: 72mm; max-width: 100%; }
 }
 @media print {
+  html:has(.receipt) { font-size: 12px; }
+  html:has(.receipt) main { padding: 0; }
+
   .no-print { display: none !important; }
   body { background: #fff; color: #000; }
   .card { border: 0; }

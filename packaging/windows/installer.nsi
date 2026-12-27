@@ -19,10 +19,10 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Arabic"
 !insertmacro MUI_LANGUAGE "English"
-VIProductVersion "0.2.0.0"
+VIProductVersion "0.3.0.0"
 VIAddVersionKey ProductName "SS ERP"
 VIAddVersionKey FileDescription "SS ERP Setup"
-VIAddVersionKey FileVersion "0.2.0"
+VIAddVersionKey FileVersion "0.3.0"
 VIAddVersionKey LegalCopyright "Apache-2.0"
 
 Function .onInit
@@ -56,7 +56,7 @@ Section "SS ERP"
   CreateShortcut "$DESKTOP\SS ERP.lnk" "$INSTDIR\SS ERP.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "${KEY}" DisplayName "SS ERP"
-  WriteRegStr HKLM "${KEY}" DisplayVersion "0.2.0"
+  WriteRegStr HKLM "${KEY}" DisplayVersion "0.3.0"
   WriteRegStr HKLM "${KEY}" DisplayIcon "$INSTDIR\SS ERP.exe"
   WriteRegStr HKLM "${KEY}" UninstallString '"$INSTDIR\uninstall.exe"'
 SectionEnd

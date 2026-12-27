@@ -2,18 +2,23 @@ package com.sserp.app;
 
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Intent;
 import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.Bundle;
 import android.print.PrintAttributes;
 import android.print.PrintManager;
+import android.provider.MediaStore;
 import android.text.InputType;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
 import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -33,7 +38,8 @@ public class MainActivity extends Activity {
   private FrameLayout root;
   private WebView web;
   private String server; // scheme://host[:port]
-  private String pendingFile;
+  private byte[] pendingFile;
+  private ValueCallback<Uri[]> chooser;
   private boolean failed;
 
   @Override protected void onCreate(Bundle state) {
@@ -129,6 +135,21 @@ public class MainActivity extends Activity {
         if (!url.startsWith("http") || !origin(Uri.parse(url)).equals(server)) v.stopLoading();
       }
     });
+    web.setWebChromeClient(new WebChromeClient() {
+      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams params) {
+        if (chooser != null) chooser.onReceiveValue(null);
+        chooser = done;
+        Photo.file(MainActivity.this).delete();
+        Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, Photo.URI).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        camera.setClipData(ClipData.newRawUri("", Photo.URI));
+        Intent files = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(params.isCaptureEnabled() ? "image/*" : "*/*");
+        try {
+          if (params.isCaptureEnabled()) try { startActivityForResult(camera, 2); return true; } catch (ActivityNotFoundException e) { /* no camera app: offer the gallery */ }
+          startActivityForResult(Intent.createChooser(files, null).putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera }), 2);
+        } catch (ActivityNotFoundException e) { chooser = null; return false; }
+        return true;
+      }
+    });
     java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(web.getSettings().getUserAgentString());
     if (m.find() && Integer.parseInt(m.group(1)) < 111) { // the interface needs a 2023 or newer engine
       askServer("متصفح النظام على هذا الجهاز قديم. حدّث «Android System WebView» و«Chrome» من متجر Play ثم أعد المحاولة.");
@@ -144,10 +165,16 @@ public class MainActivity extends Activity {
   @Override protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
 
   @Override protected void onActivityResult(int request, int result, Intent data) {
+    if (request == 2 && chooser != null) { // null tells the page that nothing was chosen; otherwise the next choice never opens
+      Uri[] picked = result == RESULT_OK && data != null ? WebChromeClient.FileChooserParams.parseResult(result, data) : null;
+      if (result == RESULT_OK && picked == null && Photo.file(this).length() > 0) picked = new Uri[] { Photo.URI };
+      chooser.onReceiveValue(picked);
+      chooser = null;
+    }
     if (request != 1) return;
     if (result == RESULT_OK && data != null && data.getData() != null && pendingFile != null) {
       try (OutputStream o = getContentResolver().openOutputStream(data.getData())) {
-        o.write(pendingFile.getBytes(StandardCharsets.UTF_8));
+        o.write(pendingFile);
         Toast.makeText(this, "تم الحفظ", Toast.LENGTH_SHORT).show();
       } catch (Exception e) { Toast.makeText(this, "تعذر الحفظ", Toast.LENGTH_LONG).show(); }
     }
@@ -155,10 +182,12 @@ public class MainActivity extends Activity {
   }
 
   private class Bridge {
-    @JavascriptInterface public void saveFile(String name, String content) {
+    @JavascriptInterface public void saveFile(String name, String content) { save(name, "text/csv", content.getBytes(StandardCharsets.UTF_8)); }
+    @JavascriptInterface public void saveData(String name, String type, String base64) { save(name, type, Base64.decode(base64, Base64.DEFAULT)); }
+    private void save(String name, String type, byte[] content) {
       runOnUiThread(() -> {
         pendingFile = content;
-        try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/csv").putExtra(Intent.EXTRA_TITLE, name), 1); }
+        try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name), 1); }
         catch (ActivityNotFoundException e) { Toast.makeText(MainActivity.this, "تعذر الحفظ", Toast.LENGTH_LONG).show(); }
       });
     }

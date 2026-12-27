@@ -7,6 +7,8 @@ import { createCompanySchema } from '../migrate.ts'
 
 const home = (c: { user: { company: { id: number } } }) => { if (c.user.company.id !== 1) fail('يُدار هذا من الشركة الرئيسية', 'This is managed in the main company', 403) }
 
+const f2 = (v: ReturnType<typeof D>) => (v.isZero() ? '0.00' : v.toFixed(2)) // never "-0.00"
+
 export function companyRoutes(app: FastifyInstance) {
   const tag = 'Companies'
   route(app, { method: 'GET', url: '/companies', perm: 'admin:read', tag, summary: 'Companies of the group' }, async ({ sql }) => {
@@ -82,8 +84,8 @@ export function companyRoutes(app: FastifyInstance) {
         if (goods) put(income, acc.get(map.get('cogs')!)!, null, v.neg()); else pnlGap = pnlGap.plus(sale ? v : v.neg())
       }
     }
-    const rows = (m: Map<string, Row>) => [...m.values()].sort((a, b) => (a.code || '3~').localeCompare(b.code || '3~')).map((r) => ({ ...r, elimination: r.elimination.toFixed(2), total: r.total.toFixed(2) }))
+    const rows = (m: Map<string, Row>) => [...m.values()].sort((a, b) => (a.code || '3~').localeCompare(b.code || '3~')).map((r) => ({ ...r, elimination: f2(r.elimination), total: f2(r.total) }))
     const net = sum([...income.values()].map((r) => r.total)).neg()
-    return { companies, skipped, currency: base, income: rows(income), balance: rows(balance), net: net.toFixed(2), unmatched_balance: balanceGap.toFixed(2), unmatched_income: pnlGap.neg().toFixed(2) }
+    return { companies, skipped, currency: base, income: rows(income), balance: rows(balance), net: f2(net), unmatched_balance: f2(balanceGap), unmatched_income: f2(pnlGap.neg()) }
   })
 }

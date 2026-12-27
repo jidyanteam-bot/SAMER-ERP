@@ -21,8 +21,25 @@ export const REPORTS: Record<string, Report> = {
   aging: { title: ['أعمار الذمم', 'Aging'], params: ['side'], url: (p) => `/reports/aging?side=${p.side}`, cols: [{ key: 'code', label: ['الرمز', 'Code'] }, { key: 'name', label: ['الطرف', 'Partner'] }, m('current', 'غير مستحق', 'Not due'), m('d30', '1–30', '1–30'), m('d60', '31–60', '31–60'), m('d90', '61–90', '61–90'), m('older', '+90', '90+'), m('total', 'الإجمالي', 'Total')], foot: ['current', 'd30', 'd60', 'd90', 'older', 'total'] },
   vat: { title: ['الإقرار الضريبي', 'VAT return'], params: ['from', 'to'], url: (p) => `/reports/vat${query({ from: p.from, to: p.to })}`, rows: (d) => d.rows, view: (d) => <><div className="grid sm:grid-cols-3 gap-3 p-3"><Stat label={['ضريبة المخرجات', 'Output VAT']} value={money(d.output)} /><Stat label={['ضريبة المدخلات', 'Input VAT']} value={money(d.input)} /><Stat label={['المستحق', 'Payable']} value={money(d.payable)} /></div><Table rows={d.rows} cols={[{ key: 'side', label: ['الجانب', 'Side'], render: (r) => r.side === 'sale' ? t(['مبيعات', 'Sales']) : t(['مشتريات', 'Purchases']) }, { key: 'tax_rate', label: ['النسبة', 'Rate'], type: 'pct' }, m('net', 'الوعاء', 'Taxable'), m('tax', 'الضريبة', 'Tax')]} /></> },
   'cost-centers': { title: ['ربحية مراكز التكلفة', 'Cost center results'], params: ['from', 'to'], url: (p) => `/reports/cost-centers${query({ from: p.from, to: p.to })}`, cols: [{ key: 'code', label: ['الرمز', 'Code'] }, { key: 'name', label: ['المركز', 'Center'] }, m('income', 'الإيراد', 'Income'), m('expense', 'المصروف', 'Expense'), m('net', 'الصافي', 'Net')], foot: ['income', 'expense', 'net'] },
+  consolidated: { title: ['القوائم الموحدة للمجموعة', 'Consolidated statements'], params: ['from', 'to'], url: (p) => `/reports/consolidated${query({ from: p.from, to: p.to })}`, rows: (d) => [...d.income, ...d.balance].map((r: Row) => ({ code: r.code, name: r.name, ...Object.fromEntries(d.companies.map((c: Row) => [c.name, r.by[c.id] ?? '0.00'])), elimination: r.elimination, total: r.total })), view: (d) => <Group d={d} /> },
   budget: { title: ['الموازنة مقابل الفعلي', 'Budget vs actual'], params: ['year'], url: (p) => `/reports/budget?year=${p.year}`, cols: [...acc, { key: 'cost_center', label: ['المركز', 'Center'] }, m('budget', 'الموازنة', 'Budget'), m('actual', 'الفعلي', 'Actual'), m('remaining', 'المتبقي', 'Remaining'), { key: 'used_pct', label: ['المستهلك', 'Used'], type: 'pct' }] },
   'cash-flow': { title: ['حركة النقدية', 'Cash movements'], params: ['from', 'to'], url: (p) => `/reports/cash-flow${query({ from: p.from, to: p.to })}`, rows: (d) => d.rows, view: (d) => <><div className="grid grid-cols-2 gap-3 p-3"><Stat label={['رصيد أول', 'Opening']} value={money(d.opening)} /><Stat label={['رصيد آخر', 'Closing']} value={money(d.closing)} /></div><Table rows={d.rows} cols={[{ key: 'source', label: ['المصدر', 'Source'], render: (r) => ENUM[r.source] ? t(ENUM[r.source]!) : r.source }, m('inflow', 'داخل', 'In'), m('outflow', 'خارج', 'Out'), m('net', 'الصافي', 'Net')]} /></> },
+}
+
+/** One column per company, then what the companies owe each other taken out, then the group. */
+function Group({ d }: { d: Row }) {
+  const cols: Col[] = [...acc, ...d.companies.map((c: Row): Col => ({ key: `c${c.id}`, label: [c.name, c.name], render: (r) => <span className="num">{money(r.by[c.id] ?? 0)}</span>, type: 'money' })), m('elimination', 'استبعاد البيني', 'Intercompany'), { ...m('total', 'المجموعة', 'Group'), render: (r) => <b className="num">{money(r.total)}</b> }]
+  const gap = Number(d.unmatched_balance) || Number(d.unmatched_income)
+  return (
+    <>
+      <div className="grid sm:grid-cols-3 gap-3 p-3"><Stat label={['صافي ربح المجموعة', 'Group net profit']} value={`${money(d.net)} ${d.currency}`} /><Stat label={['فرق أرصدة بين الشركات', 'Intercompany balances that differ']} value={money(d.unmatched_balance)} tone={Number(d.unmatched_balance) ? 'text-bad' : 'text-good'} /><Stat label={['فرق تعاملات بين الشركات', 'Intercompany trade that differs']} value={money(d.unmatched_income)} tone={Number(d.unmatched_income) ? 'text-bad' : 'text-good'} /></div>
+      {gap ? <p className="px-3 text-warn">{t(['سجلت إحدى الشركات فاتورة لم تسجلها الأخرى؛ طابق كشف الحساب بينهما.', 'One company booked an invoice the other has not; compare their account statements.'])}</p> : null}
+      {d.skipped.length > 0 && <p className="px-3 text-warn">{t(['لا تملك صلاحية على دفاتر', 'You have no access to the books of'])}: {d.skipped.join('، ')}</p>}
+      <p className="px-3 pt-2 text-mute">{t(['المدين موجب والدائن سالب. تُحوّل دفاتر كل شركة بسعر الصرف المسجل اليوم.', 'Debits are positive, credits negative. Each company is translated at the stored rate.'])}</p>
+      <h3 className="font-semibold px-3 pt-4 pb-1">{t(['قائمة الدخل', 'Income statement'])}</h3><Table rows={d.income} cols={cols} />
+      <h3 className="font-semibold px-3 pt-4 pb-1">{t(['المركز المالي', 'Balance sheet'])}</h3><Table rows={d.balance} cols={cols} />
+    </>
+  )
 }
 
 export function ReportPage({ id }: { id: string }) {

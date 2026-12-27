@@ -9,7 +9,7 @@ const name = z.string().trim().min(1).max(200)
 const code = z.string().trim().min(1).max(40)
 const text = z.string().max(2000).nullish()
 const active = z.boolean().default(true)
-const oq = z.union([zQty, z.literal('0'), z.literal(0).transform(() => '0')]).default('0')
+const oq = zPrice.default('0')
 
 type Resource = { url: string; table: string; mod: string; tag: string; schema: z.ZodObject; search: string[]; filters?: string[]; order?: string; view?: (sql: Tx) => any; before?: (c: Ctx, body: Row, old?: boolean) => Promise<void> } // before: also sees the row being replaced (old = true)
 

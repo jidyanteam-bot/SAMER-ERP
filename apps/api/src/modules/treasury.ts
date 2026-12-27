@@ -93,7 +93,7 @@ async function exposure(sql: Tx, date: string, given: Record<string, string>) {
     union all
     select y.advance_side, y.currency, s.sign * y.unallocated, s.sign * y.unallocated_base from payments y cross join lateral (select case when (y.direction = 'in') = (y.advance_side = 'sale') then -1 else 1 end as sign) s where y.status = 'posted' and y.unallocated > 0 and y.date <= ${date} and y.currency <> ${base}) x
     group by 1, 2 having sum(fc) <> 0 or sum(carried) <> 0 order by 1 desc, 2`
-  return rows.map((r) => { const rate = rates[r.currency]!, value = r2(D(r.fc).times(rate)); return { ...r, rate, value: value.toFixed(2), gain: value.minus(r.carried).times(r.side === 'sale' ? 1 : -1).toFixed(2) } as Row })
+  return rows.map((r) => { const rate = rates[r.currency]!, value = r2(D(r.fc).times(rate)); return { ...r, rate, value: value.toFixed(2), gain: (r.side === 'sale' ? value.minus(r.carried) : D(r.carried).minus(value)).toFixed(2) } as Row })
 }
 const zRates = z.record(z.string().regex(/^[A-Z]{3}$/), zRate).default({})
 

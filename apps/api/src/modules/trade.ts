@@ -448,7 +448,7 @@ export function tradeRoutes(app: FastifyInstance) {
       const partner = await one(sql, sql`select name, tax_number, address, phone, email from partners where id = ${inv.partner_id}`)
       return {
         ...inv, partner_info: partner,
-        lines: await sql`select l.*, p.sku, a.code as account_code from invoice_lines l left join products p on p.id = l.product_id left join accounts a on a.id = l.account_id where invoice_id = ${id} order by l.id`,
+        lines: await sql`select l.*, p.sku, p.track_lots, p.track_serials, a.code as account_code from invoice_lines l left join products p on p.id = l.product_id left join accounts a on a.id = l.account_id where invoice_id = ${id} order by l.id`,
         einvoice: (await sql`select icv, uuid, hash, qr from einvoices where invoice_id = ${id}`)[0] ?? null,
         qr: side === 'sale' ? await invoiceQr(sql, inv) : null,
         payments: await sql`select p.number, a.date, p.status, a.amount from payment_allocations a join payments p on p.id = a.payment_id where a.invoice_id = ${id} order by p.id`,

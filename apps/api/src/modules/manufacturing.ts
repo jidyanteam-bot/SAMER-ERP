@@ -73,11 +73,11 @@ export function manufacturingRoutes(app: FastifyInstance) {
     return bom
   })
 
-  const orders = (sql: Tx) => sql`select m.*, p.sku, p.name as product, p.uom, w.name as warehouse from production_orders m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id`
+  const orders = (sql: Tx) => sql`select m.*, p.sku, p.name as product, p.uom, p.track_serials, w.name as warehouse from production_orders m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id`
   route(app, { method: 'GET', url: '/production', perm: read, tag, summary: 'Production orders', query: zList }, ({ sql, query }) => list(sql, orders(sql), query, { search: ['number', 'sku', 'product'], filters: ['status'] }))
   route(app, { method: 'GET', url: '/production/:id', perm: read, tag, summary: 'Production order' }, async ({ sql, id }) => {
     const m = await one(sql, sql`select * from (${orders(sql)}) x where id = ${id}`)
-    return { ...m, components: await sql`select c.*, p.sku, p.name as product, p.uom, coalesce(b.qty, 0) as on_hand from production_components c join products p on p.id = c.product_id left join stock_balances b on b.product_id = c.product_id and b.warehouse_id = ${m.warehouse_id} where production_id = ${id} order by c.id` }
+    return { ...m, components: await sql`select c.*, p.sku, p.name as product, p.uom, p.track_lots, p.track_serials, coalesce(b.qty, 0) as on_hand from production_components c join products p on p.id = c.product_id left join stock_balances b on b.product_id = c.product_id and b.warehouse_id = ${m.warehouse_id} where production_id = ${id} order by c.id` }
   })
   route(app, { method: 'POST', url: '/production', perm: write, tag, summary: 'Create production order', body: zProduction }, (c) => createProduction(c, c.body))
   route(app, { method: 'POST', url: '/production/:id/cancel', perm: write, tag, summary: 'Cancel draft' }, async ({ sql, id }) => {

@@ -57,3 +57,8 @@ test('duplicate supplier invoice is rejected', async () => {
   await a.fails(409, 'POST', '/purchases/invoices', b)
   await a.fails(422, 'POST', '/purchases/invoices', { ...b, external_ref: 'D2', lines: [{ ...b.lines[0], account_id: m.acc['1110'] }] })
 })
+
+test('master data: what a form reads back can be saved unchanged', async () => {
+  const { id } = await a.post('/products', { sku: 'SAVE', name: 'صنف', type: 'goods' })
+  for (const [url, pick] of [['/products?q=SAVE', id]] as const) { const row = (await a.get(url)).rows.find((x: any) => x.id === pick); await a.put(`/products/${pick}`, row) }
+})

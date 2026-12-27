@@ -4,7 +4,7 @@ import { createServer } from 'node:net'
 import { after, before, test } from 'node:test'
 import { assertIntegrity, bal, client, db, login, masters, start, user, type Client } from './helpers.ts'
 
-const { addDays, today } = await import('../src/core.ts')
+const { today } = await import('../src/core.ts')
 const { qrTlv } = await import('../src/modules/einvoice.ts')
 const { eosAward, serviceYears } = await import('../src/modules/eos.ts')
 const { readStatement } = await import('../src/modules/treasury.ts')
@@ -223,7 +223,7 @@ test('companies: separate books, one sign-in, group report without internal trad
   const g = await a.get('/reports/consolidated?from=2026-01-01&to=2026-12-31'), row = (code: string) => g.balance.find((r: any) => r.code === code)
   assert.deepEqual([g.net, g.unmatched_balance, g.unmatched_income], [before.net, '0.00', '0.00'])
   assert.deepEqual([row('2110').by[co.id], row('2110').elimination], ['-375.00', '375.00'])
-  assert.equal(g.balance.reduce((s: number, r: any) => s + Number(r.total), 0).toFixed(2), '0.00')
+  assert.ok(Math.abs(g.balance.reduce((s: number, r: any) => s + Number(r.total), 0)) < 0.005)
   assert.deepEqual((await clerk.get('/reports/consolidated?from=2026-01-01&to=2026-12-31')).skipped, ['الفرع التجاري'])
   await assertIntegrity(a); await assertIntegrity(b)
   // requests of both companies share the same connections and must never mix

@@ -1,7 +1,7 @@
 import { ArrowDownToLine, ChevronLeft, ChevronRight, Plus, Search, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { ENUM, STATUS, android, api, money, nameOf, qty, query, t, today, useApi, useLookups, useSend, whole, type Label, type Row } from './lib.tsx'
+import { ENUM, STATUS, api, money, nameOf, qty, query, saveFile, t, today, useApi, useLookups, useSend, whole, type Label, type Row } from './lib.tsx'
 
 // ───────────── Small pieces ─────────────
 export const Badge = ({ s }: { s: string }) => {
@@ -75,9 +75,7 @@ export function downloadCsv(name: string, cols: Col[], rows: readonly Row[]) {
   // leading = + - @ would run as a formula in a spreadsheet
   const esc = (v: any) => { let s = String(v ?? ''); if (/^[=+\-@\t]/.test(s) && Number.isNaN(Number(s))) s = `'${s}`; return `"${s.replaceAll('"', '""')}"` }
   const text = '\ufeff' + [cols.map((c) => esc(t(c.label))), ...rows.map((r) => cols.map((c) => esc(c.type === 'enum' && ENUM[r[c.key]] ? t(ENUM[r[c.key]]!) : c.type === 'status' && STATUS[r[c.key]] ? cellText(r[c.key]) : nameOf(r, c.key))))].map((l) => l.join(',')).join('\r\n')
-  if (android) return android.saveFile(`${name}-${today()}.csv`, text)
-  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: `${name}-${today()}.csv` })
-  a.click(); URL.revokeObjectURL(a.href)
+  void saveFile(`${name}-${today()}.csv`, text, 'text/csv')
 }
 const cellText = (s: string) => t([STATUS[s]![0], STATUS[s]![1]])
 
@@ -129,7 +127,7 @@ export function List({ url, cols, filters = [], onRow, actions, name }: { url: s
 export type Field = {
   key: string; label: Label; type?: 'text' | 'number' | 'date' | 'select' | 'bool' | 'textarea' | 'lines' | 'password' | 'month'
   options?: string[] | ((l: Record<string, Row[]>, form: Row) => Row[]) // enum keys, or rows from lookups
-  valueKey?: string; required?: boolean; def?: any; full?: boolean; fields?: Field[]; min?: number; hint?: Label
+  valueKey?: string; required?: boolean; def?: any; full?: boolean; fields?: Field[]; min?: number; hint?: Label; placeholder?: Label
   show?: (form: Row) => boolean
   onPick?: (row: Row, line: Row) => Row // copy defaults from the chosen record
 }
@@ -176,7 +174,7 @@ function Input({ f, form, set, id }: { f: Field; form: Row; set: (patch: Row) =>
   if (f.type === 'bool') return <input id={id} type="checkbox" className="size-4 accent-brand" checked={!!v} onChange={(e) => set({ [f.key]: e.target.checked })} />
   if (f.type === 'textarea') return <textarea id={id} className="field" value={v ?? ''} onChange={(e) => set({ [f.key]: e.target.value })} />
   const type = f.type ?? 'text'
-  return <input id={id} aria-label={label} className={`field ${type === 'number' ? 'num text-end' : ''}`} type={type} step={type === 'number' ? 'any' : undefined} min={type === 'number' ? f.min ?? 0 : undefined} required={f.required} value={v ?? ''} onChange={(e) => set({ [f.key]: e.target.value })} />
+  return <input id={id} aria-label={label} placeholder={f.placeholder && t(f.placeholder)} className={`field ${type === 'number' ? 'num text-end' : ''}`} type={type} step={type === 'number' ? 'any' : undefined} min={type === 'number' ? f.min ?? 0 : undefined} required={f.required} value={v ?? ''} onChange={(e) => set({ [f.key]: e.target.value })} />
 }
 
 const blank = (fields: Field[]): Row => Object.fromEntries(fields.map((f) => [f.key, f.type === 'lines' ? [blank(f.fields!)] : typeof f.def === 'function' ? f.def() : f.def ?? (f.type === 'bool' ? false : f.type === 'date' && f.required ? today() : f.type === 'select' && Array.isArray(f.options) && f.required ? f.options[0] : null)]))
@@ -238,20 +236,20 @@ export function Action({ label, path, body, fields, main, bad, confirm, onDone, 
   )
 }
 
-export type Resource = { title: Label; add?: Label; url: string; cols: Col[]; fields?: Field[]; write?: string | string[]; edit?: boolean; filters?: Filter[]; to?: (r: Row) => string; wide?: boolean; idKey?: string; actions?: (r: Row) => ReactNode; extra?: ReactNode; note?: Label }
+export type Resource = { title: Label; add?: Label; url: string; cols: Col[]; fields?: Field[]; write?: string | string[]; edit?: boolean | ((r: Row) => boolean); transform?: (b: Row) => unknown; filters?: Filter[]; to?: (r: Row) => string; wide?: boolean; idKey?: string; actions?: (r: Row) => ReactNode; extra?: ReactNode; note?: Label }
 /** List + create/edit form for one kind of record, described by data. */
 export function ResourcePage({ r, can }: { r: Resource; can: (p?: string) => boolean }) {
   const [edit, setEdit] = useState<Row | null>(null)
   const go = useNavigate()
   const writable = r.fields && [r.write].flat().some((p) => can(p))
-  const editable = writable && r.edit !== false
+  const editable = writable && r.edit !== false, open = typeof r.edit === 'function' ? (x: Row) => { if ((r.edit as (r: Row) => boolean)(x)) setEdit(x) } : setEdit
   const id = r.idKey ?? 'id'
   return (
     <>
       <Title sub={r.note && t(r.note)} actions={<>{r.extra}{writable && <button className="btn btn-main" onClick={() => setEdit({})}><Plus size={16} />{t(r.add ?? ['إضافة', 'New'])}</button>}</>}>{t(r.title)}</Title>
-      <List key={r.url} url={r.url} cols={r.cols} filters={r.filters} name={r.url.slice(1).split('?')[0]!.replaceAll('/', '-')} onRow={r.to ? (x) => go(r.to!(x)) : editable ? setEdit : undefined} actions={r.actions} />
+      <List key={r.url} url={r.url} cols={r.cols} filters={r.filters} name={r.url.slice(1).split('?')[0]!.replaceAll('/', '-')} onRow={r.to ? (x) => go(r.to!(x)) : editable ? open : undefined} actions={r.actions} />
       {edit && <Modal title={edit[id] ? t(['تعديل', 'Edit']) : t(r.add ?? ['إضافة', 'New'])} onClose={() => setEdit(null)} wide={r.wide}>
-        <Form fields={r.fields!} initial={edit} action={r.url.split('?')[0] + (edit[id] ? `/${edit[id]}` : '')} method={edit[id] ? 'PUT' : 'POST'} onDone={(x) => { setEdit(null); if (r.to && x?.id && !edit[id]) go(r.to(x)) }} />
+        <Form fields={r.fields!} initial={edit} action={r.url.split('?')[0] + (edit[id] ? `/${edit[id]}` : '')} method={edit[id] ? 'PUT' : 'POST'} transform={r.transform} onDone={(x) => { setEdit(null); if (r.to && x?.id && !edit[id]) go(r.to(x)) }} />
       </Modal>}
     </>
   )
