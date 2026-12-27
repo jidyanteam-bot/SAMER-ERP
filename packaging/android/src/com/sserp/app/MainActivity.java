@@ -13,6 +13,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebView;
@@ -117,7 +118,12 @@ public class MainActivity extends Activity {
       @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
         if (!r.isForMainFrame() || failed) return;
         failed = true;
-        root.post(() -> askServer("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(" + e.getDescription() + ")"));
+        root.post(() -> { if (v == web) askServer("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(" + e.getDescription() + ")"); });
+      }
+      // without this, Android closes the whole app when it reclaims or loses the page's process
+      @android.annotation.TargetApi(26) @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+        if (v == web) askServer("توقفت الصفحة. اضغط «اتصال» لفتحها من جديد."); else v.destroy();
+        return true;
       }
       @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
         if (!url.startsWith("http") || !origin(Uri.parse(url)).equals(server)) v.stopLoading();
