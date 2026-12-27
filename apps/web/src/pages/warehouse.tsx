@@ -2,7 +2,7 @@ import { ArrowDownToLine, Printer } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, printPage, qty, saveFile, t, today, useApi, useCan, useLookups, useSend, type Row } from '../lib.tsx'
-import { Action, Alert, Badge, List, Loading, Modal, Stat, Table, Title, type Field } from '../ui.tsx'
+import { Action, Alert, Badge, List, Loading, Modal, Stat, Table, Title, type Field, On } from '../ui.tsx'
 import { ScanBox } from '../codes.tsx'
 import { Attachments } from './platform.tsx'
 import { Card, NumBox, SitePicker, Wait, n, useDoc, useSite } from './supply.tsx'
@@ -91,7 +91,7 @@ export function EdiImport() {
   const [open, setOpen] = useState(false), [site, setSite] = useSite(), [text, setText] = useState(''), [customer, setCustomer] = useState(''), [done, setDone] = useState<Row | null>(null), file = useRef<HTMLInputElement>(null), send = useSend(setDone), customers = (useLookups()?.partners ?? []).filter((p) => p.is_customer)
   return (
     <>
-      <button className="btn" onClick={() => { send.reset(); setDone(null); setText(''); setOpen(true) }}>{t(['استيراد EDI', 'Import EDI'])}</button>
+      <button className="btn" onClick={() => { send.reset(); setDone(null); setText(''); setOpen(true) }}>{t(['استيراد EDI', 'Import EDI'])}</button><On press="Import EDI" run={() => setOpen(true)} />
       {open && <Modal title={t(['استيراد أوامر عميل (EDIFACT ORDERS)', 'Import customer orders (EDIFACT ORDERS)'])} onClose={() => setOpen(false)}>
         {done ? <div className="space-y-3"><p role="status">{t(['أُنشئت مسودات', 'Drafts created'])}: {done.created.map((o: Row) => <Link key={o.id} className="text-brand underline me-2" to={`/sales/orders/${o.id}`}>{o.number} ({o.partner})</Link>)}</p>{done.warnings.length > 0 && <div className="text-warn"><p>{t(['أسعار العميل تختلف عن أسعارنا؛ طُبقت أسعارنا:', 'The customer expected other prices; ours were used:'])}</p><ul dir="ltr">{done.warnings.map((x: string) => <li key={x}>{x}</li>)}</ul></div>}</div>
           : <div className="space-y-3">

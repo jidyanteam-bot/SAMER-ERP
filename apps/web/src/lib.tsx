@@ -1,5 +1,5 @@
 import { QueryClient, useMutation, useQuery } from '@tanstack/react-query'
-import { createContext, useContext } from 'react'
+import { createContext, useContext, useSyncExternalStore } from 'react'
 
 export type Row = Record<string, any>
 export type Label = [ar: string, en: string]
@@ -26,11 +26,23 @@ export const queryClient = new QueryClient({
 })
 export const useApi = <T = any,>(path: string | null, opts: Row = {}) => useQuery<T>({ queryKey: [path], queryFn: () => api<T>(path!), enabled: path !== null, ...opts })
 export const useLookups = () => useApi<Record<string, Row[]>>('/lookups', { staleTime: 60_000 }).data
+/** The status bar at the foot of the window: the outcome of the last step. S success, W warning, E error. */
+export type Message = { type: 'S' | 'W' | 'E'; text: string; at: number }
+let message: Message | null = null
+const watchers = new Set<() => void>()
+export const say = (type: Message['type'], text: string) => { message = { type, text, at: Date.now() }; watchers.forEach((f) => f()) }
+/** Clears what an earlier step said, but keeps a message that has only just appeared. */
+export const hush = () => { if (message && Date.now() - message.at > 800) { message = null; watchers.forEach((f) => f()) } }
+export const useMessage = () => useSyncExternalStore((f) => { watchers.add(f); return () => watchers.delete(f) }, () => message)
+/** Set while a form holds input that is not saved yet. */
+export const unsaved = { form: null as object | null }
+
 /** Departments are linked, so any write may change any screen: refresh them all. */
 export const useSend = (onDone?: (r: any) => void) =>
   useMutation({
     mutationFn: (v: { path: string; method?: string; body?: unknown }) => api(v.path, v.method ?? 'POST', v.body),
-    onSuccess: (r) => { queryClient.invalidateQueries(); onDone?.(r) },
+    onSuccess: (r) => { unsaved.form = null; say('S', typeof r?.number === 'string' ? t([`حُفظ المستند ${r.number}`, `Document ${r.number} saved`]) : t(['حُفظت البيانات', 'Data was saved'])); queryClient.invalidateQueries(); onDone?.(r) },
+    onError: (e) => say('E', e.message),
   })
 
 /** Present only inside the Android app, whose WebView can neither download blobs nor print by itself. */

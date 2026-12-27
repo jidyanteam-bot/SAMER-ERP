@@ -1,6 +1,6 @@
 {
   "name": "nasaq-erp",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
@@ -13,6 +13,6 @@
     "db:migrate": "npm run migrate -w @nasaq/api",
     "db:demo": "npm run demo -w @nasaq/api",
     "typecheck": "npm run typecheck --workspaces",
-    "test": "npm test -w @nasaq/api"
+    "test": "npm test --workspaces"
   }
 }

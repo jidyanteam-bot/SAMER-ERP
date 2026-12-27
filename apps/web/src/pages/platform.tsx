@@ -27,7 +27,7 @@ export function Attachments({ type, id }: { type: string; id: number }) {
   })
   return (
     <section className="card mt-4 no-print">
-      <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-line"><h2 className="font-semibold me-auto">{t(['المرفقات', 'Attachments'])}</h2>
+      <div className="sap-group flex flex-wrap items-center gap-2"><h2 className="font-semibold me-auto">{t(['المرفقات', 'Attachments'])}</h2>
         {can(`${mod}:write`) && <><input ref={pick} type="file" multiple className="hidden" aria-label={t(['اختيار ملفات', 'Choose files'])} onChange={(e) => void add(e.target.files)} /><button className="btn" disabled={busy} onClick={() => pick.current?.click()}><Paperclip size={16} />{busy ? t(['جارٍ الرفع…', 'Uploading…']) : t(['إرفاق ملف', 'Attach file'])}</button></>}</div>
       {(error || err) ? <div className="p-3"><Alert error={error ?? err} /></div> : null}
       {data?.length ? <ul>{data.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-x-3 px-4 py-2 border-b border-line last:border-0"><button className="text-brand underline inline-flex items-center gap-1.5 break-all text-start" onClick={() => void run(async () => saveFile(a.name, await (await blobOf(`/attachments/${a.id}/file`)).blob()))}><Download size={15} className="shrink-0" />{a.name}</button><span className="text-mute me-auto"><span className="num">{size(a.size)}</span> · {a.author} · {time(a.created_at)}</span>
@@ -53,8 +53,8 @@ export function Bell() {
   const n = data?.unread ?? 0
   return (
     <div ref={box} className="relative">
-      <button className="relative p-1.5 rounded hover:bg-white/10" aria-expanded={open} aria-label={`${t(['الإشعارات', 'Notifications'])}${n ? ` (${n})` : ''}`} onClick={() => setOpen(!open)}><BellIcon size={19} />{n > 0 && <span className="absolute -top-0.5 -end-0.5 min-w-4 h-4 px-1 rounded-full bg-s2 text-white text-[10px] leading-4 text-center num">{n > 99 ? '99+' : n}</span>}</button>
-      {open && <div className="fixed inset-x-3 top-14 lg:absolute lg:inset-x-auto lg:start-0 lg:top-full lg:mt-1 lg:w-80 z-50 card shadow-xl text-ink max-h-[70dvh] overflow-y-auto">
+      <button className="relative p-1.5 rounded hover:bg-hover" aria-expanded={open} aria-label={`${t(['الإشعارات', 'Notifications'])}${n ? ` (${n})` : ''}`} onClick={() => setOpen(!open)}><BellIcon size={19} />{n > 0 && <span className="absolute -top-0.5 -end-0.5 min-w-4 h-4 px-1 rounded-full bg-s2 text-white text-[10px] leading-4 text-center num">{n > 99 ? '99+' : n}</span>}</button>
+      {open && <div className="fixed inset-x-3 top-14 lg:absolute lg:inset-x-auto lg:end-0 lg:top-full lg:mt-1 lg:w-80 z-50 card shadow-xl text-ink max-h-[70dvh] overflow-y-auto">
         <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-line sticky top-0 bg-card"><b>{t(['الإشعارات', 'Notifications'])}</b>{n > 0 && <button className="text-brand" onClick={() => read.mutate({ path: '/notifications/read' })}>{t(['تعليم الكل كمقروء', 'Mark all read'])}</button>}</div>
         {data?.rows.length ? <ul>{data.rows.map((x: Row) => <li key={x.id} className="border-b border-line last:border-0"><button className={`w-full text-start px-3 py-2 hover:bg-hover ${x.read_at ? 'text-mute' : 'font-medium'}`} onClick={() => { setOpen(false); if (x.link) go(x.link) }}>{x[lang]}<div className="text-xs text-mute font-normal">{time(x.created_at)}</div></button></li>)}</ul> : <p className="p-4 text-mute">{t(['لا توجد إشعارات', 'Nothing yet'])}</p>}</div>}
     </div>

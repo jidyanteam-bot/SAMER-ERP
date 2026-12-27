@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, money, qty, query, t, today, useApi, useCan, useLookups, useSend, type Label, type Row } from '../lib.tsx'
-import { Action, Alert, Form, List, Loading, Modal, Stat, Table, Title, type Field } from '../ui.tsx'
+import { Action, Alert, Form, List, Loading, Modal, Stat, Table, Title, type Field, On } from '../ui.tsx'
 import { bankField } from '../resources.tsx'
 import { Card, NumBox } from './supply.tsx'
 
@@ -34,7 +34,7 @@ function ImportStatement({ account }: { account: number }) {
   const read = async (f?: File) => { if (!f) return; const b = await f.arrayBuffer(); let s = new TextDecoder().decode(b); if (s.includes('\ufffd')) s = new TextDecoder('windows-1256').decode(b); setText(s) } // Arabic Excel still writes the old code page
   return (
     <>
-      <button className="btn btn-main" onClick={() => { send.reset(); setDone(null); setText(''); setOpen(true) }}>{t(['استيراد كشف', 'Import statement'])}</button>
+      <button className="btn btn-main" onClick={() => { send.reset(); setDone(null); setText(''); setOpen(true) }}>{t(['استيراد كشف', 'Import statement'])}</button><On press="Import statement" run={() => setOpen(true)} />
       {open && <Modal title={t(['استيراد كشف البنك', 'Import bank statement'])} onClose={() => setOpen(false)}>
         {done ? <p role="status">{t([`أُضيف ${done.added} سطراً، وطوبق ${done.matched} آلياً.`, `${done.added} lines added, ${done.matched} matched automatically.`])} {done.duplicates > 0 && t([`${done.duplicates} مستورد من قبل.`, `${done.duplicates} were already imported.`])} {done.skipped > 0 && t([`${done.skipped} سطراً بلا تاريخ أو مبلغ تُرك.`, `${done.skipped} rows without a date or amount were left out.`])}</p>
           : <div className="space-y-3"><p className="text-mute">{t(['ملف CSV من موقع البنك، فيه عمود للتاريخ وعمود للمبلغ أو عمودان للمدين والدائن. استيراد الملف مرتين لا يكرر شيئاً.', 'A CSV from your bank with a date column and either an amount or debit and credit columns. Importing it twice repeats nothing.'])}</p>

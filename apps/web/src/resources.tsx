@@ -34,7 +34,7 @@ export const orderFields = (side: 'sale' | 'purchase'): Field[] => [
   partner(side), pick('warehouse_id', 'المستودع', 'Warehouse', 'warehouses', { required: true }), docDate, date('expected_date', 'التاريخ المتوقع', 'Expected date'), ...(side === 'sale' ? [num('priority', 'الأولوية (1 أعلى)', 'Priority (1 is highest)', { def: 5, min: 1 })] : []), currency, rate, cc, project,
   { key: 'lines', label: ['البنود', 'Lines'], type: 'lines', fields: [
     pick('product_id', 'المنتج', 'Product', 'products', { required: true, onPick: (p) => ({ tax_id: p.tax_id }) }),
-    num('qty', 'الكمية', 'Quantity', { required: true, def: 1 }), num('price', 'السعر', 'Price', { placeholder: side === 'sale' ? ['من قائمة الأسعار', 'From price list'] : ['من العقد أو البطاقة', 'Contract or card'] }), num('discount', 'خصم %', 'Discount %', { def: 0 }), tax ] },
+    num('qty', 'الكمية', 'Quantity', { required: true, def: 1 }), num('price', 'السعر', 'Price', { placeholder: side === 'sale' ? ['تلقائي', 'Automatic'] : ['تلقائي', 'Automatic'] }), num('discount', 'خصم %', 'Discount %', { def: 0 }), tax ] },
   { key: 'notes', label: ['ملاحظات', 'Notes'], type: 'textarea' },
 ]
 const stocked = (more: Partial<Field> = {}): Field => ({ ...pick('product_id', 'الصنف', 'Item', 'products', { required: true, ...more }), options: (l) => (l.products ?? []).filter((p) => p.type !== 'service') })

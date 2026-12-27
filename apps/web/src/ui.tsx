@@ -1,7 +1,8 @@
-import { ArrowDownToLine, ChevronLeft, ChevronRight, Plus, Search, Trash2, X } from 'lucide-react'
+import { ArrowDownToLine, ChevronLeft, ChevronRight, Plus, Save, Search, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
-import { useNavigate } from 'react-router'
-import { ENUM, STATUS, api, money, nameOf, qty, query, saveFile, t, today, useApi, useLookups, useSend, whole, type Label, type Row } from './lib.tsx'
+import { Navigate, useLocation, useNavigate } from 'react-router'
+import { ENUM, STATUS, api, money, nameOf, qty, query, saveFile, t, today, unsaved, useApi, useLookups, useSend, whole, type Label, type Row } from './lib.tsx'
+import { TX, codeOf } from './tx.ts'
 
 // ───────────── Small pieces ─────────────
 export const Badge = ({ s }: { s: string }) => {
@@ -12,10 +13,22 @@ export const Badge = ({ s }: { s: string }) => {
 export const Alert = ({ error }: { error: unknown }) => (error ? <p role="alert" className="rounded-md border border-bad/40 bg-bad/10 text-bad px-3 py-2">{(error as Error).message}</p> : null)
 export const Loading = () => <p className="text-mute p-6">{t(['جارٍ التحميل…', 'Loading…'])}</p>
 export const Title = ({ children, actions, sub }: { children: ReactNode; actions?: ReactNode; sub?: ReactNode }) => (
-  <header className="flex flex-wrap items-center gap-2 mb-4">
-    <div className="me-auto"><h1 className="text-xl font-semibold">{children}</h1>{sub && <div className="text-mute mt-0.5">{sub}</div>}</div>{actions}
+  <header className="sap-head"><div className="sap-title"><h1>{children}</h1></div>
+    {(actions || sub) && <div className="sap-bar">{actions}{sub && <div className="text-mute ms-1">{sub}</div>}</div>}
   </header>
 )
+
+let answered = '' // the visit whose transaction code has already started its button
+export const wasAnswered = (key: string) => answered === key
+/** Starts a button on its own when the screen was opened with the transaction code that stands for it. */
+export function usePress(name: string, run: () => void, path = '') {
+  const loc = useLocation(), press = TX[new URLSearchParams(loc.search).get('t') ?? '']?.press, id = loc.state?.id
+  useEffect(() => {
+    if (press !== name || answered === loc.key || (id && !path.includes(`/${id}/`))) return
+    answered = loc.key; run()
+  }, [loc.key, press, name])
+}
+export const On = ({ press, run }: { press: string; run: () => void }) => { usePress(press, run); return null }
 export const Stat = ({ label, value, tone }: { label: Label; value: ReactNode; tone?: string }) => (
   <div className="card px-4 py-3"><div className="text-mute">{t(label)}</div><div className={`text-xl font-semibold mt-1 ${tone ?? ''}`}>{typeof value === 'string' && /^[-\d]/.test(value) ? <span className="num">{value}</span> : value}</div></div>
 )
@@ -24,12 +37,12 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => { ref.current?.showModal() }, [])
   return (
-    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose() }} className={`bg-card text-ink rounded-lg border border-line w-[calc(100vw-1.5rem)] ${wide ? 'max-w-5xl' : 'max-w-xl'} max-h-[92dvh]`}>
-      <div className="flex items-center justify-between px-5 py-3 border-b border-line sticky top-0 bg-card z-20">
-        <h2 className="text-base font-semibold">{title}</h2>
-        <button onClick={onClose} aria-label={t(['إغلاق', 'Close'])} className="p-1.5 rounded hover:bg-hover"><X size={18} /></button>
+    <dialog ref={ref} onCancel={(e) => { e.preventDefault(); onClose() }} className={`sap-window bg-bg text-ink w-[calc(100vw-1.5rem)] ${wide ? 'max-w-5xl' : 'max-w-xl'} max-h-[92dvh]`}>
+      <div className="sap-caption sticky top-0 z-20">
+        <h2>{title}</h2>
+        <button onClick={onClose} aria-label={t(['إغلاق', 'Close'])} ><X size={16} /></button>
       </div>
-      <div className="p-5">{children}</div>
+      <div className="p-4">{children}</div>
     </dialog>
   )
 }
@@ -81,8 +94,10 @@ const cellText = (s: string) => t([STATUS[s]![0], STATUS[s]![1]])
 
 export type Filter = { key: string; label: Label; options: string[] }
 /** Server-side searched, filtered and paged list. */
-export function List({ url, cols, filters = [], onRow, actions, name }: { url: string; cols: Col[]; filters?: Filter[]; onRow?: (r: Row) => void; actions?: (r: Row) => ReactNode; name: string }) {
-  const [q, setQ] = useState(''), [typed, setTyped] = useState(''), [page, setPage] = useState(0), [f, setF] = useState<Row>({}), [err, setErr] = useState<unknown>()
+export function List({ url, cols, filters = [], preset: given = {}, onRow, actions, name }: { url: string; cols: Col[]; filters?: Filter[]; preset?: Row; onRow?: (r: Row) => void; actions?: (r: Row) => ReactNode; name: string }) {
+  const asked = new URLSearchParams(useLocation().search).get('q') ?? ''
+  const [q, setQ] = useState(asked), [typed, setTyped] = useState(asked), [page, setPage] = useState(0), [f, setF] = useState<Row>(given), [err, setErr] = useState<unknown>()
+  useEffect(() => { setTyped(asked); setQ(asked) }, [asked])
   useEffect(() => { const h = setTimeout(() => { setQ(typed); setPage(0) }, 250); return () => clearTimeout(h) }, [typed])
   const size = 25
   const [path, preset] = url.split('?')
@@ -99,7 +114,7 @@ export function List({ url, cols, filters = [], onRow, actions, name }: { url: s
   return (
     <section className="card">
       <div className="flex flex-wrap items-center gap-2 p-3 border-b border-line">
-        <label className="relative grow max-w-xs"><Search size={16} className="absolute start-2.5 top-2.5 text-mute" /><input className="field ps-8" type="search" placeholder={t(['بحث', 'Search'])} aria-label={t(['بحث', 'Search'])} value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
+        <label className="relative grow max-w-xs"><Search size={16} className="absolute start-2 top-1/2 -translate-y-1/2 text-mute" /><input className="field ps-8" type="search" placeholder={t(['بحث', 'Search'])} aria-label={t(['بحث', 'Search'])} value={typed} onChange={(e) => setTyped(e.target.value)} /></label>
         {filters.map((x) => (
           <select key={x.key} className="field w-auto" aria-label={t(x.label)} value={f[x.key] ?? ''} onChange={(e) => { setF({ ...f, [x.key]: e.target.value }); setPage(0) }}>
             <option value="">{t(x.label)}: {t(['الكل', 'All'])}</option>
@@ -114,8 +129,9 @@ export function List({ url, cols, filters = [], onRow, actions, name }: { url: s
         <div className="flex items-center justify-between p-3 border-t border-line text-mute">
           <span className="num">{page * size + 1}–{Math.min(total, (page + 1) * size)} / {whole(total)}</span>
           <div className="flex gap-1.5">
-            <button className="btn px-2" aria-label={t(['السابق', 'Previous'])} disabled={!page} onClick={() => setPage(page - 1)}><ChevronRight size={16} className="ltr:rotate-180" /></button>
-            <button className="btn px-2" aria-label={t(['التالي', 'Next'])} disabled={(page + 1) * size >= total} onClick={() => setPage(page + 1)}><ChevronLeft size={16} className="ltr:rotate-180" /></button>
+            <button className="hidden" tabIndex={-1} data-page="first" disabled={!page} onClick={() => setPage(0)} /><button className="hidden" tabIndex={-1} data-page="last" disabled={(page + 1) * size >= total} onClick={() => setPage(Math.ceil(total / size) - 1)} />
+            <button className="btn px-2" data-page="prev" aria-label={t(['السابق', 'Previous'])} disabled={!page} onClick={() => setPage(page - 1)}><ChevronRight size={16} className="ltr:rotate-180" /></button>
+            <button className="btn px-2" data-page="next" aria-label={t(['التالي', 'Next'])} disabled={(page + 1) * size >= total} onClick={() => setPage(page + 1)}><ChevronLeft size={16} className="ltr:rotate-180" /></button>
           </div>
         </div>
       )}
@@ -146,7 +162,8 @@ function Combo({ id, options, value, valueKey, onChange, required, label }: { id
         value={open ? q : cur ? optLabel(cur) : ''} onFocus={() => { setOpen(true); setHi(0) }} onBlur={() => { setOpen(false); setQ('') }}
         onChange={(e) => { setQ(e.target.value); setHi(0); setOpen(true); if (!e.target.value) onChange(null) }}
         onKeyDown={(e) => {
-          if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi(Math.min(hi + 1, hits.length - 1)) }
+          if (e.key === 'F4') { e.preventDefault(); setOpen(!open) }
+          else if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(true); setHi(Math.min(hi + 1, hits.length - 1)) }
           else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(Math.max(hi - 1, 0)) }
           else if (e.key === 'Enter' && open) { e.preventDefault(); if (hits[hi]) choose(hits[hi]!) }
           else if (e.key === 'Escape' && open) { e.preventDefault(); e.stopPropagation(); setOpen(false) }
@@ -184,14 +201,16 @@ const tidy = (fields: Field[], form: Row): Row => Object.fromEntries(fields.filt
   return v === '' || v === null || v === undefined ? (f.type === 'number' ? [] : [[f.key, null]]) : [[f.key, v]]
 }))
 
-export function Form({ fields, initial, submit, onDone, action, method, transform, summary }: { fields: Field[]; initial?: Row; submit?: Label; onDone: (r: any) => void; action: string; method?: string; transform?: (b: Row) => unknown; summary?: (form: Row) => ReactNode }) {
+export function Form({ fields, initial, readOnly, submit, onDone, action, method, transform, summary }: { fields: Field[]; initial?: Row; readOnly?: boolean; submit?: Label; onDone: (r: any) => void; action: string; method?: string; transform?: (b: Row) => unknown; summary?: (form: Row) => ReactNode }) {
   const [form, setForm] = useState<Row>(() => ({ ...blank(fields), ...Object.fromEntries(Object.entries(initial ?? {}).filter(([k]) => fields.some((f) => f.key === k))) }))
   const send = useSend(onDone)
-  const uid = useId()
-  const set = (patch: Row) => setForm((s) => ({ ...s, ...patch }))
+  const uid = useId(), me = useRef({})
+  useEffect(() => () => { if (unsaved.form === me.current) unsaved.form = null }, [])
+  const set = (patch: Row) => { unsaved.form = me.current; setForm((s) => ({ ...s, ...patch })) }
   const setLine = (key: string, i: number, patch: Row) => setForm((s) => ({ ...s, [key]: s[key].map((l: Row, j: number) => (j === i ? { ...l, ...patch } : l)) }))
   return (
-    <form className="grid sm:grid-cols-2 gap-x-4 gap-y-3" onSubmit={(e) => { e.preventDefault(); const b = tidy(fields, form); send.mutate({ path: action, method, body: transform ? transform(b) : b }) }}>
+    <form data-save={!readOnly || undefined} onSubmit={(e) => { e.preventDefault(); const b = tidy(fields, form); send.mutate({ path: action, method, body: transform ? transform(b) : b }) }}>
+      <fieldset disabled={readOnly} className="grid sm:grid-cols-2 gap-x-6 gap-y-2 min-w-0">
       {fields.filter((f) => !f.show || f.show(form)).map((f) => f.type === 'lines' ? (
         <fieldset key={f.key} className="sm:col-span-2 min-w-0">
           <legend className="font-medium mb-1.5">{t(f.label)}</legend>
@@ -207,50 +226,55 @@ export function Form({ fields, initial, submit, onDone, action, method, transfor
           <button type="button" className="btn" onClick={() => set({ [f.key]: [...form[f.key], blank(f.fields!)] })}><Plus size={16} />{t(['سطر جديد', 'Add line'])}</button>
         </fieldset>
       ) : (
-        <div key={f.key} className={f.full || f.type === 'textarea' ? 'sm:col-span-2' : ''}>
-          <label htmlFor={uid + f.key} className={`block mb-1 text-mute ${f.type === 'bool' ? 'sm:mt-0' : ''}`}>{t(f.label)}{f.required && f.type !== 'bool' && <span className="text-bad"> *</span>}</label>
-          <Input f={f} form={form} set={set} id={uid + f.key} />
-          {f.hint && <p className="text-mute text-xs mt-1">{t(f.hint)}</p>}
+        <div key={f.key} className={`sap-field ${f.full || f.type === 'textarea' ? 'sm:col-span-2' : ''}`}>
+          <label htmlFor={uid + f.key}>{t(f.label)}{f.required && f.type !== 'bool' && <span className="text-bad"> *</span>}</label>
+          <div className="min-w-0"><Input f={f} form={form} set={set} id={uid + f.key} />
+            {f.hint && <p className="text-mute text-xs mt-1">{t(f.hint)}</p>}</div>
         </div>
       ))}
       {summary && <div className="sm:col-span-2">{summary(form)}</div>}
-      <div className="sm:col-span-2 flex flex-col gap-2 mt-1"><Alert error={send.error} /><button className="btn btn-main justify-center" disabled={send.isPending}>{t(submit ?? ['حفظ', 'Save'])}</button></div>
+      {!readOnly && <div className="sm:col-span-2 flex flex-col items-start gap-2 mt-1"><Alert error={send.error} /><button className="btn btn-main" disabled={send.isPending}><Save size={15} />{t(submit ?? ['حفظ', 'Save'])}</button></div>}
+      </fieldset>
     </form>
   )
 }
 
 /** Button for a state change; optionally asks for a few fields first. */
 export function Action({ label, path, body, fields, main, bad, confirm, onDone, wide, initial, transform }: { label: Label; path: string; body?: Row; fields?: Field[]; main?: boolean; bad?: boolean; confirm?: Label; onDone?: (r: any) => void; wide?: boolean; initial?: Row; transform?: (b: Row) => unknown }) {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen] = useState(false), ask = !!(fields || confirm)
   const send = useSend((r) => { setOpen(false); onDone?.(r) })
-  const ask = !!(fields || confirm)
+  usePress(label[1], () => { send.reset(); setOpen(true) }, path) // a code never posts by itself: it always asks first
   return (
     <>
       <button className={`btn ${main ? 'btn-main' : ''} ${bad ? 'btn-bad' : ''}`} disabled={send.isPending} onClick={() => { send.reset(); ask ? setOpen(true) : send.mutate({ path, body }) }}>{t(label)}</button>
-      {!ask && send.error && <Modal title={t(label)} onClose={() => send.reset()}><Alert error={send.error} /></Modal>}
+      {!ask && !open && send.error && <Modal title={t(label)} onClose={() => send.reset()}><Alert error={send.error} /></Modal>}
       {open && <Modal title={t(label)} onClose={() => setOpen(false)} wide={wide}>
         {fields ? <Form fields={fields} initial={initial} action={path} submit={label} transform={transform} onDone={(r) => { setOpen(false); onDone?.(r) }} />
-          : <div className="space-y-4"><p>{t(confirm!)}</p><Alert error={send.error} /><button className={`btn ${bad ? 'btn-bad' : 'btn-main'}`} disabled={send.isPending} onClick={() => send.mutate({ path, body })}>{t(label)}</button></div>}
+          : <div className="space-y-4"><p>{t(confirm ?? ['تنفيذ هذه العملية؟', 'Carry out this step?'])}</p><Alert error={send.error} /><button className={`btn ${bad ? 'btn-bad' : 'btn-main'}`} disabled={send.isPending} onClick={() => send.mutate({ path, body })}>{t(label)}</button></div>}
       </Modal>}
     </>
   )
 }
 
 export type Resource = { title: Label; add?: Label; url: string; cols: Col[]; fields?: Field[]; write?: string | string[]; edit?: boolean | ((r: Row) => boolean); transform?: (b: Row) => unknown; filters?: Filter[]; to?: (r: Row) => string; wide?: boolean; idKey?: string; actions?: (r: Row) => ReactNode; extra?: ReactNode; note?: Label }
-/** List + create/edit form for one kind of record, described by data. */
-export function ResourcePage({ r, can }: { r: Resource; can: (p?: string) => boolean }) {
-  const [edit, setEdit] = useState<Row | null>(null)
-  const go = useNavigate()
-  const writable = r.fields && [r.write].flat().some((p) => can(p))
-  const editable = writable && r.edit !== false, open = typeof r.edit === 'function' ? (x: Row) => { if ((r.edit as (r: Row) => boolean)(x)) setEdit(x) } : setEdit
-  const id = r.idKey ?? 'id'
+/** List, and the form to create, change or display one record, described by data. The address says which: ?t=<transaction code>. */
+export function ResourcePage({ k, r, can }: { k: string; r: Resource; can: (p?: string) => boolean }) {
+  const go = useNavigate(), loc = useLocation(), id = r.idKey ?? 'id'
+  const tx = TX[new URLSearchParams(loc.search).get('t') ?? ''], mode = tx?.path === k && ['new', 'edit', 'show'].includes(tx.mode) ? tx.mode : null, row = loc.state?.row as Row | undefined
+  const writable = !!r.fields && [r.write].flat().some((p) => can(p)), changeable = (x: Row) => writable && (typeof r.edit === 'function' ? r.edit(x) : r.edit !== false)
+  const code = { new: codeOf(k, 'new'), edit: codeOf(k, 'edit'), show: codeOf(k, 'show') }
+  const open = (x: Row) => { const c = changeable(x) ? code.edit : code.show; if (c) go(`/${k}?t=${encodeURIComponent(c)}`, { state: { row: x } }) }
+  if (mode && mode !== 'new' && !row) return <Navigate replace to={`/tx${loc.search}`} />
+  const locked = mode === 'show' || (mode === 'edit' && !changeable(row!)), leave = () => (history.state?.idx > 0 ? go(-1) : go(`/${k}`, { replace: true }))
   return (
     <>
-      <Title sub={r.note && t(r.note)} actions={<>{r.extra}{writable && <button className="btn btn-main" onClick={() => setEdit({})}><Plus size={16} />{t(r.add ?? ['إضافة', 'New'])}</button>}</>}>{t(r.title)}</Title>
-      <List key={r.url} url={r.url} cols={r.cols} filters={r.filters} name={r.url.slice(1).split('?')[0]!.replaceAll('/', '-')} onRow={r.to ? (x) => go(r.to!(x)) : editable ? open : undefined} actions={r.actions} />
-      {edit && <Modal title={edit[id] ? t(['تعديل', 'Edit']) : t(r.add ?? ['إضافة', 'New'])} onClose={() => setEdit(null)} wide={r.wide}>
-        <Form fields={r.fields!} initial={edit} action={r.url.split('?')[0] + (edit[id] ? `/${edit[id]}` : '')} method={edit[id] ? 'PUT' : 'POST'} transform={r.transform} onDone={(x) => { setEdit(null); if (r.to && x?.id && !edit[id]) go(r.to(x)) }} />
-      </Modal>}
+      {mode && r.fields && <><Title>{t(tx!.title)}{row && <> · {row.number ?? row.code ?? row.sku ?? nameOf(row)}</>}</Title>
+        {mode === 'new' && !writable ? <Alert error={new Error(t(['لا تملك صلاحية هذه العملية', 'You are not authorized for this transaction']))} /> : <section className={`card p-4 ${r.wide ? '' : 'max-w-4xl'}`}>
+          <Form key={loc.key} fields={r.fields} initial={row ?? tx!.init} readOnly={locked} action={r.url.split('?')[0] + (row ? `/${row[id]}` : '')} method={row ? 'PUT' : 'POST'} transform={r.transform} onDone={(x) => { if (r.to && x?.id && !row) go(r.to(x), { replace: true }); else leave() }} /></section>}</>}
+      <div className={mode ? 'hidden' : ''}>
+        <Title sub={r.note && t(r.note)} actions={<>{writable && code.new && <button className="btn btn-main" onClick={() => go(`/${k}?t=${encodeURIComponent(code.new!)}`)}><Plus size={15} />{t(r.add ?? ['إضافة', 'New'])}</button>}{r.extra}</>}>{t(r.title)}</Title>
+        <List key={r.url} url={r.url} cols={r.cols} filters={r.filters} name={r.url.slice(1).split('?')[0]!.replaceAll('/', '-')} onRow={r.to ? (x) => go(r.to!(x)) : code.edit || code.show ? open : undefined} actions={r.actions} />
+      </div>
     </>
   )
 }

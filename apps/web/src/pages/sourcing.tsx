@@ -2,7 +2,7 @@ import { Trophy } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { money, qty, t, today, useApi, useCan, useSend, type Row } from '../lib.tsx'
-import { Action, Alert, Badge, Form, List, Modal, Stat, Table, Title } from '../ui.tsx'
+import { Action, Alert, Badge, Form, List, Modal, Stat, Table, Title, On } from '../ui.tsx'
 import { Attachments } from './platform.tsx'
 import { Card, NumBox, Wait, n, useDoc } from './supply.tsx'
 
@@ -47,7 +47,7 @@ export function LandedCosts() {
   const can = useCan(), [open, setOpen] = useState(false), [show, setShow] = useState<Row | null>(null)
   return (
     <>
-      <Title sub={t(['وزّع الشحن والجمارك والتأمين على البضاعة المستلمة، فتدخل في تكلفتها وهامش ربحها.', 'Spread freight, customs and insurance over goods received, so they count in cost and margin.'])} actions={can('finance:write') && <button className="btn btn-main" onClick={() => setOpen(true)}>{t(['تكلفة جديدة', 'New landed cost'])}</button>}>{t(['تكاليف الاستيراد والشحن', 'Landed costs'])}</Title>
+      <Title sub={t(['وزّع الشحن والجمارك والتأمين على البضاعة المستلمة، فتدخل في تكلفتها وهامش ربحها.', 'Spread freight, customs and insurance over goods received, so they count in cost and margin.'])} actions={can('finance:write') && <><button className="btn btn-main" onClick={() => setOpen(true)}>{t(['تكلفة جديدة', 'New landed cost'])}</button><On press="New landed cost" run={() => setOpen(true)} /></>}>{t(['تكاليف الاستيراد والشحن', 'Landed costs'])}</Title>
       <List url="/landed-costs" name="landed-costs" onRow={setShow} cols={[{ key: 'number', label: ['الرقم', 'Number'] }, { key: 'date', label: ['التاريخ', 'Date'] }, { key: 'memo', label: ['البيان', 'Memo'] }, { key: 'receipts', label: ['إذون الاستلام', 'Receipts'] }, { key: 'amount', label: ['المبلغ', 'Amount'], type: 'money' }, { key: 'to_stock', label: ['على المخزون', 'To stock'], type: 'money' }, { key: 'to_cost', label: ['على المبيع', 'To cost of sales'], type: 'money' }, { key: 'creator', label: ['أنشأه', 'Created by'] }]} />
       <p className="text-mute mt-3">{t(['سجّل فاتورة شركة الشحن أو المخلّص كفاتورة مصروف على حساب «2117 تكاليف استيراد تحت التوزيع»، فيُقفل الحساب مع هذا المستند.', 'Enter the freight or customs bill as an expense bill on account 2117 (landed cost clearing); it nets to zero with this document.'])}</p>
       {open && <Modal wide title={t(['تكلفة على بضاعة مستلمة', 'Landed cost'])} onClose={() => setOpen(false)}><NewLanded done={() => setOpen(false)} /></Modal>}

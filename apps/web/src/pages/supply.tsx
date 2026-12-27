@@ -5,13 +5,13 @@ import { ENUM, UserContext, api, printPage, qty, query, t, today, useApi, useCan
 import { Codes, ScanBox, sendCodes, type Code } from '../codes.tsx'
 import { Attachments } from './platform.tsx'
 import { requisitionFields, rfqSuppliers, transferFields } from '../resources.tsx'
-import { Action, Alert, Badge, Form, Loading, Modal, Stat, Table, Title, downloadCsv, type Col, type Field } from '../ui.tsx'
+import { Action, Alert, Badge, Form, Loading, Modal, Stat, Table, Title, downloadCsv, type Col, type Field, On } from '../ui.tsx'
 
 const date: Field = { key: 'date', label: ['التاريخ', 'Date'], type: 'date', required: true }
 export const n = (v: any) => <span className="num">{qty(v)}</span>
 export const useDoc = (path: string) => { const { id } = useParams(); return useApi(`${path}/${id}`) }
 export const Wait = ({ error }: { error: unknown }) => (error ? <Alert error={error} /> : <Loading />)
-export const Card = ({ title, children, side }: { title?: Label; children: ReactNode; side?: ReactNode }) => <section className="card mt-4">{title && <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-line"><h2 className="font-semibold me-auto">{t(title)}</h2>{side}</div>}{children}</section>
+export const Card = ({ title, children, side }: { title?: Label; children: ReactNode; side?: ReactNode }) => <section className="card mt-4">{title && <div className="sap-group flex flex-wrap items-center gap-2"><h2 className="font-semibold me-auto">{t(title)}</h2>{side}</div>}{children}</section>
 export const NumBox = ({ label, value, onChange, max, wide }: { label: string; value: any; onChange: (v: string) => void; max?: number; wide?: boolean }) => <input aria-label={label} className={`field num text-end ${wide ? 'w-28' : 'w-24'}`} type="number" step="any" min={0} max={max} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
 export const SitePicker = ({ value, onChange, label = ['الموقع', 'Site'] }: { value: any; onChange: (v: number) => void; label?: Label }) => {
   const sites = useLookups()?.warehouses ?? []
@@ -43,7 +43,7 @@ export function Receive({ path, lines }: { path: string; lines: Row[] }) {
   const received = (id: number) => rows!.filter((r) => r.line.id === id).reduce((s, r) => s + Number(r.qty || 0), 0)
   return (
     <>
-      <button className="btn btn-main" onClick={() => setRows(todo.map((l) => fresh(l, String(open(l)))))}>{t(['استلام', 'Receive'])}</button>
+      <button className="btn btn-main" onClick={() => setRows(todo.map((l) => fresh(l, String(open(l)))))}>{t(['استلام', 'Receive'])}</button><On press="Receive" run={() => setRows(todo.map((l) => fresh(l, String(open(l)))))} />
       {rows && <Modal wide title={t(['إذن استلام بضاعة (GRN)', 'Goods receipt (GRN)'])} onClose={() => setRows(null)}>
         <div className="flex flex-wrap items-start gap-3"><div className="grow"><ScanBox onScan={scan} /></div><button type="button" className="btn" onClick={() => setRows(todo.map((l) => fresh(l)))}>{t(['تصفير للعدّ بالمسح', 'Clear to count by scanning'])}</button></div>
         <div className="overflow-x-auto mb-4"><table className="grid-table"><thead><tr><th>{t(['الصنف', 'Item'])}</th><th>{t(['المستلم', 'Received'])}</th><th>{t(['منه تالف', 'Of which damaged'])}</th><th>{t(['رقم التشغيلة', 'Batch'])}</th><th>{t(['الصلاحية', 'Expiry'])}</th><th /></tr></thead>
@@ -68,12 +68,13 @@ export function Requisition() {
   const send = useSend(() => setOrder(null)), go = useNavigate()
   if (!r) return <Wait error={error} />
   const path = `/requisitions/${r.id}`, ask = can('purchase:write') || can('inventory:write'), left = (l: Row) => +(l.qty - l.ordered_qty).toFixed(4), todo = r.lines.filter((l: Row) => left(l) > 0)
+  const convert = () => { send.reset(); setOrder(Object.fromEntries(todo.map((l: Row) => [l.id, { qty: left(l), supplier: l.supplier_id ?? '' }]))) }
   return (
     <>
       <Title sub={<><span className="num">{r.date}</span> · {r.warehouse} · <Badge s={r.status} />{r.approver && ` · ${r.approver}`}</>} actions={<>
-        {r.status === 'draft' && ask && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><Action main label={['إرسال للاعتماد', 'Submit']} path={`${path}/submit`} /></>}
+        {r.status === 'draft' && ask && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><On press="Edit" run={() => setEdit(true)} /><Action main label={['إرسال للاعتماد', 'Submit']} path={`${path}/submit`} /></>}
         {r.status === 'pending' && can('purchase:approve') && <><Action main label={['اعتماد', 'Approve']} path={`${path}/approve`} /><Action bad label={['رفض', 'Reject']} path={`${path}/reject`} confirm={['رفض هذا الطلب؟', 'Reject this requisition?']} /></>}
-        {r.status === 'approved' && can('purchase:write') && <button className="btn btn-main" onClick={() => { send.reset(); setOrder(Object.fromEntries(todo.map((l: Row) => [l.id, { qty: left(l), supplier: l.supplier_id ?? '' }]))) }}>{t(['تحويل إلى أوامر شراء', 'Convert to purchase orders'])}</button>}
+        {r.status === 'approved' && can('purchase:write') && <><button className="btn btn-main" onClick={convert}>{t(['تحويل إلى أوامر شراء', 'Convert to purchase orders'])}</button><On press="Convert to purchase orders" run={convert} /></>}
         {r.status === 'approved' && can('purchase:write') && <Action label={['طلب عروض أسعار', 'Request quotations']} path="/rfqs" fields={rfqSuppliers} transform={(b) => ({ ...b, warehouse_id: r.warehouse_id, requisition_id: r.id, suppliers: b.suppliers.map((x: Row) => x.id) })} onDone={(x) => go(`/rfqs/${x.id}`)} />}
         {['draft', 'pending', 'approved'].includes(r.status) && can('purchase:write') && <Action bad label={['إلغاء', 'Cancel']} path={`${path}/cancel`} confirm={['يُلغى ما لم يُطلب بعد. أوامر الشراء الصادرة لا تتأثر.', 'What is not ordered yet is cancelled. Existing purchase orders stay.']} />}
       </>}>{r.number}</Title>
@@ -104,9 +105,9 @@ export function Transfer() {
   return (
     <>
       <Title sub={<>{s.from_site} {t(['←', '→'])} {s.to_site} · <span className="num">{s.date}</span> · <Badge s={s.state} /></>} actions={<>
-        {s.status === 'draft' && w && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><Action main label={['تأكيد', 'Confirm']} path={`${path}/confirm`} /></>}
-        {s.status === 'confirmed' && w && s.lines.some((l: Row) => toShip(l) > 0) && <><Action label={['تخصيص المخزون', 'Allocate stock']} path="/allocations/run" body={{ warehouse_id: s.from_id, transfer_id: s.id }} /><button className="btn btn-main" onClick={() => start('ship')}>{t(['شحن', 'Ship'])}</button></>}
-        {w && Number(s.in_transit) > 0 && <button className="btn btn-main" onClick={() => start('receive')}>{t(['استلام', 'Receive'])}</button>}
+        {s.status === 'draft' && w && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><On press="Edit" run={() => setEdit(true)} /><Action main label={['تأكيد', 'Confirm']} path={`${path}/confirm`} /></>}
+        {s.status === 'confirmed' && w && s.lines.some((l: Row) => toShip(l) > 0) && <><Action label={['تخصيص المخزون', 'Allocate stock']} path="/allocations/run" body={{ warehouse_id: s.from_id, transfer_id: s.id }} /><button className="btn btn-main" onClick={() => start('ship')}>{t(['شحن', 'Ship'])}</button><On press="Ship" run={() => start('ship')} /></>}
+        {w && Number(s.in_transit) > 0 && <><button className="btn btn-main" onClick={() => start('receive')}>{t(['استلام', 'Receive'])}</button><On press="Receive" run={() => start('receive')} /></>}
         {['draft', 'confirmed'].includes(s.status) && w && <Action bad label={['إلغاء', 'Cancel']} path={`${path}/cancel`} confirm={['يُلغى الأمر، أو يُغلق ما لم يُشحن منه.', 'The transfer is cancelled, or its unshipped remainder closed.']} />}
       </>}>{s.number}</Title>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label={['الكمية', 'Quantity']} value={qty(s.qty)} /><Stat label={['شُحن', 'Shipped']} value={qty(s.shipped)} /><Stat label={['بالطريق الآن', 'On the road']} value={qty(s.in_transit)} /><Stat label={['موعد الوصول', 'Expected']} value={s.expected_date ?? '—'} /></div>
@@ -191,7 +192,7 @@ export function Wave() {
     <>
       <Title sub={<>{w.warehouse} · <span className="num">{w.date}</span> · <Badge s={w.status} /></>} actions={<span className="no-print flex flex-wrap gap-2">
         <button className="btn" onClick={printPage}><Printer size={16} />{t(['طباعة قائمة الالتقاط', 'Print pick list'])}</button>
-        {live && <><button className="btn" onClick={() => { assign.reset(); setSplit([]) }}>{t(['إسناد للملتقطين', 'Assign pickers'])}</button><button className="btn" disabled={send.isPending} onClick={() => setV(Object.fromEntries(lines.map((l) => [l.id, String(+l.qty)])))}>{t(['التُقط كله كما هو', 'All picked as listed'])}</button>
+        {live && <><button className="btn" onClick={() => { assign.reset(); setSplit([]) }}>{t(['إسناد للملتقطين', 'Assign pickers'])}</button><On press="Assign pickers" run={() => { assign.reset(); setSplit([]) }} /><button className="btn" disabled={send.isPending} onClick={() => setV(Object.fromEntries(lines.map((l) => [l.id, String(+l.qty)])))}>{t(['التُقط كله كما هو', 'All picked as listed'])}</button>
           <button className={`btn ${changed ? 'btn-main' : ''}`} disabled={!changed || send.isPending} onClick={save}>{t(['حفظ الالتقاط', 'Save picks'])}</button>
           {!changed && !allLeft && <Action main label={['ترحيل التسليم والنقل', 'Post shipments']} path={`/waves/${w.id}/ship`} fields={[date]} />}
           <Action bad label={['إلغاء الموجة', 'Cancel wave']} path={`/waves/${w.id}/cancel`} confirm={['تُلغى الموجة ويبقى المخزون مخصصاً لأوامره.', 'The wave is cancelled; stock stays allocated to its orders.']} /></>}

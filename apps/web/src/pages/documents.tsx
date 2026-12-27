@@ -1,3 +1,4 @@
+import { TX } from '../tx.ts'
 import { Printer } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -8,21 +9,22 @@ import { Qr } from './pos.tsx'
 import { FileButton } from './warehouse.tsx'
 import { bankField, orderFields } from '../resources.tsx'
 import { Receive } from './supply.tsx'
-import { Action, Alert, Badge, Form, List, Loading, Modal, Stat, Table, Title, type Field } from '../ui.tsx'
+import { Action, Alert, Badge, Form, List, Loading, Modal, Stat, Table, Title, type Field, On } from '../ui.tsx'
 
 const date: Field = { key: 'date', label: ['التاريخ', 'Date'], type: 'date', required: true }
 const useDoc = (path: string) => { const { id } = useParams(); return { id, ...useApi(`${path}/${id}`) } }
-const Section = ({ title, children }: { title: Label; children: ReactNode }) => <section className="card mt-4"><h2 className="font-semibold px-4 py-3 border-b border-line">{t(title)}</h2>{children}</section>
+const Section = ({ title, children }: { title: Label; children: ReactNode }) => <section className="card mt-4"><h2 className="sap-group">{t(title)}</h2>{children}</section>
 
 /** Quantities per line, prefilled with what is still open: used for delivery, receipt, invoicing and returns. */
 function Quantities({ label, path, lines, open, idKey, extra = [], price, main, codes, from }: { codes?: 'pick' | 'lots'; from?: number; label: Label; path: string; lines: Row[]; open: (l: Row) => number; idKey: string; extra?: Field[]; price?: boolean; main?: boolean }) {
   const [show, setShow] = useState(false)
   const todo = lines.filter((l) => open(l) > 0)
   const [q, setQ] = useState<Row>({}), [p, setP] = useState<Row>({}), [c, setC] = useState<Record<number, Code[]>>({})
+  const start = () => { setQ(Object.fromEntries(todo.map((l) => [l.id, open(l)]))); setP(Object.fromEntries(todo.map((l) => [l.id, Number(l.price)]))); setC({}); setShow(true) }
   if (!todo.length) return null
   return (
     <>
-      <button className={`btn ${main ? 'btn-main' : ''}`} onClick={() => { setQ(Object.fromEntries(todo.map((l) => [l.id, open(l)]))); setP(Object.fromEntries(todo.map((l) => [l.id, Number(l.price)]))); setC({}); setShow(true) }}>{t(label)}</button>
+      <button className={`btn ${main ? 'btn-main' : ''}`} onClick={start}>{t(label)}</button><On press={label[1]} run={start} />
       {show && <Modal title={t(label)} wide onClose={() => setShow(false)}>
         <table className="w-full mb-4 align-top"><thead><tr className="text-mute"><th className="text-start font-normal">{t(['البند', 'Item'])}</th><th className="font-normal text-end">{t(['المتبقي', 'Open'])}</th><th className="font-normal text-end">{t(['الكمية', 'Quantity'])}</th>{codes && todo.some((x) => x.track_lots) && <th className="font-normal text-start ps-3">{t(['التسلسلي / التشغيلة (فارغ = الأقرب انتهاءً)', 'Serial / batch (empty = first to expire)'])}</th>}{price && <th className="font-normal text-end">{t(['سعر الفاتورة', 'Billed price'])}</th>}</tr></thead>
           <tbody>{todo.map((l) => <tr key={l.id}><td className="py-1">{l.product ?? l.description}</td><td className="text-end"><span className="num">{qty(open(l))}</span></td>
@@ -49,7 +51,7 @@ export function Order({ side }: { side: 'sale' | 'purchase' }) {
   return (
     <>
       <Title sub={<>{o.partner} · <span className="num">{o.date}</span> · <Badge s={o.status} />{o.status === 'pending' && ` — ${o.pending_reason}`}{o.requisition && <> · <Link className="text-brand underline" to={`/requisitions/${o.requisition_id}`}>{o.requisition}</Link></>}</>} actions={<>
-        {o.status === 'draft' && can(`${mod}:write`) && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><Action main label={['تأكيد', 'Confirm']} path={`${path}/${o.id}/confirm`} /></>}
+        {o.status === 'draft' && can(`${mod}:write`) && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><On press="Edit" run={() => setEdit(true)} /><Action main label={['تأكيد', 'Confirm']} path={`${path}/${o.id}/confirm`} /></>}
         {o.status === 'pending' && can(`${mod}:approve`) && <Action main label={['اعتماد', 'Approve']} path={`${path}/${o.id}/approve`} />}
         {o.status === 'confirmed' && side === 'sale' && can('inventory:write') && o.lines.some((l: Row) => l.type !== 'service' && Number(l.moved_qty) < Number(l.qty)) && (o.lines.some((l: Row) => Number(l.allocated) > 0) ? <Action label={['تحرير التخصيص', 'Release stock']} path="/allocations/release" body={{ order_id: o.id }} /> : <Action label={['تخصيص المخزون', 'Allocate stock']} path="/allocations/run" body={{ warehouse_id: o.warehouse_id, order_id: o.id }} />)}
         {o.status === 'confirmed' && side === 'purchase' && can('inventory:write') && <Receive path={`${path}/${o.id}/ship`} lines={o.lines} />}
@@ -147,7 +149,7 @@ export function Payments() {
   const [show, setShow] = useState(!!from), [view, setView] = useState<Row | null>(null)
   return (
     <>
-      <Title actions={can('finance:write') && <button className="btn btn-main" onClick={() => setShow(true)}>{t(['سند جديد', 'New voucher'])}</button>}>{t(['المقبوضات والمدفوعات', 'Receipts and payments'])}</Title>
+      <Title actions={can('finance:write') && <><button className="btn btn-main" onClick={() => setShow(true)}>{t(['سند جديد', 'New voucher'])}</button><On press="New voucher" run={() => setShow(true)} /></>}>{t(['المقبوضات والمدفوعات', 'Receipts and payments'])}</Title>
       <List url="/payments" name="payments" filters={[{ key: 'direction', label: ['النوع', 'Type'], options: ['in', 'out'] }, { key: 'status', label: ['الحالة', 'Status'], options: ['posted', 'void'] }]} onRow={setView}
         cols={[{ key: 'number', label: ['الرقم', 'Number'] }, { key: 'date', label: ['التاريخ', 'Date'] }, { key: 'direction', label: ['النوع', 'Type'], type: 'enum' }, { key: 'partner', label: ['الطرف', 'Partner'] }, { key: 'bank', label: ['الحساب', 'Account'] }, { key: 'method', label: ['الطريقة', 'Method'], type: 'enum' }, { key: 'amount', label: ['المبلغ', 'Amount'], type: 'money' }, { key: 'currency', label: ['العملة', 'Currency'] }, { key: 'unallocated', label: ['دفعة مقدمة متبقية', 'Advance left'], render: (r) => (Number(r.unallocated) ? <span className="num text-warn">{money(r.unallocated)}</span> : '—') }, { key: 'status', label: ['الحالة', 'Status'], type: 'status' }]}
         actions={(r) => r.status === 'posted' && <>{Number(r.unallocated) > 0 && can('finance:write') && <Action label={['استخدام في الفواتير', 'Use on invoices']} path={`/payments/${r.id}/allocate`} fields={[date]} />}{can('finance:approve') && <Action bad label={['إلغاء السند', 'Void']} path={`/payments/${r.id}/void`} fields={[date]} />}</>} />
@@ -161,7 +163,8 @@ function NewPayment({ partner, done }: { partner: number | null; done: () => voi
   const look = useLookups(), { data: items } = useApi<Row[]>(who ? `/open-items?partner_id=${who}` : null), p = look?.partners?.find((x) => x.id === who)
   // open invoices first; without any, money can still move as an advance
   const groups = [...new Set([...(items ?? []).map((i) => `${i.direction}|${i.currency}`), ...(p ? [...(p.is_customer ? [`in|${p.currency}`] : []), ...(p.is_supplier ? [`out|${p.currency}`] : [])] : [])])]
-  const g = group && groups.includes(group) ? group : groups[0]
+  const wanted = TX[new URLSearchParams(location.search).get('t') ?? '']?.init?.direction
+  const g = group && groups.includes(group) ? group : groups.find((x) => x.startsWith(`${wanted}|`)) ?? groups[0]
   const rows = (items ?? []).filter((i) => `${i.direction}|${i.currency}` === g)
   const settled = rows.reduce((s, r) => s + Math.round(Number(amounts[r.id] ?? r.open) * 100), 0), total = (settled + Math.round(Number(extra || 0) * 100)) / 100
   const [direction, currency] = (g ?? '|').split('|')
@@ -202,13 +205,13 @@ export function Users() {
   const fields: Field[] = [{ key: 'name', label: ['الاسم', 'Name'], required: true }, { key: 'email', label: ['البريد', 'E-mail'], required: true }, { key: 'role_id', label: ['الدور', 'Role'], type: 'select', required: true, options: () => roles?.rows ?? [] }, { key: 'password', label: ['كلمة المرور (10 أحرف فأكثر)', 'Password (10+ characters)'], type: 'password', required: !user?.id }, { key: 'active', label: ['نشط', 'Active'], type: 'bool', def: true }]
   return (
     <>
-      <Title actions={w && <button className="btn btn-main" onClick={() => setUser({})}>{t(['مستخدم جديد', 'New user'])}</button>}>{t(['المستخدمون والصلاحيات', 'Users and permissions'])}</Title>
+      <Title actions={w && <><button className="btn btn-main" onClick={() => setUser({})}>{t(['مستخدم جديد', 'New user'])}</button><On press="New user" run={() => setUser({})} /><On press="New role" run={() => setRole({ name: '', name_en: '', permissions: [] })} /></>}>{t(['المستخدمون والصلاحيات', 'Users and permissions'])}</Title>
       <List url="/users" name="users" onRow={w ? setUser : undefined} cols={[{ key: 'name', label: ['الاسم', 'Name'] }, { key: 'email', label: ['البريد', 'E-mail'] }, { key: 'role', label: ['الدور', 'Role'] }, { key: 'active', label: ['نشط', 'Active'], type: 'bool' }]} />
       <div className="mt-6"><Title actions={w && <button className="btn" onClick={() => { send.reset(); setRole({ name: '', name_en: '', permissions: [] }) }}>{t(['دور جديد', 'New role'])}</button>}>{t(['الأدوار', 'Roles'])}</Title></div>
       <section className="card">{roles && <Table rows={roles.rows} onRow={w ? (r) => { if (!r.permissions.includes('*')) { send.reset(); setRole(r) } } : undefined} cols={[{ key: 'name', label: ['الدور', 'Role'] }, { key: 'users', label: ['المستخدمون', 'Users'], type: 'int' }, { key: 'permissions', label: ['الإدارات', 'Departments'], render: (r) => r.permissions.includes('*') ? t(['كل الصلاحيات', 'Everything']) : MODULES.filter(([m]) => r.permissions.some((p: string) => p.startsWith(`${m}:`))).map(([, l]) => t(l)).join('، ') }]} />}</section>
       {user && <Modal title={t(['مستخدم', 'User'])} onClose={() => setUser(null)}><Form fields={fields} initial={user} action={user.id ? `/users/${user.id}` : '/users'} method={user.id ? 'PUT' : 'POST'} onDone={() => setUser(null)} /></Modal>}
       {role && <Modal title={t(['الدور وصلاحياته', 'Role and permissions'])} onClose={() => setRole(null)}>
-        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); send.mutate({ path: role.id ? `/roles/${role.id}` : '/roles', method: role.id ? 'PUT' : 'POST', body: { name: role.name, name_en: role.name_en, permissions: role.permissions } }) }}>
+        <form data-save className="space-y-4" onSubmit={(e) => { e.preventDefault(); send.mutate({ path: role.id ? `/roles/${role.id}` : '/roles', method: role.id ? 'PUT' : 'POST', body: { name: role.name, name_en: role.name_en, permissions: role.permissions } }) }}>
           <div className="grid grid-cols-2 gap-3"><input className="field" required aria-label={t(['الاسم بالعربية', 'Arabic name'])} placeholder={t(['الاسم بالعربية', 'Arabic name'])} value={role.name} onChange={(e) => setRole({ ...role, name: e.target.value })} /><input className="field" required aria-label={t(['الاسم بالإنجليزية', 'English name'])} placeholder={t(['الاسم بالإنجليزية', 'English name'])} value={role.name_en} onChange={(e) => setRole({ ...role, name_en: e.target.value })} /></div>
           <table className="w-full"><thead><tr><th />{LEVELS.map(([k, l]) => <th key={k} className="font-normal text-mute">{t(l)}</th>)}</tr></thead><tbody>{MODULES.map(([m, l]) => <tr key={m}><td className="py-1">{t(l)}</td>{LEVELS.map(([k, ll]) => { const p = `${m}:${k}`, on = role.permissions.includes(p); return <td key={k} className="text-center"><input type="checkbox" className="size-4 accent-brand" aria-label={`${t(l)} ${t(ll)}`} checked={on} onChange={() => setRole({ ...role, permissions: on ? role.permissions.filter((x: string) => x !== p) : [...role.permissions, p] })} /></td> })}</tr>)}</tbody></table>
           <Alert error={send.error} /><button className="btn btn-main" disabled={send.isPending}>{t(['حفظ', 'Save'])}</button>

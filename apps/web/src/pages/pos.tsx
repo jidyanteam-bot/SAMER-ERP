@@ -3,7 +3,7 @@ import { Minus, Plus, Printer, Search, Trash2, WifiOff } from 'lucide-react'
 import { useContext, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router'
 import { ApiError, UserContext, api, money, nameOf, printPage, qty, queryClient, t, useApi, useCan, useLookups, useSend, type Row } from '../lib.tsx'
-import { Action, Alert, Badge, Loading, Modal, Stat, Table, Title } from '../ui.tsx'
+import { Action, Alert, Badge, Loading, Modal, Stat, Table, Title, On } from '../ui.tsx'
 import { CameraButton, Codes, countCodes, sendCodes, type Code } from '../codes.tsx'
 import { Card, NumBox, Wait } from './supply.tsx'
 
@@ -79,7 +79,7 @@ function Selling({ reg }: { reg: Row }) {
   return (
     <>
       <Title sub={<>{reg.warehouse} · {reg.cashier}</>} actions={<>
-        <button className="btn" onClick={() => setRefunding(true)}>{t(['مرتجع', 'Refund'])}</button>
+        <button className="btn" onClick={() => setRefunding(true)}>{t(['مرتجع', 'Refund'])}</button><On press="Refund" run={() => setRefunding(true)} />
         <Action label={['إيداع / سحب نقدي', 'Cash in / out']} path={`/pos/sessions/${reg.session_id}/cash`} fields={[{ key: 'direction', label: ['العملية', 'Operation'], type: 'select', required: true, options: ['out', 'in'] }, { key: 'amount', label: ['المبلغ', 'Amount'], type: 'number', required: true }, { key: 'account_id', label: ['الحساب المقابل', 'Other account'], type: 'select', required: true, options: (l) => (l.accounts ?? []).filter((a) => !a.is_group && !a.is_control) }, { key: 'memo', label: ['البيان', 'Memo'], required: true }]} transform={({ direction, ...b }) => ({ ...b, amount: String(direction === 'out' ? -Number(b.amount) : b.amount) })} />
         <Action label={['إغلاق الوردية', 'Close session']} path={`/pos/sessions/${reg.session_id}/close`} fields={[{ key: 'counted_cash', label: ['النقد المعدود في الدرج', 'Cash counted in the drawer'], type: 'number', required: true, full: true }]} /></>}>{reg.name}</Title>
       <div className="grid lg:grid-cols-[1fr_24rem] gap-4 items-start">

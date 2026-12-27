@@ -1,0 +1,485 @@
+<div dir="rtl">
+
+# أكواد العمليات
+
+268 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SS ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+
+اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
+
+## المبيعات والتوزيع (SD)
+
+### أوامر البيع
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `VA01` | إنشاء أمر بيع | Create sales order |
+| `VA02` | تغيير أمر بيع | Change sales order |
+| `VA03` | عرض أمر بيع | Display sales order |
+| `VA05` | قائمة أوامر البيع | List of sales orders |
+| `ZVA1` | تأكيد أمر بيع | Confirm sales order |
+| `VKM3` | اعتماد أمر بيع (حد الائتمان) | Release sales order (credit) |
+| `CO06` | تخصيص المخزون لأمر بيع | Allocate stock to a sales order |
+| `ZVA2` | تحرير مخزون أمر بيع | Release stock of a sales order |
+| `ZVA9` | إلغاء أمر بيع | Cancel sales order |
+| `WE19` | استيراد أوامر عميل EDI | Import customer orders (EDI) |
+
+### التسليم والشحن
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `VL01N` | إنشاء تسليم لأمر بيع | Create delivery for a sales order |
+| `VL03N` | عرض تسليم أو استلام | Display delivery or receipt |
+| `VL06O` | قائمة التسليم والشحن | List of deliveries |
+| `VT01N` | تسليم شحنة لناقل | Hand a delivery to a carrier |
+| `ZCAR1` | إنشاء شركة شحن | Create carrier |
+| `ZCAR2` | تغيير شركة شحن | Change carrier |
+| `ZCAR3` | عرض شركة شحن | Display carrier |
+| `ZCAR` | قائمة شركات الشحن | List of carriers |
+
+### الفوترة
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `VF01` | إصدار فاتورة لأمر بيع | Bill a sales order |
+| `FB70` | إدخال فاتورة عميل مباشرة | Enter a direct customer invoice |
+| `VF03` | عرض فاتورة عميل | Display customer invoice |
+| `VF05` | قائمة فواتير العملاء | List of customer invoices |
+| `ZRE1` | مرتجع مبيعات وإشعار دائن | Sales return and credit note |
+| `VF31` | إرسال فاتورة بالبريد | Send invoice by e-mail |
+| `EDOC_COCKPIT` | الفواتير الإلكترونية | E-invoices |
+
+### العملاء والأسعار
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `XD01` | إنشاء عميل | Create customer |
+| `XD02` | تغيير عميل | Change customer |
+| `XD03` | عرض عميل | Display customer |
+| `VCUST` | قائمة العملاء | List of customers |
+| `VK11` | إنشاء قائمة أسعار | Create price list |
+| `VK12` | تغيير قائمة أسعار | Change price list |
+| `VK13` | عرض قائمة أسعار | Display price list |
+| `V/LD` | قائمة قوائم الأسعار | List of price lists |
+
+### نقطة البيع
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZPOS` | شاشة البيع | Till |
+| `ZPOS5` | قائمة ورديات الكاشير | List of cashier sessions |
+| `ZPOS6` | عرض وردية كاشير | Display cashier session |
+| `ZPOS7` | مرتجع نقطة البيع | Till refund |
+| `ZPOS8` | إيداع أو سحب نقدي | Cash in or out |
+| `ZPOS9` | إغلاق الوردية | Close the session |
+| `ZPOS1` | إنشاء نقطة بيع | Create register |
+| `ZPOS2` | تغيير نقطة بيع | Change register |
+| `ZPOS3` | عرض نقطة بيع | Display register |
+| `ZPOS4` | قائمة نقاط البيع | List of registers |
+
+### علاقات العملاء (CRM)
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `VC01N` | إنشاء فرصة بيعية | Create opportunity |
+| `VC02N` | تغيير فرصة بيعية | Change opportunity |
+| `VC03N` | عرض فرصة بيعية | Display opportunity |
+| `VC05` | قائمة الفرص البيعية | List of opportunities |
+| `ZVC1` | تحويل فرصة إلى أمر بيع | Convert opportunity to order |
+
+## إدارة المواد والمشتريات (MM)
+
+### طلبات الشراء (PR)
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ME51N` | إنشاء طلب شراء | Create requisition |
+| `ME52N` | تغيير طلب شراء | Change requisition |
+| `ME53N` | عرض طلب شراء | Display requisition |
+| `ME5A` | قائمة طلبات الشراء | List of requisitions |
+| `ZME5` | إرسال طلب شراء للاعتماد | Submit requisition |
+| `ME54N` | اعتماد طلب شراء | Release requisition |
+| `ZME6` | رفض طلب شراء | Reject requisition |
+| `ME57` | تحويل طلب إلى أوامر شراء | Convert requisition to orders |
+| `ZME7` | طلب عروض أسعار من طلب شراء | Request quotations for a requisition |
+| `ZME8` | إلغاء طلب شراء | Cancel requisition |
+
+### عروض الأسعار والعقود
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ME41` | إنشاء طلب عروض أسعار (RFQ) | Create RFQ |
+| `ME43` | عرض طلب عروض أسعار | Display RFQ |
+| `ME4L` | قائمة طلبات عروض الأسعار | List of RFQs |
+| `ME49` | مقارنة العروض وإدخالها وترسيتها | Enter, compare and award quotations |
+| `ZME4` | إلغاء طلب عروض أسعار | Cancel RFQ |
+| `ME31K` | إنشاء عقد مورد | Create supplier contract |
+| `ME32K` | تغيير عقد مورد | Change supplier contract |
+| `ME33K` | عرض عقد مورد | Display supplier contract |
+| `ME3L` | قائمة عقود الموردين | List of supplier contracts |
+| `ME35K` | اعتماد عقد مورد | Release contract |
+| `ZME3` | إنهاء عقد مورد | Close contract |
+
+### أوامر الشراء (PO)
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ME21N` | إنشاء أمر شراء | Create purchase order |
+| `ME22N` | تغيير أمر شراء | Change purchase order |
+| `ME23N` | عرض أمر شراء | Display purchase order |
+| `ME2N` | قائمة أوامر الشراء | List of purchase orders |
+| `ZME1` | تأكيد أمر شراء | Confirm purchase order |
+| `ME29N` | اعتماد أمر شراء | Release purchase order |
+| `ZME9` | إلغاء أمر شراء | Cancel purchase order |
+
+### الاستلام وفواتير الموردين
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `MIGO` | استلام بضاعة لأمر شراء (GRN) | Goods receipt for purchase order (GRN) |
+| `MIRO` | إدخال فاتورة مورد لأمر شراء | Enter supplier invoice for an order |
+| `FB60` | إدخال فاتورة مصروف | Enter expense bill |
+| `MIR4` | عرض فاتورة مورد | Display supplier invoice |
+| `MIR6` | قائمة فواتير الموردين | List of supplier invoices |
+| `MBRL` | إرجاع بضاعة للمورد (RTV) | Return to vendor (RTV) |
+| `ZLC` | تكاليف الاستيراد والشحن | Landed costs |
+| `ZLC1` | توزيع تكلفة استيراد جديدة | Distribute a new landed cost |
+
+### الموردون
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `XK01` | إنشاء مورد | Create supplier |
+| `XK02` | تغيير مورد | Change supplier |
+| `XK03` | عرض مورد | Display supplier |
+| `MKVZ` | قائمة الموردين | List of suppliers |
+| `ME65` | تقييم الموردين | Supplier scorecard |
+
+### بيانات الأصناف
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `MM01` | إنشاء صنف | Create material |
+| `MM02` | تغيير صنف | Change material |
+| `MM03` | عرض صنف | Display material |
+| `MM60` | قائمة الأصناف والخدمات | List of materials and services |
+| `ZBC1` | إنشاء باركود عبوة | Create pack barcode |
+| `ZBC2` | تغيير باركود عبوة | Change pack barcode |
+| `ZBC3` | عرض باركود عبوة | Display pack barcode |
+| `ZBC` | قائمة باركودات العبوات | List of pack barcodes |
+| `ZSP1` | إنشاء حدود صنف في موقع | Create item limits at a site |
+| `ZSP2` | تغيير حدود صنف في موقع | Change item limits at a site |
+| `ZSP3` | عرض حدود صنف في موقع | Display item limits at a site |
+| `ZSP` | قائمة حدود الأصناف في المواقع | List of item limits at sites |
+
+### المخزون وحركاته
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `MB52` | أرصدة المخزون | Stock balances |
+| `MB51` | حركة المخزون | Stock ledger |
+| `MB1A` | تسوية مخزون | Stock adjustment |
+| `MB1B` | نقل مباشر بين موقعين | Direct transfer posting |
+| `MB1C` | رصيد افتتاحي | Opening stock |
+| `MI10` | جرد فعلي وترحيل الفروق | Physical count and differences |
+| `ZDMG` | تسجيل بضاعة تالفة | Report damaged goods |
+| `MBST` | إعادة معزول للبيع | Restore blocked goods |
+| `ZSCR` | إتلاف بضاعة | Scrap goods |
+| `MB5S` | قائمة التسويات والجرد والتالف | List of adjustments, counts and damage |
+| `MC40` | تصنيف ABC / XYZ | ABC / XYZ analysis |
+
+### التشغيلات والصلاحية
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `MSC3N` | عرض تشغيلة وتتبعها | Display and trace a batch |
+| `BMBC` | قائمة التشغيلات والصلاحية | List of batches and expiry |
+| `MB5M` | عزل المنتهي | Set expired goods aside |
+
+### الجودة (QM)
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `QA32` | قائمة فحوصات الجودة | List of inspections |
+| `QA11` | تسجيل قرار الفحص | Record inspection decision |
+| `QA03` | عرض فحص جودة | Display inspection |
+| `QP01` | إنشاء خطة فحص | Create inspection plan |
+| `QP02` | تغيير خطة فحص | Change inspection plan |
+| `QP03` | عرض خطة فحص | Display inspection plan |
+| `QP05` | قائمة خطط الفحص | List of inspection plans |
+
+### الأطقم (KD)
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZKD1` | تجميع أو تفكيك طقم | Assemble or disassemble a kit |
+| `ZKD` | قائمة عمليات الأطقم | List of kit operations |
+
+## المستودعات وسلسلة الإمداد (LE)
+
+### التخطيط والتوزيع
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `MD40` | تخطيط التجديد | Replenishment planning |
+| `MD41` | إنشاء المستندات المقترحة | Create proposed documents |
+| `WA01` | توزيع على الفروع | Store distribution |
+
+### أوامر النقل (STO)
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ME27` | إنشاء أمر نقل | Create stock transfer |
+| `ZST2` | تغيير أمر نقل | Change stock transfer |
+| `ZST3` | عرض أمر نقل | Display stock transfer |
+| `ME2W` | قائمة أوامر النقل | List of stock transfers |
+| `ZST1` | تأكيد أمر نقل | Confirm stock transfer |
+| `ZST4` | تخصيص المخزون لأمر نقل | Allocate stock to a transfer |
+| `VL10B` | شحن أمر نقل | Ship stock transfer |
+| `MB0A` | استلام أمر نقل | Receive stock transfer |
+| `ZST9` | إلغاء أمر نقل | Cancel stock transfer |
+
+### التخصيص وموجات الصرف
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ARUN` | تخصيص المخزون | Stock allocation |
+| `ZAR1` | تخصيص بالأولوية | Allocate by priority |
+| `ZAR2` | تخصيص بالتناسب | Allocate fair shares |
+| `VL35` | إطلاق موجة صرف | Release a wave |
+| `LT12` | التقاط موجة صرف | Pick a wave |
+| `ZWV2` | إسناد موجة للملتقطين | Assign pickers to a wave |
+| `VL06G` | ترحيل موجة صرف | Post goods issue of a wave |
+| `VL37` | قائمة موجات الصرف | List of waves |
+| `ZWV9` | إلغاء موجة صرف | Cancel a wave |
+
+### الرفوف والباركود
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `LT06` | الترفيف | Put-away |
+| `LX02` | محتويات الرفوف | Bin contents |
+| `LS01N` | إنشاء رف | Create bin |
+| `LS02N` | تغيير رف | Change bin |
+| `LS03N` | عرض رف | Display bin |
+| `LX03` | قائمة الرفوف | List of bins |
+| `LS10` | إنشاء ممر كامل | Create a whole aisle |
+| `LM01` | إدخال بالباركود | Barcode entry |
+
+### المستودعات والفروع
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZWH1` | إنشاء مستودع أو فرع | Create site |
+| `ZWH2` | تغيير مستودع أو فرع | Change site |
+| `ZWH3` | عرض مستودع أو فرع | Display site |
+| `OX10` | قائمة المستودعات والفروع | List of sites |
+
+## تخطيط الإنتاج (PP)
+
+### أوامر الإنتاج
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `CO01` | إنشاء أمر إنتاج | Create production order |
+| `CO03` | عرض أمر إنتاج | Display production order |
+| `COOIS` | قائمة أوامر الإنتاج | List of production orders |
+| `CO27` | صرف مواد لأمر إنتاج | Issue materials to production |
+| `CO15` | إتمام أمر إنتاج | Confirm production order |
+| `ZCO9` | إلغاء أمر إنتاج | Cancel production order |
+
+### تخطيط الاحتياجات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `MD05` | قائمة تخطيط الاحتياجات (MRP) | MRP list |
+| `MD01` | إنشاء الأوامر المقترحة | Create proposed orders |
+
+### البيانات الأساسية
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `CS01` | إنشاء قائمة مواد | Create bill of materials |
+| `CS03` | قوائم المواد | Bills of materials |
+| `CR01` | إنشاء مركز عمل | Create work center |
+| `CR02` | تغيير مركز عمل | Change work center |
+| `CR03` | عرض مركز عمل | Display work center |
+| `CR05` | قائمة مراكز العمل | List of work centers |
+
+## المحاسبة المالية (FI)
+
+### الأستاذ العام
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `FB50` | إدخال قيد يومية | Enter journal entry |
+| `FB03` | عرض قيد | Display journal entry |
+| `FB03L` | قائمة قيود اليومية | List of journal entries |
+| `FB08` | عكس قيد | Reverse journal entry |
+| `FS01` | إنشاء حساب | Create G/L account |
+| `FS02` | تغيير حساب | Change G/L account |
+| `FS03` | عرض حساب | Display G/L account |
+| `F.10` | قائمة الحسابات (دليل الحسابات) | List of accounts (chart) |
+
+### المقبوضات والمدفوعات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `F-28` | سند قبض من عميل | Incoming payment |
+| `F-53` | سند صرف لمورد | Outgoing payment |
+| `FBZP` | قائمة السندات | List of vouchers |
+| `F-32` | استخدام دفعة مقدمة في الفواتير | Clear an advance against invoices |
+| `FBRA` | إلغاء سند | Void a voucher |
+
+### البنك والعملات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `FEBAN` | التسوية البنكية | Bank reconciliation |
+| `FF_5` | استيراد كشف بنك | Import bank statement |
+| `FF7A` | التدفقات النقدية | Cash flow |
+| `FAGL_FC_VAL` | إعادة تقييم العملات | Foreign currency valuation |
+| `ZOB1` | إنشاء عملة وسعر صرف | Create currency and rate |
+| `ZOB2` | تغيير عملة وسعر صرف | Change currency and rate |
+| `ZOB3` | عرض عملة وسعر صرف | Display currency and rate |
+| `OB08` | قائمة العملات وأسعار الصرف | List of currencies and rates |
+
+### التقارير
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `F.08` | ميزان المراجعة | Trial balance |
+| `ZPL` | قائمة الدخل | Income statement |
+| `F.01` | المركز المالي | Balance sheet |
+| `FBL3N` | كشف حساب | Account statement |
+| `FBL5N` | أعمار الذمم | Ageing of receivables and payables |
+| `ZVAT` | الإقرار الضريبي | VAT return |
+| `CX20` | القوائم الموحدة للمجموعة | Consolidated statements |
+
+### الإقفال والضرائب
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `OB52` | فتح وإقفال الفترات المالية | Open and close periods |
+| `F.16` | إقفال السنة المالية | Close the fiscal year |
+| `F.03` | مطابقة الإدارات | Reconciliation |
+| `ZTX1` | إنشاء ضريبة | Create tax |
+| `ZTX2` | تغيير ضريبة | Change tax |
+| `ZTX3` | عرض ضريبة | Display tax |
+| `FTXP` | قائمة الضرائب | List of taxes |
+
+### الأصول الثابتة (AA)
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ABZON` | شراء أصل ثابت | Acquire a fixed asset |
+| `AR01` | قائمة الأصول الثابتة | List of fixed assets |
+| `AFAB` | تشغيل الإهلاك | Run depreciation |
+| `ABAVN` | استبعاد أصل | Dispose of an asset |
+
+## محاسبة التكاليف (CO)
+
+### مراكز التكلفة والموازنات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `KS01` | إنشاء مركز تكلفة | Create cost center |
+| `KS02` | تغيير مركز تكلفة | Change cost center |
+| `KS03` | عرض مركز تكلفة | Display cost center |
+| `KS13` | قائمة مراكز التكلفة | List of cost centers |
+| `KSB1` | ربحية مراكز التكلفة | Cost center results |
+| `KP06` | إنشاء بند موازنة | Create budget item |
+| `ZKP2` | تغيير بند موازنة | Change budget item |
+| `KP07` | عرض بند موازنة | Display budget item |
+| `ZKP` | قائمة الموازنات | List of budgets |
+| `KP65` | الموازنة مقابل الفعلي | Budget against actual |
+
+## الموارد البشرية (HR)
+
+### الموظفون والأقسام
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `PA40` | إنشاء موظف | Create employee |
+| `PA30` | تغيير موظف | Change employee |
+| `PA20` | عرض موظف | Display employee |
+| `PA00` | قائمة الموظفين | List of employees |
+| `PPOC` | إنشاء قسم | Create department |
+| `PPOM` | تغيير قسم | Change department |
+| `PPOS` | عرض قسم | Display department |
+| `PPOME` | قائمة الأقسام | List of departments |
+
+### الحضور والإجازات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `PA61` | إنشاء سجل حضور | Create attendance record |
+| `PA62` | تغيير سجل حضور | Change attendance record |
+| `PA51` | عرض سجل حضور | Display attendance record |
+| `PT64` | قائمة الحضور والعمل الإضافي | List of attendance and overtime |
+| `ZLV1` | طلب إجازة | Request leave |
+| `PTARQ` | قائمة الإجازات | List of leave |
+| `ZLV2` | اعتماد إجازة | Approve leave |
+| `ZLV3` | رفض إجازة | Reject leave |
+
+### الرواتب ونهاية الخدمة
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `PC00` | احتساب رواتب شهر | Calculate payroll |
+| `ZPY3` | عرض مسيّر رواتب | Display payroll run |
+| `PA03` | قائمة مسيّرات الرواتب | List of payroll runs |
+| `ZPY1` | إعادة احتساب مسيّر | Recalculate payroll |
+| `PCP0` | اعتماد وترحيل مسيّر | Post payroll |
+| `ZPY2` | صرف الرواتب | Pay salaries |
+| `ZEOS` | مكافأة نهاية الخدمة وتصفيتها | End-of-service benefits and settlement |
+| `ZEOS1` | احتساب مخصص نهاية الخدمة | Provide for end of service |
+
+## إدارة المشاريع (PS)
+
+### المشاريع والمهام
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `CJ01` | إنشاء مشروع | Create project |
+| `CJ02` | تغيير مشروع | Change project |
+| `CJ03` | عرض مشروع | Display project |
+| `CJ20N` | قائمة المشاريع | List of projects |
+| `CN21` | إنشاء مهمة | Create task |
+| `CN22` | تغيير مهمة | Change task |
+| `CN23` | عرض مهمة | Display task |
+| `CN41` | قائمة المهام | List of tasks |
+| `DP91` | فوترة ساعات مشروع | Bill project hours |
+
+### الساعات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `CAT2` | تسجيل ساعات | Log hours |
+| `CADO` | قائمة الساعات | List of timesheets |
+| `CAPS` | اعتماد ساعات | Approve hours |
+
+## الأدوات والإدارة (BC)
+
+### المستخدمون
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `SU01` | المستخدمون والصلاحيات | Users and roles |
+| `ZSU1` | إنشاء مستخدم | Create user |
+| `PFCG` | إنشاء دور وصلاحياته | Create role |
+| `SU3` | بياناتي وكلمة المرور | Own data and password |
+
+### النظام
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `SPRO` | الإعدادات | Settings |
+| `OX02` | الشركات | Companies |
+| `ZOX1` | إنشاء شركة | Create company |
+| `SOST` | البريد الصادر | Outgoing mail |
+| `SM20` | سجل التدقيق | Audit trail |
+| `ZDASH` | لوحة المتابعة | Dashboard |
+| `SE93` | دليل أكواد العمليات | Transaction codes |
+| `S000` | القائمة الرئيسية | Easy access |
+
+</div>

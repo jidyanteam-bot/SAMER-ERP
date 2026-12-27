@@ -118,16 +118,21 @@ function MonthBars({ data }: { data: Row[] }) {
   )
 }
 
-export function Dashboard() {
-  const { data: d, error } = useApi('/dashboard')
-  if (!d) return error ? <Alert error={error} /> : <Loading />
-  const peak = Math.max(1, ...(d.sales?.top ?? []).map((x: Row) => x.value))
+/** Open work across the departments the user may see. */
+export function Worklist({ d }: { d: Row }) {
   const todo: [any, Label, string][] = [
     [d.sales?.pending, ['أوامر بيع بانتظار الاعتماد', 'Sales orders awaiting approval'], '/sales/orders'], [d.purchase?.pending, ['أوامر شراء بانتظار الاعتماد', 'Purchase orders awaiting approval'], '/purchases/orders'],
     [d.sales?.open, ['أوامر بيع قيد التنفيذ', 'Sales orders in progress'], '/sales/orders'], [d.purchase?.open, ['أوامر شراء بانتظار الاستلام أو الفوترة', 'Purchase orders to receive or invoice'], '/purchases/orders'], [d.sales?.overdue, ['فواتير عملاء متأخرة', 'Overdue customer invoices'], '/sales/invoices'],
     [d.inventory?.supply.requisitions, ['طلبات شراء بانتظار الاعتماد', 'Requisitions awaiting approval'], '/requisitions'], [d.inventory?.supply.waves, ['موجات صرف مفتوحة', 'Open picking waves'], '/waves'], [d.inventory?.supply.in_transit, ['أوامر نقل بالطريق', 'Transfers on the road'], '/transfers'], [d.inventory?.supply.expired, ['تشغيلات منتهية لم تُعزل', 'Expired batches not set aside'], '/lots'], [d.inventory?.supply.near, ['تشغيلات تنتهي خلال 30 يوماً', 'Batches expiring within 30 days'], '/lots'],
     [d.manufacturing?.draft, ['أوامر إنتاج لم تبدأ', 'Production orders not started'], '/production'], [d.manufacturing?.running, ['أوامر إنتاج تحت التشغيل', 'Production in progress'], '/production'], [d.hr?.pending_leaves, ['طلبات إجازة', 'Leave requests'], '/leaves'], [d.crm?.open, ['فرص بيعية مفتوحة', 'Open opportunities'], '/opportunities'],
   ]
+  return <section className="card"><h2 className="sap-group">{t(['ينتظر الإجراء', 'Needs action'])}</h2><ul>{todo.filter(([n]) => n > 0).map(([n, l, to]) => <li key={l[1]} className="border-b border-line last:border-0"><Link to={to} className="flex justify-between gap-3 px-4 py-2.5 hover:bg-hover"><span>{t(l)}</span><span className="num font-semibold">{n}</span></Link></li>)}{!todo.some(([n]) => n > 0) && <li className="p-4 text-mute">{t(['لا شيء معلّق', 'Nothing pending'])}</li>}</ul></section>
+}
+
+export function Dashboard() {
+  const { data: d, error } = useApi('/dashboard')
+  if (!d) return error ? <Alert error={error} /> : <Loading />
+  const peak = Math.max(1, ...(d.sales?.top ?? []).map((x: Row) => x.value))
   return (
     <>
       <Title actions={d.finance && <Link to="/integrity" className={`btn ${d.finance.integrity ? 'text-good' : 'text-bad'}`}>{d.finance.integrity ? <CircleCheck size={16} /> : <CircleAlert size={16} />}{d.finance.integrity ? t(['دفاتر الإدارات متطابقة', 'All ledgers reconcile']) : t(['يوجد فرق في المطابقة', 'Ledgers do not reconcile'])}</Link>}>{t(['لوحة المتابعة', 'Dashboard'])}</Title>
@@ -138,9 +143,9 @@ export function Dashboard() {
       </div>
       <div className="grid lg:grid-cols-3 gap-4 items-start">
         {d.finance && <section className="card lg:col-span-2"><MonthBars data={d.finance.months} /></section>}
-        <section className="card"><h2 className="font-semibold px-4 py-3 border-b border-line">{t(['ينتظر الإجراء', 'Needs action'])}</h2><ul>{todo.filter(([n]) => n > 0).map(([n, l, to]) => <li key={l[1]} className="border-b border-line last:border-0"><Link to={to} className="flex justify-between gap-3 px-4 py-2.5 hover:bg-hover"><span>{t(l)}</span><span className="num font-semibold">{n}</span></Link></li>)}{!todo.some(([n]) => n > 0) && <li className="p-4 text-mute">{t(['لا شيء معلّق', 'Nothing pending'])}</li>}</ul></section>
+        <Worklist d={d} />
         {d.sales && <section className="card lg:col-span-2 p-4"><h2 className="font-semibold mb-3">{t(['الأعلى مبيعاً هذه السنة', 'Best sellers this year'])}</h2>{d.sales.top.length ? <ul className="space-y-3">{d.sales.top.map((x: Row) => <li key={x.name}><div className="flex justify-between mb-1"><span>{x.name}</span><span className="num">{money(x.value)}</span></div><div className="h-2"><div className="h-2 rounded-e bg-s1" style={{ width: `${Math.max(0, x.value / peak) * 100}%` }} /></div></li>)}</ul> : <p className="text-mute">—</p>}</section>}
-        {d.inventory && <section className="card"><h2 className="font-semibold px-4 py-3 border-b border-line">{t(['تحت حد إعادة الطلب', 'Below reorder point'])}</h2><ul>{d.inventory.low.map((x: Row) => <li key={x.id} className="flex justify-between gap-3 px-4 py-2.5 border-b border-line last:border-0"><span>{x.name}</span><span className="text-mute whitespace-nowrap">{t(['المتاح', 'Available'])} <span className="num">{qty(x.on_hand - x.reserved)}</span> · {t(['الحد', 'minimum'])} <span className="num">{qty(x.reorder_point)}</span></span></li>)}{!d.inventory.low.length && <li className="p-4 text-mute">{t(['المخزون كافٍ', 'Stock is sufficient'])}</li>}</ul></section>}
+        {d.inventory && <section className="card"><h2 className="sap-group">{t(['تحت حد إعادة الطلب', 'Below reorder point'])}</h2><ul>{d.inventory.low.map((x: Row) => <li key={x.id} className="flex justify-between gap-3 px-4 py-2.5 border-b border-line last:border-0"><span>{x.name}</span><span className="text-mute whitespace-nowrap">{t(['المتاح', 'Available'])} <span className="num">{qty(x.on_hand - x.reserved)}</span> · {t(['الحد', 'minimum'])} <span className="num">{qty(x.reorder_point)}</span></span></li>)}{!d.inventory.low.length && <li className="p-4 text-mute">{t(['المخزون كافٍ', 'Stock is sufficient'])}</li>}</ul></section>}
       </div>
     </>
   )

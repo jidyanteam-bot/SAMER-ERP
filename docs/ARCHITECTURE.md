@@ -13,6 +13,8 @@ apps/api/src
   barcode.ts          UPC/EAN/GTIN check digits and GS1 parsing
   modules/            one file per department
 apps/web/src
+  tx.ts               every transaction code: where it leads, who may use it, which button it starts
+  shell.tsx           logon, menus, command field, status bar, easy access, initial screens
   resources.tsx       screens described as data (columns, fields, actions)
   ui.tsx              table, form and action components that render them
   pages/              documents, reports and dashboard
@@ -29,6 +31,7 @@ packaging/android     WebView client for a running server
 5. **Corrections are new documents** (return, void, reversal). Posted rows are immutable.
 6. **Migrations are append-only:** add `004_*.sql`; never edit one that has been released. Each one runs in every company's schema.
 7. **Issue through `issue()`**, passing `own` when serving an allocated line. It enforces allocations, open waves, expiry and first-expired-first-out in one place.
+8. **Every operation has a transaction code** in `tx.ts`; `apps/web/test` fails when a screen has none. A code never posts by itself: it opens the form or asks first. The server still checks every permission. Then run `node scripts/transactions.ts > docs/TRANSACTIONS.md`.
 
 ## Supply chain
 
