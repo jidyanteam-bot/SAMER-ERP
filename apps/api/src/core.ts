@@ -1,7 +1,7 @@
 import { Decimal } from 'decimal.js'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { db, type Row, type Tx } from './db.ts'
+import { db, useSchema, type Row, type Tx } from './db.ts'
 
 // ── Errors: always bilingual, always safe to show to the user ──
 export class AppError extends Error {
@@ -27,7 +27,8 @@ export const sum = (xs: Num[]) => xs.reduce<Decimal>((a, b) => a.plus(b), D(0))
 export const prorate = (total: Num, part: Num, whole: Num) => (D(part).eq(whole) ? D(total) : r2(D(total).times(part).div(whole)))
 
 // ── Request context ──
-export type User = { id: number; name: string; email: string; role: string; permissions: string[] }
+// `id` is the user's row in the company they are working in; `home_id` is the account they signed in with
+export type User = { id: number; name: string; email: string; role: string; permissions: string[]; home_id: number; company: { id: number; schema: string } }
 export type Ctx = { sql: Tx; user: User }
 export const can = (u: User, perm: string) => u.permissions.includes('*') || u.permissions.includes(perm)
 export function need(u: User, perm: string) {
@@ -44,6 +45,7 @@ export async function transact<T>(user: User, fn: (ctx: Ctx) => Promise<T>): Pro
   for (let attempt = 1; ; attempt++) {
     try {
       return (await db.begin(async (sql) => {
+        if (user.company.id !== 1) await useSchema(sql as unknown as Tx, user.company.schema)
         await sql`select set_config('app.user_id', ${String(user.id)}, true)`
         return fn({ sql: sql as unknown as Tx, user })
       })) as T

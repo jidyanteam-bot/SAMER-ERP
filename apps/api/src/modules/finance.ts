@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { D, fail, list, monthEnd, need, nextNumber, one, r2, route, sum, today, zAmount, zDate, zId, zList, zMoney, zRate, type Ctx } from '../core.ts'
+import { D, fail, list, monthEnd, need, nextNumber, notFound, one, prorate, r2, route, sum, today, zAmount, zDate, zId, zList, zMoney, zRate, type Ctx } from '../core.ts'
 import type { Row, Tx } from '../db.ts'
 import { assertBank, assertFreeAccounts, post, reverse, type Line } from '../ledger.ts'
 import { fxRate, settle } from './trade.ts'
@@ -13,15 +13,34 @@ const zPayment = z.object({
   direction: z.enum(['in', 'out']), partner_id: zId, date: zDate.default(today), bank_account_id: zId, currency: z.string().length(3), rate: zRate.nullish(),
   amount: zAmount, method: z.enum(['transfer', 'cash', 'cheque', 'card']).default('transfer'), reference: z.string().max(200).nullish(),
   allocations: z.array(z.object({ invoice_id: zId, amount: zAmount })).optional(),
+  advance: z.boolean().default(false), // keep what no invoice takes up as an advance, instead of refusing it as a typing mistake
 })
 
-async function pay(ctx: Ctx, b: z.output<typeof zPayment>) {
+// money in settles customer invoices and supplier credits; money out the opposite
+const openFor = (sql: Tx, partner: number, currency: string, direction: string) => sql`select * from invoices where partner_id = ${partner} and currency = ${currency} and settled < total
+  and (side, kind) in ${direction === 'in' ? sql`(('sale','invoice'),('purchase','credit'))` : sql`(('purchase','invoice'),('sale','credit'))`} order by due_date, id for no key update`
+
+/** Settles invoices out of a payment and returns the ledger lines that clear them. */
+async function allocate(sql: Tx, p: Row, date: string, open: readonly Row[], allocations: { invoice_id: number; amount: string }[]) {
+  if (new Set(allocations.map((a) => a.invoice_id)).size !== allocations.length) fail('فاتورة مكررة في التوزيع', 'Duplicate invoice in allocations')
+  const gl: Line[] = [], s = p.direction === 'in' ? 1 : -1
+  let relieved = D(0)
+  for (const a of allocations) {
+    const i = open.find((x) => x.id === a.invoice_id) ?? fail('الفاتورة غير مفتوحة لهذا الطرف أو بعملة أخرى', 'Invoice is not open for this partner in this currency')
+    if (date < i.date) fail(`تاريخ الدفعة قبل تاريخ الفاتورة ${i.number}`, `Payment date is before invoice ${i.number}`)
+    const base = await settle(sql, i.id, a.amount)
+    await sql`insert into payment_allocations ${sql({ payment_id: p.id, invoice_id: i.id, date, amount: a.amount, base_amount: base.toFixed(2) })}`
+    gl.push({ account: i.side === 'sale' ? 'receivable' : 'payable', amount: base.times(-s), partner: p.partner_id })
+    relieved = relieved.plus(base)
+  }
+  return { gl, relieved, s }
+}
+
+export async function pay(ctx: Ctx, b: z.output<typeof zPayment>) {
   const { sql, user } = ctx
   await assertBank(sql, b.bank_account_id)
-  await sql`select 1 from partners where id = ${b.partner_id} for no key update`
-  // money in settles customer invoices and supplier credits; money out the opposite
-  const open = await sql`select * from invoices where partner_id = ${b.partner_id} and currency = ${b.currency} and settled < total
-    and (side, kind) in ${b.direction === 'in' ? sql`(('sale','invoice'),('purchase','credit'))` : sql`(('purchase','invoice'),('sale','credit'))`} order by due_date, id for no key update`
+  const partner = await one(sql, sql`select * from partners where id = ${b.partner_id} for no key update`)
+  const open = await openFor(sql, b.partner_id, b.currency, b.direction)
   let allocations = b.allocations
   if (!allocations) { // oldest first
     let left = D(b.amount)
@@ -29,32 +48,52 @@ async function pay(ctx: Ctx, b: z.output<typeof zPayment>) {
     for (const i of open) {
       if (left.lte(0)) break
       const due = D(i.total).minus(i.settled), take = left.lt(due) ? left : due
+      if (i.date > b.date) continue
       allocations.push({ invoice_id: i.id, amount: take.toFixed(2) })
       left = left.minus(take)
     }
-    if (left.gt(0)) fail(`المبلغ يزيد عن المستحق بمقدار ${left}`, `Amount exceeds what is due by ${left}`)
+    if (left.gt(0) && !b.advance) fail(`المبلغ يزيد عن المستحق بمقدار ${left}`, `Amount exceeds what is due by ${left}`)
   }
-  if (!sum(allocations.map((a) => a.amount)).eq(b.amount)) fail('مجموع التوزيع لا يساوي مبلغ الدفعة', 'Allocations do not add up to the payment amount')
-  if (new Set(allocations.map((a) => a.invoice_id)).size !== allocations.length) fail('فاتورة مكررة في التوزيع', 'Duplicate invoice in allocations')
+  const rest = D(b.amount).minus(sum(allocations.map((a) => a.amount)))
+  if (rest.lt(0) || (rest.gt(0) && !b.advance)) fail('مجموع التوزيع لا يساوي مبلغ الدفعة', 'Allocations do not add up to the payment amount')
 
   const rate = await fxRate(sql, b.currency, b.rate)
-  const cash = r2(D(b.amount).times(rate))
+  const cash = r2(D(b.amount).times(rate)), restBase = allocations.length ? r2(rest.times(rate)) : cash
   if (cash.lte(0)) fail('قيمة الدفعة بالعملة الأساسية صفر', 'Payment is worth nothing in base currency')
-  const [p] = await sql`insert into payments ${sql({ number: await nextNumber(sql, b.direction === 'in' ? 'RCT' : 'PAY', b.date), direction: b.direction, partner_id: b.partner_id, date: b.date, bank_account_id: b.bank_account_id, currency: b.currency, rate, amount: b.amount, base_amount: cash.toFixed(2), method: b.method, reference: b.reference ?? null, created_by: user.id })} returning *`
-  const s = b.direction === 'in' ? 1 : -1
-  const gl: Line[] = [{ account: b.bank_account_id, amount: cash.times(s) }]
-  let relieved = D(0)
-  for (const a of allocations) {
-    const i = open.find((x) => x.id === a.invoice_id) ?? fail('الفاتورة غير مفتوحة لهذا الطرف أو بعملة أخرى', 'Invoice is not open for this partner in this currency')
-    if (b.date < i.date) fail(`تاريخ الدفعة قبل تاريخ الفاتورة ${i.number}`, `Payment date is before invoice ${i.number}`)
-    const base = await settle(sql, i.id, a.amount)
-    await sql`insert into payment_allocations ${sql({ payment_id: p!.id, invoice_id: i.id, amount: a.amount, base_amount: base.toFixed(2) })}`
-    gl.push({ account: i.side === 'sale' ? 'receivable' : 'payable', amount: base.times(-s), partner: b.partner_id })
-    relieved = relieved.plus(base)
-  }
-  gl.push({ account: 'fx_difference', amount: relieved.minus(cash).times(s) })
+  // an advance from a customer sits with receivables, an advance to a supplier with payables
+  const side = (b.direction === 'in' ? partner.is_customer : !partner.is_supplier) ? 'sale' : 'purchase'
+  const [p] = await sql`insert into payments ${sql({ number: await nextNumber(sql, b.direction === 'in' ? 'RCT' : 'PAY', b.date), direction: b.direction, partner_id: b.partner_id, date: b.date, bank_account_id: b.bank_account_id, currency: b.currency, rate, amount: b.amount, base_amount: cash.toFixed(2), method: b.method, reference: b.reference ?? null, created_by: user.id,
+    unallocated: rest.toFixed(2), unallocated_base: restBase.toFixed(2), advance_side: rest.gt(0) ? side : null })} returning *`
+  const { gl, relieved, s } = await allocate(sql, p!, b.date, open, allocations)
+  gl.push({ account: b.bank_account_id, amount: cash.times(s) }, { account: side === 'sale' ? 'receivable' : 'payable', amount: restBase.times(-s), partner: b.partner_id }, { account: 'fx_difference', amount: relieved.plus(restBase).minus(cash).times(s) })
   await post(ctx, { date: b.date, memo: `${b.direction === 'in' ? 'سند قبض' : 'سند صرف'} ${p!.number}`, source: ['payment', p!.id], lines: gl })
   return p!
+}
+
+/** Uses an advance that is already in the books to settle invoices that came later. */
+async function applyAdvance(ctx: Ctx, id: number, b: { date: string; allocations?: { invoice_id: number; amount: string }[] }) {
+  const { sql } = ctx
+  const [who] = await sql`select partner_id from payments where id = ${id}`
+  if (!who) return notFound()
+  await sql`select 1 from partners where id = ${who.partner_id} for no key update`
+  const p = await one(sql, sql`select * from payments where id = ${id} for no key update`)
+  if (p.status !== 'posted' || D(p.unallocated).isZero()) fail('لا يوجد رصيد غير موزع في هذه الدفعة', 'This payment has nothing left to allocate')
+  if (b.date < p.date) fail('التاريخ قبل تاريخ الدفعة', 'The date is before the payment')
+  const open = await openFor(sql, p.partner_id, p.currency, p.direction)
+  let allocations = b.allocations
+  if (!allocations) {
+    let left = D(p.unallocated)
+    allocations = []
+    for (const i of open) { const due = D(i.total).minus(i.settled), take = left.lt(due) ? left : due; if (take.gt(0) && i.date <= b.date) { allocations.push({ invoice_id: i.id, amount: take.toFixed(2) }); left = left.minus(take) } }
+    if (!allocations.length) fail('لا توجد فواتير مفتوحة لهذا الطرف بهذه العملة', 'This partner has no open invoices in this currency')
+  }
+  const used = sum(allocations.map((a) => a.amount))
+  if (used.gt(p.unallocated)) fail(`المتبقي من الدفعة ${D(p.unallocated)} فقط`, `Only ${D(p.unallocated)} of the payment is left`)
+  const base = prorate(p.unallocated_base, used, p.unallocated)
+  const { gl, relieved, s } = await allocate(sql, p, b.date, open, allocations)
+  gl.push({ account: p.advance_side === 'sale' ? 'receivable' : 'payable', amount: base.times(s), partner: p.partner_id }, { account: 'fx_difference', amount: relieved.minus(base).times(s) })
+  await post(ctx, { date: b.date, memo: `توزيع دفعة مقدمة ${p.number}`, source: ['payment', id], lines: gl })
+  return (await sql`update payments set unallocated = unallocated - ${used.toFixed(2)}, unallocated_base = unallocated_base - ${base.toFixed(2)} where id = ${id} returning *`)[0]
 }
 
 export function financeRoutes(app: FastifyInstance) {
@@ -82,24 +121,26 @@ export function financeRoutes(app: FastifyInstance) {
   })
 
   // ── Payments ──
-  const payments = (sql: Tx) => sql`select p.*, x.name as partner, a.name as bank from payments p join partners x on x.id = p.partner_id join accounts a on a.id = p.bank_account_id`
-  route(app, { method: 'GET', url: '/payments', perm: 'finance:read', tag, summary: 'Receipts and payments', query: zList }, ({ sql, query }) => list(sql, payments(sql), query, { search: ['number', 'partner', 'reference'], filters: ['direction', 'status', 'partner_id'] }))
+  const payments = (sql: Tx) => sql`select p.*, p.unallocated > 0 as has_advance, x.name as partner, a.name as bank from payments p join partners x on x.id = p.partner_id join accounts a on a.id = p.bank_account_id`
+  route(app, { method: 'GET', url: '/payments', perm: 'finance:read', tag, summary: 'Receipts and payments', query: zList }, ({ sql, query }) => list(sql, payments(sql), query, { search: ['number', 'partner', 'reference'], filters: ['direction', 'status', 'partner_id', 'has_advance'] }))
   route(app, { method: 'GET', url: '/payments/:id', perm: 'finance:read', tag, summary: 'Payment details' }, async ({ sql, id }) => ({
     ...(await one(sql, sql`select * from (${payments(sql)}) x where id = ${id}`)),
-    allocations: await sql`select a.*, i.number from payment_allocations a join invoices i on i.id = a.invoice_id where payment_id = ${id}`,
+    allocations: await sql`select a.*, i.number, i.side from payment_allocations a join invoices i on i.id = a.invoice_id where payment_id = ${id}`,
   }))
   route(app, { method: 'GET', url: '/open-items', perm: 'finance:read', tag, summary: 'Open invoices of a partner', query: z.object({ partner_id: zId }) }, ({ sql, query }) =>
     sql`select id, number, side, kind, date, due_date, currency, total, total - settled as open, case when (side = 'sale') = (kind = 'invoice') then 'in' else 'out' end as direction from invoices where partner_id = ${query.partner_id} and settled < total order by due_date, id`)
   route(app, { method: 'POST', url: '/payments', perm: 'finance:write', tag, summary: 'Record a receipt or payment', body: zPayment }, (c) => pay(c, c.body))
+  route(app, { method: 'POST', url: '/payments/:id/allocate', perm: 'finance:write', tag, summary: 'Use an advance to settle invoices (oldest first unless told otherwise)', body: z.object({ date: zDate.default(today), allocations: z.array(z.object({ invoice_id: zId, amount: zAmount })).min(1).optional() }) }, (c) => applyAdvance(c, c.id, c.body))
   route(app, { method: 'POST', url: '/payments/:id/void', perm: 'finance:approve', tag, summary: 'Void a payment', body: z.object({ date: zDate.default(today) }) }, async (c) => {
     const { sql, id } = c
     const p = await one(sql, sql`select * from payments where id = ${id} for no key update`)
     if (p.status !== 'posted') fail('الدفعة ملغاة مسبقاً', 'Payment is already void')
-    if (c.body.date < p.date) fail('تاريخ الإلغاء قبل تاريخ الدفعة', 'Void date is before the payment date')
-    await sql`update invoices i set settled = settled - a.amount, settled_base = settled_base - a.base_amount from payment_allocations a where a.payment_id = ${id} and i.id = a.invoice_id`
-    const e = await one(sql, sql`select id from journal_entries where source_type = 'payment' and source_id = ${id} and kind = 'auto'`)
-    await reverse(c, e.id, c.body.date, `إلغاء ${p.number}`)
-    return (await sql`update payments set status = 'void' where id = ${id} returning *`)[0]
+    const entries = await sql`select id, date from journal_entries where source_type = 'payment' and source_id = ${id} and kind = 'auto' order by id`
+    if (entries.some((e) => c.body.date < e.date)) fail('تاريخ الإلغاء قبل تاريخ الدفعة أو توزيعها', 'Void date is before the payment date')
+    if ((await sql`select 1 from bank_matches m join journal_lines l on l.id = m.journal_line_id where l.entry_id = any(${entries.map((e) => e.id as number)})`).length) fail('الدفعة مطابقة مع كشف البنك؛ ألغِ المطابقة أولاً', 'The payment is matched to a bank statement; undo the match first')
+    await sql`update invoices i set settled = settled - a.amount, settled_base = settled_base - a.base_amount from (select invoice_id, sum(amount) as amount, sum(base_amount) as base_amount from payment_allocations where payment_id = ${id} group by 1) a where i.id = a.invoice_id`
+    for (const e of entries) await reverse(c, e.id, c.body.date, `إلغاء ${p.number}`)
+    return (await sql`update payments set status = 'void', unallocated = 0, unallocated_base = 0 where id = ${id} returning *`)[0]
   })
 
   // ── Periods ──

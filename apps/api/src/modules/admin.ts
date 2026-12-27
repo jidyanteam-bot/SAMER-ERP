@@ -4,7 +4,8 @@ import { promisify } from 'node:util'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { can, fail, list, one, route, zId, zList } from '../core.ts'
-import { db, type Row } from '../db.ts'
+import { db, type Row, type Tx } from '../db.ts'
+import { validVatNumber } from './einvoice.ts'
 
 const kdf = promisify(scrypt) as (p: string, s: string, n: number) => Promise<Buffer>
 export async function hashPassword(p: string) {
@@ -22,13 +23,22 @@ export const MODULES = ['finance', 'sales', 'purchase', 'inventory', 'manufactur
 const zPerm = z.string().refine((p) => p === '*' || (/^\w+:(read|write|approve)$/.test(p) && MODULES.includes(p.split(':')[0] as any)), 'unknown permission')
 const zPassword = z.string().min(10).max(200)
 
+/** The user's account inside a company, found by e-mail. Passwords and sign-in exist only in the first company. */
+const membership = async (sql: Tx, schema: string, email: string): Promise<Row | undefined> =>
+  (await sql`select u.id, u.name, u.email, r.name as role, r.name_en as role_en, r.permissions from ${sql(`${schema}.users`)} u join ${sql(`${schema}.roles`)} r on r.id = u.role_id where lower(u.email) = lower(${email}) and u.active`)[0]
+
 export function authRoutes(app: FastifyInstance) {
   app.addHook('onRequest', async (req) => {
     req.user = null
     const token = req.cookies?.sid
     if (!token || !req.url.startsWith('/api')) return
-    const [u] = await db`select u.id, u.name, u.email, r.name as role, r.name_en as role_en, r.permissions from sessions s join users u on u.id = s.user_id join roles r on r.id = u.role_id where s.token_hash = ${digest(token)} and s.expires_at > now() and u.active`
-    req.user = (u as any) ?? null
+    const [u] = await db`select u.id, u.name, u.email, r.name as role, r.name_en as role_en, r.permissions, c.id as company_id, c.schema from public.sessions s join public.users u on u.id = s.user_id join public.roles r on r.id = u.role_id join public.companies c on c.id = s.company_id
+      where s.token_hash = ${digest(token)} and s.expires_at > now() and u.active`
+    if (!u) return
+    const { company_id, schema, ...home } = u as Row
+    const member = company_id === 1 ? home : await membership(db as unknown as Tx, schema, home.email)
+    // someone removed from a company falls back to their own, never to the other company's data
+    req.user = member ? { ...member, home_id: home.id, company: { id: company_id, schema } } as any : { ...home, home_id: home.id, company: { id: 1, schema: 'public' } } as any
   })
   app.post('/api/auth/login', { schema: { tags: ['Auth'], body: z.object({ email: z.string().max(200), password: z.string().max(200) }) }, config: { rateLimit: { max: Number(process.env.LOGIN_RATE_LIMIT ?? 10), timeWindow: '1 minute' } } }, async (req, reply) => {
     const { email, password } = req.body as Row
@@ -41,17 +51,30 @@ export function authRoutes(app: FastifyInstance) {
     reply.setCookie('sid', token, { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/', maxAge: 43200 })
     return { ok: true }
   })
+  app.post('/api/auth/company', { schema: { tags: ['Auth'], summary: 'Work in another company', body: z.object({ id: zId }) } }, async (req) => {
+    const user = req.user ?? fail('يرجى تسجيل الدخول', 'Please sign in', 401), sql = db as unknown as Tx
+    const c = await one(sql, sql`select * from public.companies where id = ${(req.body as Row).id}`)
+    if (c.id !== 1 && !(await membership(sql, c.schema, user.email))) fail('ليس لك حساب في هذه الشركة', 'You have no account in this company', 403)
+    await db`update public.sessions set company_id = ${c.id} where token_hash = ${digest(req.cookies.sid!)}`
+    return { ok: true }
+  })
   app.post('/api/auth/logout', { schema: { tags: ['Auth'] } }, async (req, reply) => {
     if (req.cookies.sid) await db`delete from sessions where token_hash = ${digest(req.cookies.sid)}`
     reply.clearCookie('sid', { path: '/' })
     return { ok: true }
   })
-  route(app, { method: 'GET', url: '/auth/me', perm: null, tag: 'Auth', summary: 'Current user' }, async ({ user }) => user)
+  route(app, { method: 'GET', url: '/auth/me', perm: null, tag: 'Auth', summary: 'Current user' }, async ({ sql, user }) => {
+    const companies: Row[] = []
+    for (const c of await sql`select id, schema, name from public.companies order by id`) if (c.id === 1 || c.id === user.company.id || (await membership(sql, c.schema, user.email)))
+      companies.push({ id: c.id, name: (await sql`select value->>'name' as name from ${sql(`${c.schema}.settings`)} where key = 'company'`)[0]?.name ?? c.name })
+    const { home_id, company, ...u } = user
+    return { ...u, company_id: company.id, companies }
+  })
   route(app, { method: 'POST', url: '/auth/password', perm: null, tag: 'Auth', summary: 'Change own password', body: z.object({ current: z.string().max(200), next: zPassword }) }, async ({ sql, user, body }) => {
-    const u = await one(sql, sql`select password_hash from users where id = ${user.id}`)
+    const u = await one(sql, sql`select password_hash from public.users where id = ${user.home_id}`)
     if (!(await verify(body.current, u.password_hash))) fail('كلمة المرور الحالية غير صحيحة', 'Current password is wrong')
-    await sql`update users set password_hash = ${await hashPassword(body.next)} where id = ${user.id}`
-    await sql`delete from sessions where user_id = ${user.id}`
+    await sql`update public.users set password_hash = ${await hashPassword(body.next)} where id = ${user.home_id}`
+    await sql`delete from public.sessions where user_id = ${user.home_id}`
   })
 }
 
@@ -67,19 +90,27 @@ export function adminRoutes(app: FastifyInstance) {
     const r = await one(c.sql, c.sql`select permissions from roles where id = ${roleId}`)
     if (r.permissions.some((p: string) => !can(c.user, p))) fail('لا يمكنك منح صلاحيات لا تملكها', 'You cannot grant permissions you do not hold', 403)
   }
-  route(app, { method: 'POST', url: '/users', perm: write, tag, summary: 'Create user', body: zUser.extend({ password: zPassword }) }, async (c) => {
+  route(app, { method: 'POST', url: '/users', perm: write, tag, summary: 'Create user', body: zUser.extend({ password: zPassword.nullish().or(z.literal('')) }) }, async (c) => {
     await guardRole(c, c.body.role_id)
     const { password, ...b } = c.body
-    return (await c.sql`insert into users ${c.sql({ ...b, password_hash: await hashPassword(password) })} returning id, name, email`)[0]
+    if (c.user.company.id !== 1) {
+      // members of another company sign in with their account in the first one
+      const [known] = await c.sql`select 1 from public.users where lower(email) = ${b.email.toLowerCase()} and active`
+      if (!known) fail('أضف هذا المستخدم في الشركة الرئيسية أولاً؛ الدخول يكون بحسابه هناك', 'Add this user in the main company first; that is the account they sign in with')
+      return (await c.sql`insert into users ${c.sql({ ...b, password_hash: '-' })} returning id, name, email`)[0]
+    }
+    if (!password) fail('كلمة المرور مطلوبة', 'A password is required', 400)
+    return (await c.sql`insert into users ${c.sql({ ...b, password_hash: await hashPassword(password!) })} returning id, name, email`)[0]
   })
   route(app, { method: 'PUT', url: '/users/:id', perm: write, tag, summary: 'Update user', body: zUser.extend({ password: zPassword.nullish().or(z.literal('')) }) }, async (c) => {
     const { password, ...b } = c.body
+    if (password && c.user.company.id !== 1) fail('تُغيّر كلمة المرور من الشركة الرئيسية', 'Passwords are changed in the main company')
     const old = await one(c.sql, c.sql`select * from users where id = ${c.id} for no key update`)
     await guardRole(c, old.role_id)
     await guardRole(c, b.role_id)
     if (c.id === c.user.id && (!b.active || b.role_id !== old.role_id)) fail('لا يمكنك إيقاف حسابك أو تغيير دورك بنفسك', 'You cannot disable yourself or change your own role')
     await c.sql`update users set ${c.sql({ ...b, ...(password ? { password_hash: await hashPassword(password) } : {}) })} where id = ${c.id}`
-    if (!b.active || password) await c.sql`delete from sessions where user_id = ${c.id}`
+    if ((!b.active || password) && c.user.company.id === 1) await c.sql`delete from public.sessions where user_id = ${c.id}`
   })
   route(app, { method: 'GET', url: '/roles', perm: read, tag, summary: 'Roles', query: zList }, ({ sql, query }) => list(sql, sql`select r.*, (select count(*)::int from users where role_id = r.id) as users from roles r`, query, { search: ['name', 'name_en'], order: 'x.id' }))
   const zRole = z.object({ name: z.string().trim().min(1).max(100), name_en: z.string().trim().min(1).max(100), permissions: z.array(zPerm) })
@@ -96,11 +127,17 @@ export function adminRoutes(app: FastifyInstance) {
 
   const pct = z.coerce.number().min(0).max(100)
   const zSettings = z.object({
-    company: z.object({ name: z.string().min(1).max(200), tax_number: z.string().max(50), address: z.string().max(500), phone: z.string().max(50) }),
+    company: z.object({ name: z.string().min(1).max(200), tax_number: z.string().max(50), address: z.string().max(500), phone: z.string().max(50),
+      ...Object.fromEntries(['street', 'building', 'district', 'city', 'postal', 'cr_number', 'gln', 'zero_code', 'zero_reason'].map((k) => [k, z.string().max(200).optional()])) }),
+    einvoicing: z.boolean(), email_notifications: z.boolean(), smtp: z.object({ host: z.string().trim().max(200), port: z.coerce.number().int().min(1).max(65535), secure: z.boolean(), user: z.string().max(200), from: z.string().max(200) }), smtp_password: z.string().max(500),
     four_eyes: z.boolean(), po_approval_limit: z.coerce.number().min(0), price_tolerance_pct: pct, insurance_employee_pct: pct, insurance_employer_pct: pct, overtime_factor: z.coerce.number().min(1).max(5),
   }).partial().strict()
   route(app, { method: 'GET', url: '/settings', perm: read, tag, summary: 'Settings' }, async ({ sql }) => ({ ...Object.fromEntries((await sql`select * from settings`).map((r) => [r.key, r.value])), lan_addresses: lanAddresses() }))
-  route(app, { method: 'PUT', url: '/settings', perm: write, tag, summary: 'Update settings', body: zSettings }, async ({ sql, body }) => {
+  route(app, { method: 'PUT', url: '/settings', perm: write, tag, summary: 'Update settings', body: zSettings }, async ({ sql, body: { smtp_password, ...body } }) => {
+    if (smtp_password) await sql`insert into secrets values ('smtp_password', ${smtp_password}) on conflict (key) do update set value = excluded.value`
+    const company: any = body.company ?? (await one(sql, sql`select value from settings where key = 'company'`)).value, on = body.einvoicing ?? (await one(sql, sql`select value from settings where key = 'einvoicing'`)).value
+    if (on && !(validVatNumber(company.tax_number) && company.street && company.city && company.postal && company.building && company.district))
+      fail('الفوترة الإلكترونية تتطلب رقماً ضريبياً من 15 خانة يبدأ وينتهي بـ3، والعنوان الوطني كاملاً', 'E-invoicing needs a 15-digit VAT number that starts and ends with 3, and the full national address')
     for (const [key, value] of Object.entries(body)) await sql`update settings set value = ${sql.json(value as any)} where key = ${key}`
   })
   route(app, { method: 'GET', url: '/audit', perm: read, tag, summary: 'Audit trail', query: zList }, ({ sql, query }) => list(sql, sql`select a.*, u.name as user_name from audit_log a left join users u on u.id = a.user_id`, query, { search: ['table_name', 'row_id', 'user_name', 'action'], filters: ['table_name', 'row_id', 'action'] }))

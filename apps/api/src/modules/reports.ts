@@ -11,11 +11,11 @@ const zAsOf = z.object({ to: zDate.default(today) })
 export async function integrity(sql: Tx): Promise<Row[]> {
   const gl = async (...keys: string[]) => (await sql`select coalesce(sum(debit - credit), 0) as v from journal_lines where account_id in (select account_id from account_map where key = any(${keys}))`)[0]!.v
   const val = async (q: Promise<any>) => (await q)[0].v
-  const open = (side: string) => val(sql`select coalesce(sum((base_total - settled_base) * case kind when 'credit' then -1 else 1 end), 0) as v from invoices where side = ${side}`)
+  const open = (side: string) => val(sql`select coalesce(sum(base), 0) as v from open_balances where side = ${side}`)
   const row = (key: string, name: string, name_en: string, sub: any, ledger: any) => ({ key, name, name_en, subledger: D(sub).toFixed(2), ledger: D(ledger).toFixed(2), difference: D(sub).minus(ledger).toFixed(2), ok: D(sub).eq(ledger) })
   return [
-    row('ar', 'العملاء: الفواتير المفتوحة = حساب الذمم المدينة', 'Customers: open invoices = receivables account', await open('sale'), await gl('receivable')),
-    row('ap', 'الموردون: الفواتير المفتوحة = حساب الذمم الدائنة', 'Suppliers: open invoices = payables account', await open('purchase'), D(await gl('payable')).neg()),
+    row('ar', 'العملاء: الفواتير المفتوحة والدفعات المقدمة = الذمم المدينة', 'Customers: open invoices and advances = receivables account', await open('sale'), await gl('receivable')),
+    row('ap', 'الموردون: الفواتير المفتوحة والدفعات المقدمة = الذمم الدائنة', 'Suppliers: open invoices and advances = payables account', await open('purchase'), D(await gl('payable')).neg()),
     row('stock', 'المخزون: قيمة الأرصدة = حسابات المخزون', 'Stock valuation = inventory accounts', await val(sql`select coalesce(sum(value), 0) as v from stock_balances`), await gl('inventory_goods', 'inventory_raw', 'inventory_finished')),
     row('grni', 'المشتريات: مستلم غير مفوتر = الحساب الوسيط', 'Received not invoiced = GR/IR account', await val(sql`select coalesce(sum(moved_value - relieved_value), 0) as v from order_lines l join orders o on o.id = l.order_id where o.side = 'purchase'`), D(await gl('grni')).neg()),
     row('wip', 'التصنيع: أوامر مفتوحة = إنتاج تحت التشغيل', 'Open production = work in progress account', await val(sql`select coalesce(sum(wip_value), 0) as v from production_orders`), await gl('wip')),
@@ -27,6 +27,11 @@ export async function integrity(sql: Tx): Promise<Row[]> {
     row('lots', 'المخزون: أصناف تختلف تشغيلاتها عن رصيدها', 'Products whose batches differ from their balance', await val(sql`select count(*) as v from stock_balances b join products p on p.id = b.product_id where p.track_lots and b.qty <> coalesce((select sum(x.qty) from lot_balances x join lots l on l.id = x.lot_id where l.product_id = b.product_id and x.warehouse_id = b.warehouse_id), 0)`), 0),
     row('transit', 'النقل: أصناف تختلف كميتها بالطريق عن أوامر النقل', 'Products whose stock on the road differs from open transfers', await val(sql`select count(*) as v from (select product_id, sum(shipped_qty - received_qty - damaged_qty - lost_qty) as q from transfer_lines group by 1) t full join (select b.product_id, b.qty from stock_balances b join warehouses w on w.id = b.warehouse_id where w.kind = 'transit') s using (product_id) where coalesce(t.q, 0) <> coalesce(s.qty, 0)`), 0),
     row('allocated', 'التخصيص: أصناف خُصص منها أكثر من الرصيد', 'Products allocated beyond their stock', await val(sql`select count(*) as v from (select product_id, warehouse_id, sum(qty) as q from allocations group by 1, 2) a left join stock_balances b using (product_id, warehouse_id) where a.q > coalesce(b.qty, 0)`), 0),
+    row('bins', 'الأرفف: أصناف في الأرفف أكثر من رصيدها', 'Products with more in bins than in stock', await val(sql`select count(*) as v from (select k.warehouse_id, b.product_id, b.lot_id, sum(b.qty) as q from bin_balances b join bins k on k.id = b.bin_id group by 1, 2, 3) x
+      where x.q > coalesce(case when x.lot_id is null then (select qty from stock_balances s where s.product_id = x.product_id and s.warehouse_id = x.warehouse_id) else (select qty from lot_balances l where l.lot_id = x.lot_id and l.warehouse_id = x.warehouse_id) end, 0)`), 0),
+    row('inspections', 'الجودة: كميات تحت الفحص غير موجودة في المحجوز', 'Quantities under inspection missing from blocked stock', await val(sql`select count(*) as v from (select product_id, warehouse_id, sum(qty) as q from inspections where status = 'open' group by 1, 2) i left join warehouses w on w.kind = 'blocked' and w.parent_id = i.warehouse_id left join stock_balances b on b.product_id = i.product_id and b.warehouse_id = w.id where i.q > coalesce(b.qty, 0)`), 0),
+    row('eos', 'نهاية الخدمة: مخصص الموظفين = حساب المخصص', 'End of service: provision per employee = provision account', await val(sql`select coalesce(sum(amount), 0) as v from eos_entries`), D(await gl('eos_provision')).neg()),
+    row('einvoices', 'الفوترة الإلكترونية: فواتير انقطعت سلسلتها', 'E-invoices whose chain is broken', await val(sql`select count(*) as v from (select previous_hash, lag(hash) over (order by icv) as h, icv, lag(icv) over (order by icv) as p from einvoices) x where h is not null and (h <> previous_hash or icv <> p + 1)`), 0),
     row('trial', 'الأستاذ العام: إجمالي المدين = إجمالي الدائن', 'General ledger: total debit = total credit', await val(sql`select coalesce(sum(debit), 0) as v from journal_lines`), await val(sql`select coalesce(sum(credit), 0) as v from journal_lines`)),
   ]
 }
@@ -65,10 +70,10 @@ export function reportRoutes(app: FastifyInstance) {
   })
   route(app, { method: 'GET', url: '/reports/aging', perm, tag, summary: 'Receivables / payables aging (company currency)', query: z.object({ side: z.enum(['sale', 'purchase']) }) }, ({ sql, query: q }) => {
     const t = today()
-    const v = sql`(base_total - settled_base) * case kind when 'credit' then -1 else 1 end`
+    const v = sql`base`
     const b = (from: string | null, to: string | null) => sql`coalesce(sum(${v}) filter (where ${to ? sql`due_date <= ${to}` : sql`true`} and ${from ? sql`due_date > ${from}` : sql`true`}), 0)`
     return sql`select p.id, p.code, p.name, ${b(addDays(t, -1), null)} as current, ${b(addDays(t, -31), addDays(t, -1))} as d30, ${b(addDays(t, -61), addDays(t, -31))} as d60, ${b(addDays(t, -91), addDays(t, -61))} as d90, ${b(null, addDays(t, -91))} as older, sum(${v}) as total
-      from invoices i join partners p on p.id = i.partner_id where i.side = ${q.side} and i.settled < i.total group by p.id order by total desc`
+      from open_balances i join partners p on p.id = i.partner_id where i.side = ${q.side} group by p.id order by total desc`
   })
   route(app, { method: 'GET', url: '/reports/vat', perm, tag, summary: 'VAT return', query: zRange }, async ({ sql, query: q }) => {
     const rows = await sql`select side, tax_rate, sum(round(l.net * i.rate, 2) * case kind when 'credit' then -1 else 1 end) as net, sum(round(l.tax * i.rate, 2) * case kind when 'credit' then -1 else 1 end) as tax

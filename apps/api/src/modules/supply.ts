@@ -4,9 +4,10 @@ import { D, addDays, can, fail, fourEyes, list, need, nextNumber, one, r2, route
 import type { Row, Tx } from '../db.ts'
 import { inventoryAccount, post, type Line } from '../ledger.ts'
 import { parseScan } from '../barcode.ts'
-import { blockedSite, freeLots, issue, lockStock, lotFor, relocate, stockIn, takeLots, transitSite, type LotQty } from '../stock.ts'
+import { blockedSite, freeLots, issue, lockStock, lotFor, lotsByCode, relocate, stockIn, takeLots, transitSite, type BinQty, type LotQty } from '../stock.ts'
 import { createProduction } from './manufacturing.ts'
-import { consumeAllocation, releaseAllocations, saveOrder, shipOrder } from './trade.ts'
+import { notify } from './comms.ts'
+import { consumeAllocation, releaseAllocations, saveOrder, shipOrder, zCode } from './trade.ts'
 
 const unique = (ids: number[]) => { if (new Set(ids).size !== ids.length) fail('منتج مكرر', 'Duplicate product') }
 const goodsOnly = async (sql: Tx, ids: number[]) => { if ((await sql`select 1 from products where id = any(${ids}) and (type = 'service' or not active)`).length) fail('الأصناف المخزنية النشطة فقط', 'Only active stocked products are allowed') }
@@ -58,11 +59,11 @@ const lockTransfer = (sql: Tx, id: number) => one(sql, sql`select * from transfe
 const stoView = (sql: Tx) => sql`select t.*, f.name as from_site, d.name as to_site, u.name as creator, x.items, x.qty, x.shipped, x.in_transit, case when t.status = 'confirmed' and x.in_transit > 0 then 'in_transit' else t.status end as state
   from transfers t join warehouses f on f.id = t.from_id join warehouses d on d.id = t.to_id left join users u on u.id = t.created_by
   cross join lateral (select count(*)::int as items, sum(qty) as qty, sum(shipped_qty) as shipped, sum(shipped_qty - received_qty - damaged_qty - lost_qty) as in_transit from transfer_lines where transfer_id = t.id) x`
-const stoLines = (sql: Tx, id: number) => sql`select l.*, p.sku, p.name as product, p.uom, p.type, p.track_lots, a.id as allocation_id, coalesce(a.qty, 0) as allocated, a.wave_id, coalesce(b.qty, 0) as on_hand,
+const stoLines = (sql: Tx, id: number) => sql`select l.*, p.sku, p.name as product, p.uom, p.type, p.track_lots, p.track_serials, a.id as allocation_id, coalesce(a.qty, 0) as allocated, a.wave_id, coalesce(b.qty, 0) as on_hand,
   (select string_agg(t.code || coalesce(' (' || t.expiry_date || ')', ''), ', ') from transfer_lots x join lots t on t.id = x.lot_id where x.line_id = l.id and x.qty > 0) as lots
   from transfer_lines l join transfers t on t.id = l.transfer_id join products p on p.id = l.product_id left join allocations a on a.transfer_line_id = l.id left join stock_balances b on b.product_id = l.product_id and b.warehouse_id = t.from_id where l.transfer_id = ${id} order by l.product_id`
 
-type StoShip = { date: string; lines?: { line_id: number; qty: string; pick?: LotQty[] }[] }
+type StoShip = { date: string; lines?: { line_id: number; qty: string; pick?: ({ code: string; qty: Num } | LotQty)[]; bins?: BinQty[] }[] }
 /** Goods leave the source and are on the road: they stay on our books, in the transit site. */
 export async function shipTransfer(ctx: Ctx, id: number, b: StoShip, wave?: number) {
   const { sql } = ctx
@@ -75,7 +76,8 @@ export async function shipTransfer(ctx: Ctx, id: number, b: StoShip, wave?: numb
   const transit = await transitSite(sql)
   await lockStock(ctx, todo.map((l) => l.product_id), [t.from_id, transit])
   for (const l of todo) {
-    const r = await relocate(ctx, { product: l.product_id, warehouse: t.from_id, to: transit, date: b.date, source: ['transfer', id], qty: l.take, own: l.allocated, wave, ...(l.pick?.length && { lots: l.pick }) })
+    const lots = l.track_lots && l.pick?.length ? ('code' in l.pick[0] ? await lotsByCode(sql, l.product_id, l.pick) : l.pick as LotQty[]) : undefined
+    const r = await relocate(ctx, { product: l.product_id, warehouse: t.from_id, to: transit, date: b.date, source: ['transfer', id], qty: l.take, own: l.allocated, wave, lots, bins: l.bins })
     for (const x of r.lots) await sql`insert into transfer_lots values (${l.id}, ${x.lot_id}, ${String(x.qty)}) on conflict (line_id, lot_id) do update set qty = transfer_lots.qty + excluded.qty`
     if (l.allocation_id) await consumeAllocation(sql, l.allocation_id, l.take)
     await sql`update transfer_lines set shipped_qty = shipped_qty + ${l.take.toString()} where id = ${l.id}`
@@ -95,7 +97,8 @@ function choose(all: readonly Row[], wanted: { line_id: number; qty: string; [k:
   }).sort((a, b) => a.product_id - b.product_id)
 }
 
-const zReceive = z.object({ date: zDate.default(today), lines: z.array(z.object({ line_id: zId, qty: zPrice.default('0'), damaged_qty: zPrice.default('0'), lost_qty: zPrice.default('0') })).min(1).optional() })
+const zReceive = z.object({ date: zDate.default(today), lines: z.array(z.object({ line_id: zId, qty: zPrice.default('0'), damaged_qty: zPrice.default('0'), lost_qty: zPrice.default('0'),
+  codes: z.object({ good: z.array(zCode).max(1000).optional(), damaged: z.array(zCode).max(1000).optional(), lost: z.array(zCode).max(1000).optional() }).optional() })).min(1).optional() })
 async function receiveTransfer(ctx: Ctx, id: number, b: z.output<typeof zReceive>) {
   const { sql } = ctx
   const t = await lockTransfer(sql, id)
@@ -111,12 +114,16 @@ async function receiveTransfer(ctx: Ctx, id: number, b: z.output<typeof zReceive
   const gl: Line[] = []
   for (const l of todo) {
     const good = l.good === undefined ? l.take : D(l.good), damaged = D(l.damaged), lost = D(l.lost)
-    for (const [part, to] of [[good, t.to_id], [damaged, blocked], [lost, null]] as const) {
+    for (const [part, to, state] of [[good, t.to_id, 'good'], [damaged, blocked, 'damaged'], [lost, null, 'lost']] as const) {
       if (part.lte(0)) continue
       let lots: LotQty[] | undefined
       if (l.track_lots) {
         // exactly the batches this transfer put on the road
-        lots = takeLots(await sql`select x.lot_id, x.qty from transfer_lots x join lots t on t.id = x.lot_id where line_id = ${l.id} and qty > 0 order by t.expiry_date nulls last, t.id`, part) ?? fail('تشغيلات النقل غير مكتملة', 'Transfer batches are incomplete')
+        const road = await sql`select x.lot_id, x.qty from transfer_lots x join lots t on t.id = x.lot_id where line_id = ${l.id} and qty > 0 order by t.expiry_date nulls last, t.id`, codes = l.codes?.[state]
+        const named = codes?.length ? await lotsByCode(sql, l.product_id, codes) : null
+        if (named && (!sum(named.map((x) => x.qty)).eq(part) || named.some((x) => D(road.find((y) => y.lot_id === x.lot_id)?.qty).lt(x.qty)))) fail(`${l.sku}: الأرقام المحددة لا تطابق ما شُحن أو لا تساوي الكمية`, `${l.sku}: the chosen numbers were not shipped or do not add up`)
+        if (l.track_serials && !named && !sum(road.map((x) => x.qty)).eq(part)) fail(`${l.sku}: حدّد الأرقام التسلسلية لكل حالة`, `${l.sku}: say which serial numbers are in which state`)
+        lots = named ?? takeLots(road, part) ?? fail('تشغيلات النقل غير مكتملة', 'Transfer batches are incomplete')
         for (const x of lots) await sql`update transfer_lots set qty = qty - ${String(x.qty)} where line_id = ${l.id} and lot_id = ${x.lot_id}`
       }
       const m = { product: l.product_id, warehouse: transit, date: b.date, source: ['transfer', id] as [string, number], qty: part, lots, expired: true }
@@ -210,9 +217,19 @@ async function createWave(ctx: Ctx, b: z.output<typeof zWave>) {
     await sql`update allocations set wave_id = ${w!.id} where ${sql(col)} = ${d.line_id}`
     const [p] = await sql`select sku, name, track_lots from products where id = ${d.product_id}`
     const lots = p!.track_lots ? takeLots(await freeLots(sql, d.product_id, b.warehouse_id, { date: b.date }), d.allocated) ?? fail(`${p!.sku} ${p!.name}: التشغيلات الصالحة لا تكفي`, `${p!.sku}: not enough unexpired batches`) : [{ lot_id: null, qty: d.allocated }]
-    for (const l of lots) await sql`insert into wave_lines ${sql({ wave_id: w!.id, [col]: d.line_id, product_id: d.product_id, lot_id: l.lot_id, qty: String(l.qty) })}`
+    for (const l of lots) for (const b2 of await pickFrom(sql, w!.warehouse_id, d.product_id, l.lot_id, l.qty)) await sql`insert into wave_lines ${sql({ wave_id: w!.id, [col]: d.line_id, product_id: d.product_id, lot_id: l.lot_id, bin_id: b2.bin_id, qty: b2.qty })}`
   }
   return w!
+}
+/** Splits a pick over the bins that hold the goods, in walking order; whatever is in no bin is picked from the floor. */
+async function pickFrom(sql: Tx, site: number, product: number, lot: number | null, qty: Num): Promise<{ bin_id: number | null; qty: string }[]> {
+  const bins = await sql`select b.bin_id, b.qty - coalesce((select sum(l.qty) from wave_lines l join waves w on w.id = l.wave_id where w.status = 'open' and l.bin_id = b.bin_id and l.product_id = b.product_id and l.lot_id is not distinct from b.lot_id), 0) as qty
+    from bin_balances b join bins k on k.id = b.bin_id where k.warehouse_id = ${site} and b.product_id = ${product} and b.lot_id is not distinct from ${lot} and b.qty > 0 order by k.seq, k.code`
+  let left = D(qty)
+  const out: { bin_id: number | null; qty: string }[] = []
+  for (const b of bins) { const q = left.lt(b.qty) ? left : D(b.qty); if (q.gt(0)) { out.push({ bin_id: b.bin_id, qty: q.toString() }); left = left.minus(q) } }
+  if (left.gt(0)) out.push({ bin_id: null, qty: left.toString() })
+  return out
 }
 const openWave = async (sql: Tx, id: number) => {
   const w = await one(sql, sql`select * from waves where id = ${id} for no key update`)
@@ -233,7 +250,8 @@ async function shipWave(ctx: Ctx, id: number, date: string) {
   await sql`select id from transfers where id = any(${transfers}) order by id for no key update`
   await lockStock(ctx, picked.map((l) => l.product_id), [w.warehouse_id, ...(transfers.length ? [await transitSite(sql)] : [])])
   const group = (key: string, doc: number, line: string) => [...Map.groupBy(picked.filter((l) => l[key] === doc), (l) => l[line] as number)].map(([k, ls]) => ({
-    order_line_id: k, line_id: k, qty: sum(ls.map((l) => l.picked_qty)).toString(), pick: ls.filter((l) => l.lot_id).map((l) => ({ lot_id: l.lot_id, qty: l.picked_qty })),
+    order_line_id: k, line_id: k, qty: sum(ls.map((l) => l.picked_qty)).toString(), pick: [...Map.groupBy(ls.filter((l) => l.lot_id), (l) => l.lot_id as number)].map(([lot_id, x]) => ({ lot_id, qty: sum(x.map((l) => l.picked_qty)).toString() })),
+    bins: ls.filter((l) => l.bin_id).map((l) => ({ bin_id: l.bin_id as number, lot_id: l.lot_id as number | null, qty: l.picked_qty as string })),
   }))
   const created: string[] = []
   for (const o of orders) created.push((await shipOrder(ctx, 'sale', o, { date, lines: group('order_id', o, 'order_line_id') }, id)).number)
@@ -305,14 +323,14 @@ export async function plan(sql: Tx, q: z.output<typeof zPlan>): Promise<Row[]> {
 }
 
 // ───────────── Knock-down kits ─────────────
-const zKd = z.object({ direction: z.enum(['assemble', 'disassemble']), product_id: zId, warehouse_id: zId, qty: zQty, date: zDate.default(today) })
+const zKd = z.object({ direction: z.enum(['assemble', 'disassemble']), product_id: zId, warehouse_id: zId, qty: zQty, date: zDate.default(today), picks: z.array(zCode.extend({ product_id: zId })).max(1000).optional() }) // picks: which serial numbers or batches are used up
 /** CKD/SKD: opens a kit into its parts, or builds one from parts, carrying the exact cost across. */
 async function runKd(ctx: Ctx, b: z.output<typeof zKd>) {
   const { sql, user } = ctx
-  const [bom] = await sql`select b.*, p.type, p.track_lots, p.shelf_life_days from boms b join products p on p.id = b.product_id where b.product_id = ${b.product_id} and b.active`
+  const [bom] = await sql`select b.*, p.sku, p.type, p.track_lots, p.track_serials, p.shelf_life_days from boms b join products p on p.id = b.product_id where b.product_id = ${b.product_id} and b.active`
   if (!bom) fail('لا توجد قائمة مكونات لهذا الصنف', 'This item has no list of parts')
   if (bom!.kind === 'make' && b.direction === 'assemble') fail('هذا منتج مصنّع؛ استخدم أمر إنتاج', 'This is a manufactured product; use a production order')
-  const parts = await sql`select l.product_id, p.type, p.sku, p.track_lots, p.shelf_life_days, p.purchase_price, round(sum(l.qty) * ${b.qty}::numeric / ${bom!.output_qty}::numeric, 4) as qty from bom_lines l join products p on p.id = l.product_id where bom_id = ${bom!.id} group by p.id, l.product_id order by l.product_id`
+  const parts = await sql`select l.product_id, p.type, p.sku, p.track_lots, p.track_serials, p.shelf_life_days, p.purchase_price, round(sum(l.qty) * ${b.qty}::numeric / ${bom!.output_qty}::numeric, 4) as qty from bom_lines l join products p on p.id = l.product_id where bom_id = ${bom!.id} group by p.id, l.product_id order by l.product_id`
   if (parts.some((p) => D(p.qty).lte(0))) fail('الكمية أصغر من أن تُجزأ', 'The quantity is too small to split')
   const number = await nextNumber(sql, 'KD', b.date)
   const [doc] = await sql`insert into kd_orders ${sql({ number, date: b.date, direction: b.direction, product_id: b.product_id, bom_id: bom!.id, warehouse_id: b.warehouse_id, qty: b.qty, created_by: user.id })} returning *`
@@ -320,10 +338,11 @@ async function runKd(ctx: Ctx, b: z.output<typeof zKd>) {
   const at = { warehouse: b.warehouse_id, date: b.date, source: ['kd', doc!.id] as [string, number] }
   const gl: Line[] = []
   let value = D(0)
-  const newLot = async (p: Row, product: number, qty: Num, expiry: string | null) => (p.track_lots ? [{ lot_id: (await lotFor(sql, product, number, expiry ?? (p.shelf_life_days ? addDays(b.date, p.shelf_life_days) : null))).id as number, qty }] : [])
+  const chosen = async (product: number) => { const x = b.picks?.filter((k) => k.product_id === product); return x?.length ? lotsByCode(sql, product, x) : undefined }
+  const newLot = async (p: Row, product: number, qty: Num, expiry: string | null) => (p.track_serials ? fail(`${p.sku}: الأطقم لا تدعم الأصناف ذات الأرقام التسلسلية كناتج`, `${p.sku}: a kit cannot produce serial-numbered items`) : p.track_lots ? [{ lot_id: (await lotFor(sql, product, number, expiry ?? (p.shelf_life_days ? addDays(b.date, p.shelf_life_days) : null))).id as number, qty }] : [])
   const oldest = async (lots: LotQty[]) => (await sql`select min(expiry_date)::text as d from lots where id = any(${lots.map((l) => l.lot_id)})`)[0]!.d as string | null
   if (b.direction === 'disassemble') {
-    const kit = await issue(ctx, { ...at, product: b.product_id, qty: b.qty })
+    const kit = await issue(ctx, { ...at, product: b.product_id, qty: b.qty, lots: await chosen(b.product_id) })
     value = kit.value
     gl.push({ account: inventoryAccount(bom!.type), amount: value.neg() })
     // cost follows the parts' purchase prices; the last part takes the remainder so nothing is lost to rounding
@@ -339,7 +358,7 @@ async function runKd(ctx: Ctx, b: z.output<typeof zKd>) {
   } else {
     const used: LotQty[] = []
     for (const p of parts) {
-      const r = await issue(ctx, { ...at, product: p.product_id, qty: p.qty })
+      const r = await issue(ctx, { ...at, product: p.product_id, qty: p.qty, lots: await chosen(p.product_id) })
       value = value.plus(r.value); used.push(...r.lots)
       await sql`insert into kd_lines ${sql({ kd_id: doc!.id, product_id: p.product_id, qty: p.qty, value: r.value.toFixed(2) })}`
       gl.push({ account: inventoryAccount(p.type), amount: r.value.neg() })
@@ -371,6 +390,7 @@ export function supplyRoutes(app: FastifyInstance) {
       if (!from.includes(r.status)) fail('حالة الطلب لا تسمح بهذا', 'Not possible in the current status')
       if (perm === 'purchase:read') requester(c)
       if (name === 'approve') await fourEyes(c, r.created_by)
+      if (name === 'submit') await notify(c, { perm: 'purchase:approve', ar: `طلب الشراء ${r.number} ينتظر الاعتماد`, en: `Requisition ${r.number} is waiting for approval`, link: `/requisitions/${c.id}` })
       return (await c.sql`update requisitions set status = ${to}, approved_by = ${['approve', 'reject'].includes(name) ? c.user.id : r.approved_by} where id = ${c.id} returning *`)[0]
     })
   step('submit', ['draft'], 'pending', 'purchase:read', 'Submit for approval')
@@ -460,19 +480,29 @@ export function supplyRoutes(app: FastifyInstance) {
       cross join lateral (select count(*)::int as lines, count(picked_qty)::int as picked, round(100.0 * count(picked_qty) / greatest(count(*), 1)) as progress, sum(qty) as qty from wave_lines where wave_id = w.id) x`, query, { search: ['number', 'warehouse'], filters: ['status', 'warehouse_id'] }))
   route(app, { method: 'GET', url: '/waves/:id', perm: read, tag, summary: 'Pick list in walking order' }, async ({ sql, id }) => ({
     ...(await one(sql, sql`select w.*, s.name as warehouse from waves w join warehouses s on s.id = w.warehouse_id where w.id = ${id}`)),
-    lines: await sql`select l.*, p.sku, p.name as product, p.uom, p.barcode, t.code as lot, t.expiry_date, sp.bin, coalesce(o.number, tr.number) as document, coalesce(pa.name, d.name) as party, u.name as picker
+    lines: await sql`select l.*, p.sku, p.name as product, p.uom, p.barcode, t.code as lot, t.expiry_date, coalesce(bn.code, sp.bin) as bin, p.track_serials, a.name as assignee, coalesce(o.number, tr.number) as document, coalesce(pa.name, d.name) as party, u.name as picker
       from wave_lines l join waves w on w.id = l.wave_id join products p on p.id = l.product_id left join lots t on t.id = l.lot_id left join site_products sp on sp.product_id = l.product_id and sp.warehouse_id = w.warehouse_id
       left join order_lines ol on ol.id = l.order_line_id left join orders o on o.id = ol.order_id left join partners pa on pa.id = o.partner_id left join transfer_lines tl on tl.id = l.transfer_line_id left join transfers tr on tr.id = tl.transfer_id left join warehouses d on d.id = tr.to_id
-      left join users u on u.id = l.picked_by where l.wave_id = ${id} order by sp.bin nulls last, p.sku, l.id`,
+      left join users u on u.id = l.picked_by left join users a on a.id = l.assigned_to left join bins bn on bn.id = l.bin_id where l.wave_id = ${id} order by bn.seq nulls last, bn.code, sp.bin nulls last, p.sku, l.id`,
     shipments: await sql`select number, date, order_id from shipments where wave_id = ${id} order by id`,
   }))
   route(app, { method: 'POST', url: '/waves', perm: write, tag, summary: 'Allocate and release a wave', body: zWave }, (c) => createWave(c, c.body))
-  route(app, { method: 'POST', url: '/waves/:id/pick', perm: write, tag, summary: 'Confirm picked quantities', body: z.object({ lines: z.array(z.object({ id: zId, qty: zPrice })).min(1) }) }, async ({ sql, id, body, user }) => {
-    await openWave(sql, id)
+  route(app, { method: 'POST', url: '/waves/:id/pick', perm: write, tag, summary: 'Confirm picked quantities', body: z.object({ lines: z.array(z.object({ id: zId, qty: zPrice, lot: z.string().trim().min(1).max(60).nullish() })).min(1) }) }, async (c) => {
+    const { sql, id, body, user } = c
+    const w = await openWave(sql, id)
     for (const l of body.lines) {
-      const [r] = await sql`select l.qty, p.sku from wave_lines l join products p on p.id = l.product_id where l.id = ${l.id} and wave_id = ${id}`
+      const [r] = await sql`select l.qty, l.product_id, l.lot_id, l.assigned_to, p.sku, t.code as lot, a.name as assignee from wave_lines l join products p on p.id = l.product_id left join lots t on t.id = l.lot_id left join users a on a.id = l.assigned_to where l.id = ${l.id} and wave_id = ${id}`
       if (!r) fail('سطر لا ينتمي للموجة', 'Line does not belong to this wave')
       if (D(l.qty).gt(r!.qty)) fail(`${r!.sku}: الملتقط أكبر من المطلوب ${D(r!.qty)}`, `${r!.sku}: picked more than the required ${D(r!.qty)}`)
+      if (r!.assigned_to && r!.assigned_to !== user.id && !can(user, 'inventory:approve')) fail(`${r!.sku}: مسند إلى ${r!.assignee}`, `${r!.sku} is assigned to ${r!.assignee}`, 403)
+      if (l.lot && r!.lot_id && l.lot !== r!.lot) {
+        // the picker took another box or serial number than the one suggested
+        await lockStock(c, [r!.product_id], [w.warehouse_id])
+        const [x] = await lotsByCode(sql, r!.product_id, [{ code: l.lot, qty: r!.qty }]), free = (await freeLots(sql, r!.product_id, w.warehouse_id, { date: w.date, wave: id })).find((f) => f.id === x!.lot_id)
+        const [mine] = await sql`select coalesce(sum(qty), 0) as q from wave_lines where wave_id = ${id} and lot_id = ${x!.lot_id} and id <> ${l.id}`
+        if (D(free?.qty).minus(mine!.q).lt(r!.qty)) fail(`${r!.sku}: ‏${l.lot} غير متاح أو محجوز أو منتهي الصلاحية`, `${r!.sku}: ${l.lot} is not available, reserved or expired`)
+        await sql`update wave_lines set lot_id = ${x!.lot_id}, bin_id = null where id = ${l.id}`
+      }
       await sql`update wave_lines set picked_qty = ${l.qty}, picked_by = ${user.id}, picked_at = now() where id = ${l.id}`
     }
   })
@@ -510,12 +540,14 @@ export function supplyRoutes(app: FastifyInstance) {
   // Scanning
   route(app, { method: 'GET', url: '/scan', perm: read, tag, summary: 'Resolve a UPC/EAN/GS1 scan to product, batch and stock', query: z.object({ code: z.string().min(1).max(200) }) }, async ({ sql, query: q }) => {
     const s = parseScan(q.code)
-    const [p] = await sql`select p.id, p.sku, p.name, p.name_en, p.uom, p.type, p.track_lots, p.shelf_life_days, x.factor, x.scanned_uom from (
+    const [p] = await sql`select p.id, p.sku, p.name, p.name_en, p.uom, p.type, p.track_lots, p.track_serials, p.shelf_life_days, x.factor, x.scanned_uom from (
       select id as product_id, 1::numeric as factor, uom as scanned_uom, 1 as o from products where norm_barcode(barcode) = norm_barcode(${s.code})
       union all select product_id, factor, uom, 2 from product_barcodes where norm_barcode(code) = norm_barcode(${s.code})
-      union all select id, 1, uom, 3 from products where upper(sku) = upper(${s.code})) x join products p on p.id = x.product_id where p.active order by x.o limit 1`
+      union all select id, 1, uom, 3 from products where upper(sku) = upper(${s.code})
+      union all select product_id, 1, '', 4 from lots l where l.code = ${s.code} and exists (select 1 from products where id = l.product_id and track_serials)) x join products p on p.id = x.product_id where p.active order by x.o limit 1`
     if (!p) fail(`لا يوجد صنف بالباركود ${s.code}`, `No product with barcode ${s.code}`, 404)
-    return { ...p, code: s.code, lot: s.lot ?? null, expiry_date: s.expiry ?? null, qty: D(p!.factor).times(s.count ?? 1).toString(),
+    const serial = p!.track_serials && !s.lot ? (await sql`select code from lots where product_id = ${p!.id} and code = ${s.code}`)[0]?.code : null
+    return { ...p, code: s.code, lot: s.lot ?? serial ?? null, expiry_date: s.expiry ?? null, qty: D(p!.factor).times(s.count ?? 1).toString(),
       stock: await sql`select w.id, w.name as warehouse, w.kind, b.qty, sp.bin from stock_balances b join warehouses w on w.id = b.warehouse_id left join site_products sp on sp.warehouse_id = w.id and sp.product_id = b.product_id where b.product_id = ${p!.id} and b.qty > 0 order by w.id` }
   })
 

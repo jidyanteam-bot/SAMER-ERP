@@ -11,15 +11,24 @@ import { AppError } from './core.ts'
 import { db } from './db.ts'
 import { adminRoutes, authRoutes } from './modules/admin.ts'
 import { assetRoutes } from './modules/assets.ts'
+import { commsRoutes } from './modules/comms.ts'
+import { companyRoutes } from './modules/companies.ts'
 import { crmProjectRoutes } from './modules/crm-projects.ts'
+import { einvoiceRoutes } from './modules/einvoice.ts'
+import { eosRoutes } from './modules/eos.ts'
 import { financeRoutes } from './modules/finance.ts'
 import { hrRoutes } from './modules/hr.ts'
 import { inventoryRoutes } from './modules/inventory.ts'
 import { manufacturingRoutes } from './modules/manufacturing.ts'
 import { masterRoutes } from './modules/master.ts'
+import { posRoutes } from './modules/pos.ts'
+import { qualityRoutes } from './modules/quality.ts'
 import { reportRoutes } from './modules/reports.ts'
+import { sourcingRoutes } from './modules/sourcing.ts'
 import { supplyRoutes } from './modules/supply.ts'
 import { tradeRoutes } from './modules/trade.ts'
+import { treasuryRoutes } from './modules/treasury.ts'
+import { warehouseRoutes } from './modules/warehouse.ts'
 
 const MESSAGES: [RegExp, string, string][] = [
   [/ERP_PERIOD_CLOSED: (.*)/, 'الفترة المالية $1 مقفلة', 'Fiscal period $1 is closed'],
@@ -29,6 +38,8 @@ const MESSAGES: [RegExp, string, string][] = [
   [/ERP_SOURCE_LOOP: (.*)/, 'سلسلة التغذية تدور على نفسها عند $1', 'Supply chain loops back to $1'],
   [/ERP_BARCODE_USED: (.*)/, 'الباركود $1 مستخدم لصنف آخر', 'Barcode $1 already belongs to another item'],
   [/ERP_LOTS_IN_STOCK: (.*)/, 'لا يمكن تغيير تتبع التشغيلات والصنف $1 له رصيد', 'Batch tracking cannot change while $1 is in stock'],
+  [/ERP_SERIAL_TWICE: (.*)/, 'الرقم التسلسلي $1 موجود في المخزون مسبقاً', 'Serial number $1 is already in stock'],
+  [/ERP_BIN_IN_USE: (.*)/, 'الرف $1 فيه بضاعة أو له حركات', 'Bin $1 holds goods or has history'],
   [/ERP_IMMUTABLE.*/, 'السجلات المرحّلة لا تُعدّل', 'Posted records cannot be changed'],
   [/ERP_UNBALANCED.*/, 'القيد غير متوازن', 'Entry is out of balance'],
 ]
@@ -65,10 +76,11 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SS ERP API', version: '0.2.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SS ERP API', version: '0.3.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
-    for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes]) r(api)
+    for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
+      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes]) r(api)
     api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
   })
   const web = process.env.WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url))

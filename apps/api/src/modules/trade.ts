@@ -3,7 +3,11 @@ import { z } from 'zod'
 import { D, addDays, can, fail, fourEyes, list, need, nextNumber, one, prorate, r2, route, setting, sum, today, zDate, zId, zList, zPct, zPrice, zQty, zRate, type Ctx, type Num } from '../core.ts'
 import type { Row, Tx } from '../db.ts'
 import { assertFreeAccounts, inventoryAccount, post, type Line } from '../ledger.ts'
-import { blockedSite, issue, lockStock, lotFor, relocate, stockIn, takeLots, type LotQty } from '../stock.ts'
+import { fromGross, priceFor } from '../pricing.ts'
+import { blockedSite, issue, lockStock, lotFor, lotsByCode, relocate, stockIn, takeLots, type BinQty, type LotQty } from '../stock.ts'
+import { notify } from './comms.ts'
+import { invoiceQr, issueEInvoice } from './einvoice.ts'
+import { holdForInspection, planFor } from './quality.ts'
 
 export type Side = 'sale' | 'purchase'
 const cfg = {
@@ -17,10 +21,12 @@ const zOrder = z.object({
   lines: z.array(z.object({ product_id: zId, description: z.string().max(500).nullish(), qty: zQty, price: zPrice.nullish(), discount: zPct.default('0'), tax_id: zId.nullish() })).min(1).max(500),
 })
 const zLotIn = z.object({ code: z.string().trim().min(1).max(60), expiry_date: zDate.nullish(), qty: zQty, damaged: zPrice.default('0') })
+export const zCode = z.object({ code: z.string().trim().min(1).max(60), qty: zQty.default('1') })
 const zMoveLines = z.object({
   date: zDate.default(today), delivery_note: z.string().max(100).nullish(),
   // receipts: `qty` is everything taken in; the damaged part of it is set aside, not sold. Batches add up to `qty`.
-  lines: z.array(z.object({ order_line_id: zId, qty: zQty, damaged_qty: zPrice.default('0'), lots: z.array(zLotIn).max(100).optional() })).min(1).optional(),
+  lines: z.array(z.object({ order_line_id: zId, qty: zQty, damaged_qty: zPrice.default('0'), lots: z.array(zLotIn).max(1000).optional(),
+    pick: z.array(zCode).max(1000).optional() })).min(1).optional(), // deliveries: the batches or serial numbers handed over
 })
 const zInvoice = z.object({
   date: zDate.default(today), due_date: zDate.nullish(), external_ref: z.string().trim().min(1).max(100).nullish(), notes: z.string().max(2000).nullish(),
@@ -34,7 +40,7 @@ const zDirect = z.object({
 const zReturn = z.object({
   date: zDate.default(today), reason: z.string().max(500).nullish(),
   blocked: z.boolean().default(false), // sales: goods came back unfit for sale; purchases: send back goods that were set aside
-  lines: z.array(z.object({ invoice_line_id: zId, qty: zQty })).min(1),
+  lines: z.array(z.object({ invoice_line_id: zId, qty: zQty, lots: z.array(zCode).max(1000).optional() })).min(1), // lots: which batches or serial numbers come back
 })
 
 const lineNet = (qty: Num, price: Num, discount: Num = 0) => r2(D(qty).times(price).times(D(100).minus(discount)).div(100))
@@ -52,24 +58,29 @@ export async function fxRate(sql: Tx, currency: string, given?: Num | null) {
 }
 
 // ───────────── Orders ─────────────
-export async function saveOrder(ctx: Ctx, side: Side, body: z.input<typeof zOrder>, id?: number): Promise<Row> {
+export async function saveOrder(ctx: Ctx, side: Side, body: z.input<typeof zOrder>, id?: number, list?: number | null): Promise<Row> {
   const { sql, user } = ctx
   const b = zOrder.parse(body)
   const partner = await partnerFor(sql, side, b.partner_id)
+  const currency = b.currency ?? partner.currency
+  const rate = await fxRate(sql, currency, b.rate)
   const lines: Row[] = []
   for (const l of b.lines) {
     const p = await one(sql, sql`select * from products where id = ${l.product_id}`)
     if (!p.active) fail(`المنتج ${p.name} موقوف`, `Product ${p.sku} is inactive`)
-    const price = l.price ?? (side === 'sale' ? p.sale_price : p.purchase_price)
+    const auto = l.price == null || side === 'purchase' ? await priceFor(sql, { side, partner, product: p, qty: l.qty, currency, rate, date: b.date, list }) : null
     const tax_id = l.tax_id === undefined ? p.tax_id : l.tax_id
     const tax_rate = await taxRate(sql, tax_id)
-    const net = lineNet(l.qty, price, l.discount)
-    lines.push({ product_id: l.product_id, description: l.description ?? null, qty: l.qty, price, discount: l.discount, tax_id, tax_rate, net: net.toFixed(2), tax: r2(net.times(tax_rate).div(100)).toFixed(2) })
+    const shelf = l.price == null && auto?.gross ? fromGross(auto.gross, l.qty, l.discount, tax_rate) : null
+    const price = shelf?.price ?? l.price ?? auto!.price
+    const net = shelf?.net ?? lineNet(l.qty, price, l.discount), tax = shelf?.tax ?? r2(net.times(tax_rate).div(100))
+    // an order at the contract price counts towards what was committed, whether the price was typed or filled in
+    const contract = side === 'purchase' && auto?.contract_line_id && D(price).eq(auto.price) ? { contract_line_id: auto.contract_line_id } : { contract_line_id: null }
+    lines.push({ product_id: l.product_id, description: l.description ?? null, qty: l.qty, price, discount: l.discount, tax_id, tax_rate, net: net.toFixed(2), tax: tax.toFixed(2), ...contract })
   }
-  const currency = b.currency ?? partner.currency
   const subtotal = sum(lines.map((l) => l.net)), tax_total = sum(lines.map((l) => l.tax))
   const head = {
-    partner_id: b.partner_id, warehouse_id: b.warehouse_id, date: b.date, expected_date: b.expected_date ?? null, currency, rate: await fxRate(sql, currency, b.rate),
+    partner_id: b.partner_id, warehouse_id: b.warehouse_id, date: b.date, expected_date: b.expected_date ?? null, currency, rate,
     cost_center_id: b.cost_center_id ?? null, project_id: b.project_id ?? null, opportunity_id: b.opportunity_id ?? null, priority: b.priority, notes: b.notes ?? null,
     subtotal: subtotal.toFixed(2), tax_total: tax_total.toFixed(2), total: subtotal.plus(tax_total).toFixed(2),
   }
@@ -88,7 +99,7 @@ export async function saveOrder(ctx: Ctx, side: Side, body: z.input<typeof zOrde
 
 const lockOrder = (sql: Tx, side: Side, id: number) => one(sql, sql`select * from orders where id = ${id} and side = ${side} for no key update`)
 
-async function confirmOrder(ctx: Ctx, side: Side, id: number) {
+export async function confirmOrder(ctx: Ctx, side: Side, id: number) {
   const { sql } = ctx
   const o = await lockOrder(sql, side, id)
   if (o.status !== 'draft') fail('الأمر ليس مسودة', 'Order is not a draft')
@@ -102,12 +113,13 @@ async function confirmOrder(ctx: Ctx, side: Side, id: number) {
     const p = await one(sql, sql`select * from partners where id = ${o.partner_id} for no key update`)
     if (D(p.credit_limit).gt(0)) {
       const [x] = await sql`select
-        coalesce((select sum((base_total - settled_base) * case kind when 'credit' then -1 else 1 end) from invoices where partner_id = ${p.id} and side = 'sale'), 0)
+        coalesce((select sum(base) from open_balances where partner_id = ${p.id} and side = 'sale'), 0)
         + coalesce((select sum((l.net + l.tax) * (l.qty - l.invoiced_qty) / l.qty * o.rate) from order_lines l join orders o on o.id = l.order_id where o.partner_id = ${p.id} and o.side = 'sale' and o.status = 'confirmed'), 0) as exposure`
       const exposure = r2(x!.exposure)
       if (exposure.plus(value).gt(p.credit_limit)) reason = `يتجاوز الحد الائتماني ${D(p.credit_limit)} (التعرض الحالي ${exposure})`
     }
   }
+  if (reason) await notify(ctx, { perm: `${cfg[side].mod}:approve`, ar: `${o.number} ينتظر الاعتماد: ${reason}`, en: `${o.number} is waiting for approval`, link: `/${cfg[side].path}/orders/${id}` })
   return (await sql`update orders set status = ${reason ? 'pending' : 'confirmed'}, pending_reason = ${reason} where id = ${id} returning *`)[0]
 }
 
@@ -129,18 +141,19 @@ export async function consumeAllocation(sql: Tx, id: number, qty: Num) {
 }
 
 /** Goods issue / goods receipt: stock quantity, stock value and GL move together. */
-type ShipBody = { date: string; delivery_note?: string | null; lines?: { order_line_id: number; qty: string; damaged_qty?: string; lots?: z.output<typeof zLotIn>[]; pick?: LotQty[] }[] }
+type ShipBody = { date: string; delivery_note?: string | null; lines?: { order_line_id: number; qty: string; damaged_qty?: string; lots?: z.output<typeof zLotIn>[]; pick?: ({ code: string; qty: Num } | LotQty)[]; bins?: BinQty[] }[] }
 export async function shipOrder(ctx: Ctx, side: Side, id: number, b: ShipBody, wave?: number) {
   const { sql, user } = ctx
   const c = cfg[side]
   const o = await lockOrder(sql, side, id)
   if (o.status !== 'confirmed') fail('يجب تأكيد الأمر أولاً', 'Order must be confirmed first')
-  const all = await sql`select l.*, p.type, p.sku, p.track_lots, p.shelf_life_days, a.id as allocation_id, coalesce(a.qty, 0) as allocated, a.wave_id from order_lines l join products p on p.id = l.product_id left join allocations a on a.order_line_id = l.id where order_id = ${id} order by l.product_id, l.id`
+  const all = await sql`select l.*, p.type, p.sku, p.track_lots, p.track_serials, p.shelf_life_days, a.id as allocation_id, coalesce(a.qty, 0) as allocated, a.wave_id from order_lines l join products p on p.id = l.product_id left join allocations a on a.order_line_id = l.id where order_id = ${id} order by l.product_id, l.id`
   const picked = pick(all, b.lines, (l) => D(l.qty).minus(l.moved_qty))
   const inWave = picked.find((l) => l.wave_id && l.wave_id !== wave)
   if (inWave) fail(`${inWave.sku}: الكمية ضمن موجة صرف مفتوحة؛ سلّم من الموجة`, `${inWave.sku} is in an open picking wave; ship it from the wave`)
   const damagedOf = (l: Row) => (l.lots?.length ? sum(l.lots.map((x: Row) => x.damaged)) : D(l.damaged_qty))
-  const blocked = side === 'purchase' && picked.some((l) => damagedOf(l).gt(0)) ? await blockedSite(sql, o.warehouse_id) : null
+  if (side === 'purchase') for (const l of picked) if (l.type !== 'service') l.plan = await planFor(sql, l.product_id, 'receipt', o.partner_id)
+  const blocked = side === 'purchase' && picked.some((l) => l.plan || damagedOf(l).gt(0)) ? await blockedSite(sql, o.warehouse_id) : null
   await lockStock(ctx, picked.filter((l) => l.type !== 'service').map((l) => l.product_id), blocked ? [o.warehouse_id, blocked] : [o.warehouse_id])
   const [s] = await sql`insert into shipments ${sql({ number: await nextNumber(sql, c.shipment, b.date), kind: c.ship, order_id: id, warehouse_id: o.warehouse_id, date: b.date, delivery_note: b.delivery_note ?? null, wave_id: wave ?? null, created_by: user.id })} returning *`
   const gl: Line[] = []
@@ -150,7 +163,8 @@ export async function shipOrder(ctx: Ctx, side: Side, id: number, b: ShipBody, w
     let value = D(0), damaged = D(0)
     if (side === 'sale') {
       if (l.type !== 'service') {
-        value = (await issue(ctx, { ...move, own: l.allocated, wave, ...(l.pick?.length && { lots: l.pick }) })).value
+        const lots = l.pick?.length ? ('code' in l.pick[0] ? await lotsByCode(sql, l.product_id, l.pick) : l.pick as LotQty[]) : undefined
+        value = (await issue(ctx, { ...move, own: l.allocated, wave, lots: l.track_lots ? lots : undefined, bins: l.bins })).value
         if (l.allocation_id) await consumeAllocation(sql, l.allocation_id, l.take)
         gl.push({ account: 'cogs', amount: value, ...dims }, { account: inventoryAccount(l.type), amount: value.neg() })
       }
@@ -175,6 +189,7 @@ export async function shipOrder(ctx: Ctx, side: Side, id: number, b: ShipBody, w
         }
         await stockIn(ctx, { ...move, value, lots })
         if (damaged.gt(0)) await relocate(ctx, { ...move, qty: damaged, to: blocked!, expired: true, ...(l.track_lots && { lots: bad }) })
+        if (l.plan) await holdForInspection(ctx, l.plan, { ...move, partner: o.partner_id, qty: l.take.minus(damaged), lots: lots.map((x) => ({ lot_id: x.lot_id, qty: D(x.qty).minus(bad.find((y) => y.lot_id === x.lot_id)?.qty ?? 0) })).filter((x) => x.qty.gt(0)) })
         gl.push({ account: inventoryAccount(l.type), amount: value })
       }
       gl.push({ account: 'grni', amount: value.neg(), partner: o.partner_id })
@@ -200,8 +215,8 @@ function pick(all: Row[], wanted: { order_line_id: number; qty: string }[] | und
     const w = wanted.find((x) => x.order_line_id === l.id)
     if (!w) return []
     if (D(w.qty).gt(open(l))) fail(`الكمية ${D(w.qty)} تتجاوز المتبقي ${open(l)}`, `Quantity ${D(w.qty)} exceeds the open ${open(l)}`)
-    const { price, damaged_qty, lots, pick } = w as Row
-    return [{ ...l, take: D(w.qty), newPrice: price, damaged_qty, lots, pick }]
+    const { price, damaged_qty, lots, pick, bins } = w as Row
+    return [{ ...l, take: D(w.qty), newPrice: price, damaged_qty, lots, pick, bins }]
   }).concat(wanted.some((w) => !all.find((l) => l.id === w.order_line_id)) ? fail('سطر لا ينتمي للأمر', 'Line does not belong to this order') : [])
 }
 
@@ -231,8 +246,9 @@ const priced = (l: Row, qty: Num, price: Num): InvLine => {
   return { ...l, qty: String(qty), price: String(price), net: net.toFixed(2), tax: r2(net.times(l.tax_rate).div(100)).toFixed(2) } as InvLine
 }
 
-async function invoiceOrder(ctx: Ctx, side: Side, id: number, b: z.output<typeof zInvoice>) {
+export async function invoiceOrder(ctx: Ctx, side: Side, id: number, body: z.input<typeof zInvoice>) {
   const { sql, user } = ctx
+  const b = zInvoice.parse(body)
   const o = await lockOrder(sql, side, id)
   if (!['confirmed', 'done'].includes(o.status)) fail('الأمر غير مؤكد', 'Order is not confirmed')
   const partner = await one(sql, sql`select * from partners where id = ${o.partner_id}`)
@@ -250,6 +266,7 @@ async function invoiceOrder(ctx: Ctx, side: Side, id: number, b: z.output<typeof
         fail(`فرق السعر يتجاوز التفاوت المسموح ${tolerance}% ويتطلب صلاحية الاعتماد`, `Price difference exceeds the ${tolerance}% tolerance and needs approval permission`, 403)
     }
     const il = priced({ order_line_id: l.id, product_id: l.product_id, description: l.description ?? l.name, discount: l.discount, tax_rate: l.tax_rate, cost_center_id: o.cost_center_id, project_id: o.project_id }, l.take, price)
+    if (l.take.eq(l.qty) && D(price).eq(l.price)) { il.net = l.net; il.tax = l.tax } // the invoice repeats what the order said, to the cent
     lines.push(il)
     const net = r2(D(il.net).times(o.rate))
     const dims = { cc: o.cost_center_id, project: o.project_id }
@@ -274,6 +291,7 @@ async function postInvoice(ctx: Ctx, inv: Row, gl: Line[]) {
     date: inv.date, memo: `${inv.kind === 'credit' ? 'إشعار' : 'فاتورة'} ${inv.number}${inv.external_ref ? ` (${inv.external_ref})` : ''}`, source: ['invoice', inv.id],
     lines: [{ account: c.control, amount: D(inv.base_total).times(s), partner: inv.partner_id }, { account: c.tax, amount: D(inv.base_tax).times(-s) }, ...gl],
   })
+  if (inv.side === 'sale') await issueEInvoice(ctx, inv)
 }
 
 /** Invoice without an order: expenses, opening balances, asset purchases, project billing. */
@@ -292,7 +310,7 @@ export async function directInvoice(ctx: Ctx, side: Side, body: z.input<typeof z
 }
 
 /** Return against an invoice: goods move back, a credit note is raised and applied to what is still open. */
-async function returnInvoice(ctx: Ctx, side: Side, id: number, b: z.output<typeof zReturn>) {
+export async function returnInvoice(ctx: Ctx, side: Side, id: number, b: z.output<typeof zReturn>) {
   const { sql, user } = ctx
   const c = cfg[side]
   const src = await one(sql, sql`select * from invoices where id = ${id} and side = ${side} and kind = 'invoice'`)
@@ -302,7 +320,7 @@ async function returnInvoice(ctx: Ctx, side: Side, id: number, b: z.output<typeo
   const order = src.order_id ? await lockOrder(sql, side, src.order_id) : null
   await sql`select 1 from invoices where id = ${id} for no key update`
   const partner = await one(sql, sql`select * from partners where id = ${src.partner_id}`)
-  const all = await sql`select l.*, p.type, p.track_lots from invoice_lines l left join products p on p.id = l.product_id where invoice_id = ${id} order by l.product_id, l.id`
+  const all = await sql`select l.*, p.type, p.sku, p.track_lots, p.track_serials from invoice_lines l left join products p on p.id = l.product_id where invoice_id = ${id} order by l.product_id, l.id`
   if (new Set(b.lines.map((l) => l.invoice_line_id)).size !== b.lines.length) fail('سطر مكرر', 'Duplicate line')
   const stocked = b.lines.map((w) => all.find((l) => l.id === w.invoice_line_id)).filter((l) => l?.product_id && l.type !== 'service')
   let ship: Row | undefined
@@ -328,18 +346,24 @@ async function returnInvoice(ctx: Ctx, side: Side, id: number, b: z.output<typeo
     if (!l.order_line_id) continue
     const [ol] = await sql`select * from order_lines where id = ${l.order_line_id}`
     let value = D(0)
+    // batches this order moved and that have not come back yet
+    const moved = ship && l.track_lots ? await orderLots(sql, order!.id, l.product_id, side === 'sale' ? -1 : 1) : []
+    const named = l.track_lots && w.lots?.length ? await lotsByCode(sql, l.product_id, w.lots) : null
+    for (const x of named ?? []) if (D(moved.find((y) => y.lot_id === x.lot_id)?.qty).lt(x.qty)) fail(`${l.sku}: تشغيلة أو رقم تسلسلي لم يخرج في هذا الأمر`, `${l.sku}: a batch or serial number that this order did not move`)
+    if (named && !sum(named.map((x) => x.qty)).eq(w.qty)) fail(`${l.sku}: مجموع التشغيلات لا يساوي الكمية`, `${l.sku}: batches do not add up to the quantity`)
+    if (l.track_serials && !named && !sum(moved.map((x) => x.qty)).eq(w.qty)) fail(`${l.sku}: حدّد الأرقام التسلسلية المرتجعة`, `${l.sku}: say which serial numbers come back`)
     if (ship && l.type !== 'service') {
       const move = { product: l.product_id, warehouse: ship.warehouse_id, date: b.date, qty: w.qty, source: ['shipment', ship.id] as [string, number] }
       if (side === 'sale') {
         // comes back at the cost it left with
         value = prorate(D(ol!.moved_value).minus(ol!.returned_value), w.qty, D(ol!.moved_qty).minus(ol!.returned_qty))
         // tracked goods return into the very batches they were delivered from
-        const lots = l.track_lots ? takeLots(await orderLots(sql, order!.id, l.product_id, -1), w.qty) ?? [{ lot_id: (await lotFor(sql, l.product_id, ship.number)).id, qty: w.qty }] : []
+        const lots = l.track_lots ? named ?? takeLots(moved, w.qty) ?? [{ lot_id: (await lotFor(sql, l.product_id, ship.number)).id, qty: w.qty }] : []
         await stockIn(ctx, { ...move, value, lots })
         stockGl.push({ account: inventoryAccount(l.type), amount: value }, { account: 'cogs', amount: value.neg(), ...dims })
       } else {
-        const prefer = l.track_lots ? (await orderLots(sql, order!.id, l.product_id, 1)).map((x) => x.lot_id as number) : []
-        value = (await issue(ctx, { ...move, prefer, expired: true })).value
+        const lots = named ?? (l.track_serials ? takeLots(moved, w.qty) ?? undefined : undefined)
+        value = (await issue(ctx, { ...move, prefer: moved.map((x) => x.lot_id as number), lots, expired: true })).value
         stockGl.push({ account: inventoryAccount(l.type), amount: value.neg() }, { account: 'price_variance', amount: value, ...dims })
       }
       await sql`insert into shipment_lines ${sql({ shipment_id: ship.id, order_line_id: ol!.id, product_id: l.product_id, qty: w.qty, value: value.toFixed(2) })}`
@@ -381,7 +405,7 @@ export function tradeRoutes(app: FastifyInstance) {
     route(app, { method: 'GET', url: `/${path}/orders/:id`, perm: read, tag, summary: 'Order with lines and document flow' }, async ({ sql, id }) => {
       const order = await one(sql, sql`select * from (${orders(sql)}) x where id = ${id}`)
       const [lines, shipments, invoices, payments] = await Promise.all([
-        sql`select l.*, p.sku, p.name as product, p.uom, p.type, p.track_lots, p.shelf_life_days, coalesce(b.qty, 0) as on_hand, coalesce(a.qty, 0) as allocated from order_lines l join products p on p.id = l.product_id left join allocations a on a.order_line_id = l.id left join stock_balances b on b.product_id = l.product_id and b.warehouse_id = ${order.warehouse_id} where order_id = ${id} order by l.id`,
+        sql`select l.*, p.sku, p.name as product, p.uom, p.type, p.track_lots, p.track_serials, p.shelf_life_days, coalesce(b.qty, 0) as on_hand, coalesce(a.qty, 0) as allocated from order_lines l join products p on p.id = l.product_id left join allocations a on a.order_line_id = l.id left join stock_balances b on b.product_id = l.product_id and b.warehouse_id = ${order.warehouse_id} where order_id = ${id} order by l.id`,
         sql`select s.*, (select sum(value) from shipment_lines where shipment_id = s.id) as value, (select sum(damaged_qty) from shipment_lines where shipment_id = s.id) as damaged,
           (select string_agg(distinct t.code, ', ') from stock_moves m join lot_moves lm on lm.move_id = m.id join lots t on t.id = lm.lot_id where m.source_type = 'shipment' and m.source_id = s.id) as lots from shipments s where order_id = ${id} order by id`,
         sql`select id, number, kind, date, due_date, total, settled, currency from invoices where order_id = ${id} order by id`,
@@ -390,6 +414,10 @@ export function tradeRoutes(app: FastifyInstance) {
       const entries = await sql`select e.id, e.number, e.date, e.memo, (select sum(debit) from journal_lines where entry_id = e.id) as total from journal_entries e
         where (source_type = 'shipment' and source_id = any(${shipments.map((s) => s.id)}::int[])) or (source_type = 'invoice' and source_id = any(${invoices.map((s) => s.id)}::int[])) or (source_type = 'payment' and source_id = any(${payments.map((s) => s.id)}::int[])) order by e.id`
       return { ...order, lines, flow: { shipments, invoices, payments, entries } }
+    })
+    route(app, { method: 'GET', url: `/${path}/price`, perm: read, tag, summary: 'Price that applies to a partner, quantity and date', query: z.object({ partner_id: zId, product_id: zId, qty: zQty.default('1'), currency: z.string().length(3).optional(), date: zDate.default(today) }) }, async ({ sql, query: q }) => {
+      const partner = await one(sql, sql`select * from partners where id = ${q.partner_id}`), product = await one(sql, sql`select * from products where id = ${q.product_id}`), currency = q.currency ?? partner.currency
+      return priceFor(sql, { side, partner, product, qty: q.qty, currency, rate: await fxRate(sql, currency), date: q.date })
     })
     route(app, { method: 'POST', url: `/${path}/orders`, perm: write, tag, summary: 'Create order', body: zOrder }, (c) => saveOrder(c, side, c.body))
     route(app, { method: 'PUT', url: `/${path}/orders/:id`, perm: write, tag, summary: 'Edit draft order', body: zOrder }, (c) => saveOrder(c, side, c.body, c.id))
@@ -421,7 +449,9 @@ export function tradeRoutes(app: FastifyInstance) {
       return {
         ...inv, partner_info: partner,
         lines: await sql`select l.*, p.sku, a.code as account_code from invoice_lines l left join products p on p.id = l.product_id left join accounts a on a.id = l.account_id where invoice_id = ${id} order by l.id`,
-        payments: await sql`select p.number, p.date, p.status, a.amount from payment_allocations a join payments p on p.id = a.payment_id where a.invoice_id = ${id} order by p.id`,
+        einvoice: (await sql`select icv, uuid, hash, qr from einvoices where invoice_id = ${id}`)[0] ?? null,
+        qr: side === 'sale' ? await invoiceQr(sql, inv) : null,
+        payments: await sql`select p.number, a.date, p.status, a.amount from payment_allocations a join payments p on p.id = a.payment_id where a.invoice_id = ${id} order by p.id`,
       }
     })
     route(app, { method: 'POST', url: `/${path}/invoices`, perm: write, tag, summary: 'Direct invoice (no order)', body: zDirect }, (c) => directInvoice(c, side, c.body))

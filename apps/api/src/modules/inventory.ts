@@ -76,10 +76,10 @@ export function inventoryRoutes(app: FastifyInstance) {
     list(sql, sql`select d.*, w.name as warehouse, t.name as to_warehouse, u.name as creator, coalesce((select sum(value) from stock_moves where source_type = 'inventory' and source_id = d.id and (d.kind not in ('transfer','damage','expired','restore') or qty > 0)), 0) as value
       from inventory_docs d join warehouses w on w.id = d.warehouse_id left join warehouses t on t.id = d.to_warehouse_id left join users u on u.id = d.created_by`, query, { search: ['number', 'reason', 'warehouse'], filters: ['kind', 'warehouse_id'] }))
   route(app, { method: 'GET', url: '/inventory/moves', perm: 'inventory:read', tag, summary: 'Stock ledger', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select m.*, p.sku, p.name as product, w.name as warehouse, coalesce(s.number, d.number, o.number, t.number, k.number) as document,
+    list(sql, sql`select m.*, p.sku, p.name as product, w.name as warehouse, coalesce(s.number, d.number, o.number, t.number, k.number, q.number, c.number) as document,
       (select string_agg(l.code, ', ') from lot_moves lm join lots l on l.id = lm.lot_id where lm.move_id = m.id) as lots from stock_moves m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id
       left join shipments s on m.source_type = 'shipment' and s.id = m.source_id left join inventory_docs d on m.source_type = 'inventory' and d.id = m.source_id left join production_orders o on m.source_type = 'production' and o.id = m.source_id
-      left join transfers t on m.source_type = 'transfer' and t.id = m.source_id left join kd_orders k on m.source_type = 'kd' and k.id = m.source_id`,
+      left join transfers t on m.source_type = 'transfer' and t.id = m.source_id left join kd_orders k on m.source_type = 'kd' and k.id = m.source_id left join inspections q on m.source_type = 'inspection' and q.id = m.source_id left join landed_costs c on m.source_type = 'landed' and c.id = m.source_id`,
     query, { search: ['sku', 'product', 'document', 'lots'], filters: ['product_id', 'warehouse_id'] }))
   route(app, { method: 'GET', url: '/inventory/balances', perm: 'inventory:read', tag, summary: 'Stock by site', query: zList }, ({ sql, query }) =>
     list(sql, sql`select b.product_id as id, b.*, p.sku, p.name as product, p.uom, w.name as warehouse, w.kind, round(b.value / b.qty, 4) as unit_cost, sp.bin,
@@ -103,10 +103,10 @@ export function inventoryRoutes(app: FastifyInstance) {
     const lot = await one(sql, sql`select l.*, p.sku, p.name as product, p.uom from lots l join products p on p.id = l.product_id where l.id = ${id}`)
     const [stock, moves] = await Promise.all([
       sql`select w.name as warehouse, w.kind, b.qty from lot_balances b join warehouses w on w.id = b.warehouse_id where b.lot_id = ${id} and b.qty > 0 order by w.id`,
-      sql`select m.id, m.date, lm.qty, w.name as warehouse, coalesce(s.number, d.number, o.number, t.number, k.number) as document, m.source_type, s.kind, pa.name as partner, pa.phone from lot_moves lm join stock_moves m on m.id = lm.move_id join warehouses w on w.id = m.warehouse_id
+      sql`select m.id, m.date, lm.qty, w.name as warehouse, coalesce(s.number, d.number, o.number, t.number, k.number, q.number) as document, m.source_type, s.kind, pa.name as partner, pa.phone from lot_moves lm join stock_moves m on m.id = lm.move_id join warehouses w on w.id = m.warehouse_id
         left join shipments s on m.source_type = 'shipment' and s.id = m.source_id left join orders so on so.id = s.order_id left join partners pa on pa.id = so.partner_id
         left join inventory_docs d on m.source_type = 'inventory' and d.id = m.source_id left join production_orders o on m.source_type = 'production' and o.id = m.source_id
-        left join transfers t on m.source_type = 'transfer' and t.id = m.source_id left join kd_orders k on m.source_type = 'kd' and k.id = m.source_id where lm.lot_id = ${id} order by m.id`,
+        left join transfers t on m.source_type = 'transfer' and t.id = m.source_id left join kd_orders k on m.source_type = 'kd' and k.id = m.source_id left join inspections q on m.source_type = 'inspection' and q.id = m.source_id where lm.lot_id = ${id} order by m.id`,
     ])
     const customers = await sql`select pa.id, pa.name, pa.phone, -sum(lm.qty) as qty from lot_moves lm join stock_moves m on m.id = lm.move_id join shipments s on m.source_type = 'shipment' and s.id = m.source_id join orders o on o.id = s.order_id join partners pa on pa.id = o.partner_id
       where lm.lot_id = ${id} and o.side = 'sale' group by pa.id having sum(lm.qty) < 0 order by pa.name`

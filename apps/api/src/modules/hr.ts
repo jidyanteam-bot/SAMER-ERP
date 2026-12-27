@@ -3,16 +3,19 @@ import { z } from 'zod'
 import { D, addDays, fail, fourEyes, list, monthEnd, monthStart, nextNumber, one, r2, route, setting, sum, today, zDate, zId, zList } from '../core.ts'
 import type { Row, Tx } from '../db.ts'
 import { assertBank, post, type Line } from '../ledger.ts'
+import { notify } from './comms.ts'
 
 export function hrRoutes(app: FastifyInstance) {
   const tag = 'HR'
   route(app, { method: 'GET', url: '/leaves', perm: 'hr:read', tag, summary: 'Leave requests', query: zList }, ({ sql, query }) =>
     list(sql, sql`select l.*, e.name as employee, u.name as decided_by_name from leaves l join employees e on e.id = l.employee_id left join users u on u.id = l.decided_by`, query, { search: ['employee', 'reason'], filters: ['status', 'employee_id', 'type'] }))
-  route(app, { method: 'POST', url: '/leaves', perm: 'hr:write', tag, summary: 'Request leave', body: z.object({ employee_id: zId, type: z.enum(['annual', 'sick', 'unpaid']), from_date: zDate, to_date: zDate, reason: z.string().max(500).nullish() }) }, async ({ sql, body: b }) => {
+  route(app, { method: 'POST', url: '/leaves', perm: 'hr:write', tag, summary: 'Request leave', body: z.object({ employee_id: zId, type: z.enum(['annual', 'sick', 'unpaid']), from_date: zDate, to_date: zDate, reason: z.string().max(500).nullish() }) }, async (c) => {
+    const { sql, body: b } = c
     if (b.to_date < b.from_date) fail('تاريخ النهاية قبل البداية', 'End date is before start date')
     await one(sql, sql`select id from employees where id = ${b.employee_id} for no key update`)
     const [clash] = await sql`select 1 from leaves where employee_id = ${b.employee_id} and status <> 'rejected' and daterange(from_date, to_date, '[]') && daterange(${b.from_date}::date, ${b.to_date}::date, '[]')`
     if (clash) fail('تتداخل مع إجازة أخرى', 'Overlaps another leave')
+    await notify(c, { perm: 'hr:approve', ar: 'طلب إجازة جديد ينتظر البت', en: 'A leave request is waiting for a decision', link: '/leaves' })
     return (await sql`insert into leaves ${sql({ ...b, reason: b.reason ?? null })} returning *`)[0]
   })
   route(app, { method: 'POST', url: '/leaves/:id/decide', perm: 'hr:approve', tag, summary: 'Approve or reject leave', body: z.object({ approve: z.boolean() }) }, async ({ sql, id, body, user }) => {
@@ -76,11 +79,12 @@ async function calculate(sql: Tx, year: number, month: number): Promise<Row[]> {
   const staff = await sql`select e.*, d.cost_center_id,
       coalesce((select sum(overtime) from attendance where employee_id = e.id and date between ${from} and ${to}), 0) as ot,
       coalesce((select sum(least(to_date, ${to}::date) - greatest(from_date, ${from}::date) + 1) from leaves where employee_id = e.id and type = 'unpaid' and status = 'approved' and from_date <= ${to} and to_date >= ${from}), 0)::int as unpaid
-    from employees e join departments d on d.id = e.department_id where e.status = 'active' and e.hire_date <= ${to} order by e.id`
+    from employees e join departments d on d.id = e.department_id where e.hire_date <= ${to} and (e.status = 'active' or e.left_on >= ${from}) order by e.id`
   return staff.map((e) => {
     // salaries are monthly on a 30-day basis; someone hired mid-month is paid from the hire date
-    const day = Number(e.hire_date.slice(8))
-    const worked = e.hire_date > from ? Math.max(0, 31 - day) || 1 : 30
+    // and someone who left is paid up to the last working day
+    const first = e.hire_date > from ? Math.min(Number(e.hire_date.slice(8)), 30) : 1, last = e.status === 'left' && e.left_on < to ? Math.min(Number(e.left_on.slice(8)), 30) : 30
+    const worked = Math.max(1, last - first + 1)
     const full = D(e.basic).plus(e.housing).plus(e.transport)
     const salary = r2(full.times(worked).div(30))
     const overtime = r2(D(e.basic).div(240).times(e.ot).times(factor))

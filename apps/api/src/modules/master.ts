@@ -11,16 +11,18 @@ const text = z.string().max(2000).nullish()
 const active = z.boolean().default(true)
 const oq = z.union([zQty, z.literal('0'), z.literal(0).transform(() => '0')]).default('0')
 
-type Resource = { url: string; table: string; mod: string; tag: string; schema: z.ZodObject; search: string[]; filters?: string[]; order?: string; view?: (sql: Tx) => any; before?: (c: Ctx, body: Row, id?: number) => Promise<void> }
+type Resource = { url: string; table: string; mod: string; tag: string; schema: z.ZodObject; search: string[]; filters?: string[]; order?: string; view?: (sql: Tx) => any; before?: (c: Ctx, body: Row, old?: boolean) => Promise<void> } // before: also sees the row being replaced (old = true)
 
 /** Plain master data: one declaration gives list / create / update with validation, permissions and audit. */
 const resources: Resource[] = [
   { url: '/partners', table: 'partners', mod: 'partners', tag: 'Master data', search: ['code', 'name', 'phone', 'email', 'tax_number'], filters: ['is_customer', 'is_supplier'],
-    schema: z.object({ code, name, is_customer: z.boolean().default(false), is_supplier: z.boolean().default(false), tax_number: text, email: text, phone: text, address: text, currency: z.string().length(3), payment_days: z.coerce.number().int().min(0).max(3650).default(30), credit_limit: zMoney.default('0'), active }),
-    view: (sql) => sql`select p.*, coalesce((select sum((base_total - settled_base) * case kind when 'credit' then -1 else 1 end) from invoices where partner_id = p.id and side = 'sale'), 0) as receivable,
-      coalesce((select sum((base_total - settled_base) * case kind when 'credit' then -1 else 1 end) from invoices where partner_id = p.id and side = 'purchase'), 0) as payable from partners p` },
+    schema: z.object({ code, name, is_customer: z.boolean().default(false), is_supplier: z.boolean().default(false), tax_number: text, email: text, phone: text, address: text, currency: z.string().length(3), payment_days: z.coerce.number().int().min(0).max(3650).default(30), credit_limit: zMoney.default('0'), price_list_id: zId.nullish(), gln: z.string().regex(/^\d{13}$/, 'GLN has 13 digits').nullish().or(z.literal('')), intercompany_id: zId.nullish(), active }),
+    before: async ({ sql, user }, b) => { if (b.intercompany_id && (b.intercompany_id === user.company.id || !(await sql`select 1 from public.companies where id = ${b.intercompany_id}`).length)) fail('اختر شركة أخرى من المجموعة', 'Choose another company of the group') },
+    view: (sql) => sql`select p.*, coalesce((select sum(base) from open_balances where partner_id = p.id and side = 'sale'), 0) as receivable,
+      coalesce((select sum(base) from open_balances where partner_id = p.id and side = 'purchase'), 0) as payable from partners p` },
   { url: '/products', table: 'products', mod: 'inventory', tag: 'Master data', search: ['sku', 'name', 'name_en', 'barcode'], filters: ['type'],
-    schema: z.object({ sku: code, name, name_en: text, type: z.enum(['goods', 'raw', 'finished', 'service']), uom: z.string().min(1).max(30).default('قطعة'), barcode: z.string().trim().min(1).max(60).nullish(), sale_price: zPrice.default('0'), purchase_price: zPrice.default('0'), tax_id: zId.nullish(), supplier_id: zId.nullish(), reorder_point: oq, reorder_qty: oq, track_lots: z.boolean().default(false), shelf_life_days: z.coerce.number().int().min(1).max(36500).nullish(), lead_time_days: z.coerce.number().int().min(0).max(730).default(7), pack_qty: zQty.default('1'), active }),
+    before: async (_c, b) => { if (b.track_serials) b.track_lots = true },
+    schema: z.object({ sku: code, name, name_en: text, type: z.enum(['goods', 'raw', 'finished', 'service']), uom: z.string().min(1).max(30).default('قطعة'), barcode: z.string().trim().min(1).max(60).nullish(), sale_price: zPrice.default('0'), purchase_price: zPrice.default('0'), tax_id: zId.nullish(), supplier_id: zId.nullish(), reorder_point: oq, reorder_qty: oq, track_lots: z.boolean().default(false), track_serials: z.boolean().default(false), weight: oq, shelf_life_days: z.coerce.number().int().min(1).max(36500).nullish(), lead_time_days: z.coerce.number().int().min(0).max(730).default(7), pack_qty: zQty.default('1'), active }),
     view: (sql) => sql`select p.*, s.on_hand, s.value, s.reserved, s.incoming, s.blocked, s.on_hand - s.reserved as available from products p left join stock_position s on s.product_id = p.id` },
   { url: '/warehouses', table: 'warehouses', mod: 'inventory', tag: 'Master data', search: ['code', 'name'], filters: ['kind'],
     schema: z.object({ code, name, kind: z.enum(['depot', 'warehouse', 'store']).default('warehouse'), source_id: zId.nullish(), address: text, active }),
@@ -42,8 +44,9 @@ const resources: Resource[] = [
   { url: '/departments', table: 'departments', mod: 'hr', tag: 'HR', search: ['name'], schema: z.object({ name, cost_center_id: zId.nullish(), active }),
     view: (sql) => sql`select d.*, c.name as cost_center, (select count(*)::int from employees where department_id = d.id and status = 'active') as headcount from departments d left join cost_centers c on c.id = d.cost_center_id` },
   { url: '/employees', table: 'employees', mod: 'hr', tag: 'HR', search: ['code', 'name', 'job_title', 'department'], filters: ['status', 'department_id'],
-    schema: z.object({ code, name, department_id: zId, job_title: name, email: text, phone: text, iban: text, hire_date: zDate, status: z.enum(['active', 'left']).default('active'), basic: zMoney, housing: zMoney.default('0'), transport: zMoney.default('0'), insured: z.boolean().default(true), annual_leave_days: z.coerce.number().int().min(0).max(365).default(21) }),
-    view: (sql) => sql`select e.*, d.name as department, e.basic + e.housing + e.transport as gross,
+    schema: z.object({ code, name, department_id: zId, job_title: name, email: text, phone: text, iban: text, hire_date: zDate, status: z.enum(['active', 'left']).default('active'), left_on: zDate.nullish(), basic: zMoney, housing: zMoney.default('0'), transport: zMoney.default('0'), insured: z.boolean().default(true), annual_leave_days: z.coerce.number().int().min(0).max(365).default(21) }),
+    before: async (_c, b, old) => { if (old) return; if (b.status === 'active') b.left_on = null; else if (!b.left_on) fail('أدخل تاريخ ترك العمل', 'Enter the last working day') },
+    view: (sql) => sql`select e.*, coalesce((select sum(amount) from eos_entries where employee_id = e.id), 0) as eos_provision, d.name as department, e.basic + e.housing + e.transport as gross,
       e.annual_leave_days - coalesce((select sum(days) from leaves where employee_id = e.id and type = 'annual' and status = 'approved' and extract(year from from_date) = extract(year from current_date)), 0)::int as leave_balance
       from employees e join departments d on d.id = e.department_id` },
   { url: '/attendance', table: 'attendance', mod: 'hr', tag: 'HR', search: ['employee'], filters: ['employee_id'], order: 'x.date desc, x.id desc', schema: z.object({ employee_id: zId, date: zDate, hours: zMoney, overtime: zMoney.default('0') }),
@@ -80,7 +83,7 @@ export function masterRoutes(app: FastifyInstance) {
     route(app, { method: 'PUT', url: `${r.url}/:${pk}`, perm: `${r.mod}:write`, tag: r.tag, summary: `Update ${r.table}`, body: r.schema }, async (c) => {
       const [old] = await c.sql`select * from ${c.sql(r.table)} where ${c.sql(pk)} = ${c.params[pk]} for no key update`
       if (!old) fail('السجل غير موجود', 'Record not found', 404)
-      await r.before?.(c, old!)
+      await r.before?.(c, old!, true)
       await r.before?.(c, c.body)
       return (await c.sql`update ${c.sql(r.table)} set ${c.sql(clean(c.body))} where ${c.sql(pk)} = ${c.params[pk]} returning *`)[0]
     })
@@ -90,7 +93,7 @@ export function masterRoutes(app: FastifyInstance) {
   route(app, { method: 'GET', url: '/lookups', perm: null, tag: 'Master data', summary: 'Reference lists for forms' }, async ({ sql }) => {
     const q = {
       partners: sql`select id, code, name, is_customer, is_supplier, currency from partners where active order by name`,
-      products: sql`select id, sku, name, type, uom, sale_price, purchase_price, tax_id, track_lots, shelf_life_days, barcode from products where active order by sku`,
+      products: sql`select id, sku, name, type, uom, sale_price, purchase_price, tax_id, track_lots, track_serials, shelf_life_days, barcode from products where active order by sku`,
       warehouses: sql`select id, code, name, kind, source_id from warehouses where active and kind in ('depot', 'warehouse', 'store') order by id`,
       currencies: sql`select code, name, rate from currencies order by code`,
       taxes: sql`select id, name, rate from taxes where active order by rate desc`,
@@ -101,6 +104,9 @@ export function masterRoutes(app: FastifyInstance) {
       employees: sql`select id, code, name from employees where status = 'active' order by name`,
       work_centers: sql`select id, code, name from work_centers where active order by code`,
       tasks: sql`select id, title as name, project_id from tasks where status <> 'done' order by id`,
+      carriers: sql`select id, code, name from carriers where active order by name`,
+      price_lists: sql`select id, name, currency from price_lists where active order by name`,
+      companies: sql`select id, coalesce(nullif(name, ''), 'الشركة الرئيسية') as name from public.companies order by id`,
       settings: sql`select key, value from settings where key in ('company', 'base_currency')`,
     }
     const rows = await Promise.all(Object.values(q))

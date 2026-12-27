@@ -10,3 +10,8 @@ export const db = postgres(DATABASE_URL, {
 })
 export type Tx = postgres.TransactionSql<{ date: string }>
 export type Row = Record<string, any>
+
+/** Every company keeps its books in a PostgreSQL schema of its own; the first one lives in `public`. */
+export const companySchemas = async (): Promise<string[]> => (await db`select schema from public.companies order by id`).map((r) => r.schema)
+/** Unqualified table names in this transaction now mean the tables of that company, and nothing else. */
+export const useSchema = (sql: Tx, schema: string) => sql`select set_config('search_path', ${schema}, true)`

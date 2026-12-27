@@ -69,7 +69,7 @@ test('foreign currency: realised exchange difference is booked and AR closes to 
   await a.post('/currencies', { code: 'USD', name: 'دولار', rate: 3.75 })
   const c = (await a.post('/partners', { code: 'C-US', name: 'US', is_customer: true, currency: 'USD' })).id
   const svc = await m.product({ sku: 'SVC', name: 'خدمة', type: 'service', sale_price: 100, tax_id: null })
-  const o = await a.post('/sales/orders', { partner_id: c, warehouse_id: 1, date: T, lines: [{ product_id: svc, qty: 1 }] })
+  const o = await a.post('/sales/orders', { partner_id: c, warehouse_id: 1, date: T, lines: [{ product_id: svc, qty: 1, price: 100 }] })
   await a.post(`/sales/orders/${o.id}/confirm`)
   await a.post(`/sales/orders/${o.id}/ship`, { date: T })
   await a.post(`/sales/orders/${o.id}/invoice`, { date: T })
