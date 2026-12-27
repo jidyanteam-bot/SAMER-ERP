@@ -33,7 +33,7 @@ import android.widget.Toast;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
-/** A window onto one SS ERP server: asks for its address once, then shows its interface. */
+/** A window onto one SAM ERP server: asks for its address once, then shows its interface. */
 public class MainActivity extends Activity {
   private FrameLayout root;
   private WebView web;
@@ -68,8 +68,8 @@ public class MainActivity extends Activity {
     ImageView logo = new ImageView(this);
     logo.setImageResource(R.mipmap.icon);
     box.addView(logo, new LinearLayout.LayoutParams(p * 3, p * 3));
-    box.addView(text("SS ERP", 24, 0xFF17211F));
-    box.addView(text("اكتب عنوان خادم SS ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", 15, 0xFF5C6A67));
+    box.addView(text("SAM ERP", 24, 0xFF17211F));
+    box.addView(text("اكتب عنوان خادم SAM ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", 15, 0xFF5C6A67));
     EditText input = new EditText(this);
     input.setHint("http://192.168.1.10:3939");
     input.setContentDescription("عنوان الخادم");
@@ -192,7 +192,7 @@ public class MainActivity extends Activity {
       });
     }
     @JavascriptInterface public void print() {
-      runOnUiThread(() -> { if (web != null) ((PrintManager) getSystemService(PRINT_SERVICE)).print("SS ERP", web.createPrintDocumentAdapter("SS ERP"), new PrintAttributes.Builder().build()); });
+      runOnUiThread(() -> { if (web != null) ((PrintManager) getSystemService(PRINT_SERVICE)).print("SAM ERP", web.createPrintDocumentAdapter("SAM ERP"), new PrintAttributes.Builder().build()); });
     }
     @JavascriptInterface public void changeServer() { runOnUiThread(() -> askServer(null)); }
   }

@@ -1,4 +1,4 @@
-// Desktop edition: starts a private PostgreSQL and the SS ERP server, opens a window, and shuts both down with it.
+// Desktop edition: starts a private PostgreSQL and the SAM ERP server, opens a window, and shuts both down with it.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -9,10 +9,12 @@ import { fileURLToPath } from 'node:url'
 
 const root = dirname(fileURLToPath(import.meta.url))
 // ProgramData, not the user profile: PostgreSQL is unreliable under paths with Arabic user names
-const data = process.env.SSERP_DATA ?? join(process.env.ProgramData, 'SS ERP')
+/** Before 0.4.1 the product was called SS ERP; folders made then are still used. */
+const folder = (base) => existsSync(join(base, 'SS ERP')) ? join(base, 'SS ERP') : join(base, 'SAM ERP')
+const data = process.env.SSERP_DATA ?? folder(process.env.ProgramData)
 const PORT = 3939, URL_ = `http://localhost:${PORT}`
 const bin = (n) => join(root, 'pgsql', 'bin', `${n}.exe`)
-const pgdata = join(data, 'database'), log = join(data, 'ss-erp.log'), conf = join(data, 'config.json')
+const pgdata = join(data, 'database'), log = join(data, 'sam-erp.log'), conf = join(data, 'config.json')
 const lan = existsSync(join(root, 'lan.enabled'))
 mkdirSync(data, { recursive: true })
 const say = (m) => appendFileSync(log, `${new Date().toISOString()} ${m}\n`)
@@ -29,7 +31,7 @@ function window_() {
   const edge = [process.env['ProgramFiles(x86)'], process.env.ProgramFiles, process.env.LOCALAPPDATA].filter(Boolean).map((p) => join(p, 'Microsoft', 'Edge', 'Application', 'msedge.exe')).find(existsSync)
   if (!edge) { spawn('cmd', ['/c', 'start', '', URL_], { stdio: 'ignore', windowsHide: true }); return new Promise(() => {}) }
   // its own profile, so this process lives exactly as long as the window
-  const profile = join(process.env.LOCALAPPDATA ?? data, 'SS ERP', 'window')
+  const profile = join(folder(process.env.LOCALAPPDATA ?? data), 'window')
   return new Promise((done) => spawn(edge, [`--app=${URL_}`, `--user-data-dir=${profile}`, '--no-first-run', '--no-default-browser-check', '--disable-background-mode', '--disable-features=msStartupBoost'], { stdio: 'ignore' }).on('exit', done).on('error', done))
 }
 const freePort = () => new Promise((ok, no) => { const s = createServer().once('error', no).listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)) }) })
@@ -62,7 +64,7 @@ async function main() {
   for (let i = 0; !(await healthy()); i++) { if (dead || i > 240) throw new Error('The server did not start'); await new Promise((r) => setTimeout(r, 250)) }
   if (c.admin) {
     const f = join(data, 'login.txt')
-    writeFileSync(f, `\ufeffSS ERP\r\n\r\nبيانات الدخول الأولى:\r\nالبريد: admin@example.com\r\nكلمة المرور: ${c.admin}\r\n\r\nغيّر كلمة المرور من: الإدارة ← المستخدمون والصلاحيات، ثم احذف هذا الملف.\r\nمكانه: ${f}\r\n`)
+    writeFileSync(f, `\ufeffSAM ERP\r\n\r\nبيانات الدخول الأولى:\r\nالبريد: admin@example.com\r\nكلمة المرور: ${c.admin}\r\n\r\nغيّر كلمة المرور من: الإدارة ← المستخدمون والصلاحيات، ثم احذف هذا الملف.\r\nمكانه: ${f}\r\n`)
     writeFileSync(conf, JSON.stringify({ db: c.db }))
     notepad(f)
   }

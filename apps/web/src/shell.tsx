@@ -24,13 +24,13 @@ function LogonPad({ open }: { open: () => void }) {
   useEffect(() => row.current?.focus(), [])
   return (
     <main className="sap-desktop">
-      <section className="sap-window w-full max-w-3xl" aria-label="SS ERP Logon">
-        <div className="sap-caption"><Logo size={16} /><h1 className="me-auto">SS ERP Logon</h1><button className="px-2" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'English' : 'العربية'}</button></div>
+      <section className="sap-window w-full max-w-3xl" aria-label="SAM ERP Logon">
+        <div className="sap-caption"><Logo size={16} /><h1 className="me-auto">SAM ERP Logon</h1><button className="px-2" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'English' : 'العربية'}</button></div>
         <div className="sap-bar border-b border-line"><button className="btn btn-main" onClick={open}><KeyRound size={15} />{t(['تسجيل الدخول', 'Log on'])}</button>{android && <button className="btn" onClick={() => android!.changeServer()}><Server size={15} />{t(['تغيير الخادم', 'Change server'])}</button>}</div>
         <div className="grid sm:grid-cols-[13rem_1fr] min-h-72 bg-card">
           <ul className="hidden sm:block border-e border-line p-2 space-y-1"><li className="flex items-center gap-1.5"><Star size={15} className="text-warn" />{t(['المفضلة', 'Favorites'])}</li><li className="flex items-center gap-1.5 bg-pick rounded-sm px-1"><Folder size={15} className="text-warn" />{t(['الاتصالات', 'Connections'])}</li></ul>
           <div className="overflow-x-auto"><table className="grid-table"><thead><tr><th>{t(['الاسم', 'Name'])}</th><th>SID</th><th>{t(['الخادم', 'Server'])}</th></tr></thead>
-            <tbody><tr className="bg-pick cursor-pointer" onClick={open}><td><button ref={row} className="inline-flex items-center gap-1.5 font-medium"><Monitor size={15} />{t(['نظام SS ERP', 'SS ERP system'])}</button></td><td>SSE</td><td><span className="num">{location.host}</span></td></tr></tbody></table></div>
+            <tbody><tr className="bg-pick cursor-pointer" onClick={open}><td><button ref={row} className="inline-flex items-center gap-1.5 font-medium"><Monitor size={15} />{t(['نظام SAM ERP', 'SAM ERP system'])}</button></td><td>SAM</td><td><span className="num">{location.host}</span></td></tr></tbody></table></div>
         </div>
         <footer className="sap-status">{t(['اختر النظام ثم اضغط Enter', 'Choose the system and press Enter'])}</footer>
       </section>
@@ -42,7 +42,7 @@ function LogonScreen({ back }: { back: () => void }) {
   return (
     <main className="min-h-dvh flex flex-col">
       <div className="sap-tools"><button type="submit" form="logon" className="tool text-good" title="Enter" aria-label={t(['متابعة', 'Continue'])}><Check /></button><button className="tool text-bad" title={t(['إلغاء', 'Cancel'])} aria-label={t(['إلغاء', 'Cancel'])} onClick={back}><X /></button></div>
-      <header className="sap-title"><h1>SS ERP</h1></header>
+      <header className="sap-title"><h1>SAM ERP</h1></header>
       <div className="grow p-4 grid lg:grid-cols-[minmax(0,30rem)_minmax(0,24rem)] gap-6 content-start">
         <form id="logon" className="space-y-2" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setError(undefined)
@@ -61,7 +61,7 @@ function LogonScreen({ back }: { back: () => void }) {
           <label className="sap-field"><span>{t(['لغة الدخول', 'Logon language'])}</span><select name="lang" defaultValue={lang} className="field !w-32"><option value="ar">العربية</option><option value="en">English</option></select></label>
           <div className="pt-3 flex gap-2"><button className="btn btn-main" disabled={busy}><Check size={15} />{t(['دخول', 'Log on'])}</button><button type="button" className="btn" onClick={back}>{t(['إلغاء', 'Cancel'])}</button></div>
         </form>
-        <aside className="card self-start"><h2 className="sap-group">{t(['معلومات', 'Information'])}</h2><div className="p-3 space-y-2"><p>{t(['مرحباً بك في SS ERP، نظام تخطيط موارد مفتوح المصدر.', 'Welcome to SS ERP, an open-source ERP.'])}</p><p className="text-mute">{t(['بعد الدخول اكتب كود العملية في حقل الأوامر، مثل VA01 لإنشاء أمر بيع.', 'After logon, type a transaction code in the command field, such as VA01 to create a sales order.'])}</p></div></aside>
+        <aside className="card self-start"><h2 className="sap-group">{t(['معلومات', 'Information'])}</h2><div className="p-3 space-y-2"><p>{t(['مرحباً بك في SAM ERP، نظام تخطيط موارد مفتوح المصدر.', 'Welcome to SAM ERP, an open-source ERP.'])}</p><p className="text-mute">{t(['بعد الدخول اكتب كود العملية في حقل الأوامر، مثل VA01 لإنشاء أمر بيع.', 'After logon, type a transaction code in the command field, such as VA01 to create a sales order.'])}</p></div></aside>
       </div>
       <footer className="sap-status" role={error && 'alert'}>{error && <><CircleX size={15} className="text-bad shrink-0" />{error.message}</>}</footer>
     </main>
@@ -162,7 +162,7 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
       <main ref={main}>{children}</main>
       <footer className="sap-status no-print">
         <span role={msg?.type === 'E' ? 'alert' : 'status'} className="flex items-center gap-1.5 min-w-0 me-auto">{msg && <>{msg.type === 'S' ? <CircleCheck size={15} className="text-good shrink-0" /> : msg.type === 'W' ? <TriangleAlert size={15} className="text-warn shrink-0" /> : <CircleX size={15} className="text-bad shrink-0" />}<span className="truncate" title={msg.text}>{msg.text}</span></>}</span>
-        <span className="cell hidden lg:block">{user.name}</span><span className="cell hidden sm:block num">SSE (1) {client(user.company_id)}</span><span className="cell hidden lg:block num">{location.hostname}</span><span className="cell num font-semibold" data-code>{tx?.code ?? '—'}</span>
+        <span className="cell hidden lg:block">{user.name}</span><span className="cell hidden sm:block num">SAM (1) {client(user.company_id)}</span><span className="cell hidden lg:block num">{location.hostname}</span><span className="cell num font-semibold" data-code>{tx?.code ?? '—'}</span>
       </footer>
     </div>
   )
@@ -184,11 +184,11 @@ export function EasyAccess() {
   const menu = MENU.map(([m, folders]) => [m, folders.map(([f, list]) => [f, list.filter(hit)] as const).filter(([, l]) => l.length)] as const).filter(([, f]) => f.length)
   return (
     <>
-      <Title actions={<label className="relative"><Search size={14} className="absolute start-2 top-1/2 -translate-y-1/2 text-mute" /><input type="search" className="field ps-7 !w-64 max-w-full" placeholder={t(['بحث باسم العملية أو الكود', 'Find by name or code'])} aria-label={t(['بحث في القائمة', 'Search the menu'])} value={q} onChange={(e) => setQ(e.target.value)} /></label>}>SS ERP Easy Access</Title>
+      <Title actions={<label className="relative"><Search size={14} className="absolute start-2 top-1/2 -translate-y-1/2 text-mute" /><input type="search" className="field ps-7 !w-64 max-w-full" placeholder={t(['بحث باسم العملية أو الكود', 'Find by name or code'])} aria-label={t(['بحث في القائمة', 'Search the menu'])} value={q} onChange={(e) => setQ(e.target.value)} /></label>}>SAM ERP Easy Access</Title>
       <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] gap-3 items-start">
         <nav aria-label={t(['القائمة الرئيسية', 'Main menu'])} className="card p-2"><ul>
           {node(t(['المفضلة', 'Favorites']), favs.length ? favs.map((c) => leaf(TX[c]!)) : <li className="text-mute px-1">{t(['اضغط النجمة بجانب أي عملية لإضافتها هنا', 'Press the star beside a transaction to keep it here'])}</li>, true, <Star size={15} className="text-warn shrink-0" fill="currentColor" />)}
-          {node(t(['قائمة SS ERP', 'SS ERP menu']), menu.map(([m, folders]) => node(t(m), folders.map(([f, list]) => node(t(f), list.map(leaf), !!words)), !!words)), true)}
+          {node(t(['قائمة SAM ERP', 'SAM ERP menu']), menu.map(([m, folders]) => node(t(m), folders.map(([f, list]) => node(t(f), list.map(leaf), !!words)), !!words)), true)}
           {words && !menu.length && <li className="text-mute p-2">{t(['لا توجد عملية بهذا الاسم', 'No such transaction'])}</li>}
         </ul></nav>
         <aside className="space-y-3"><div className="sap-hero"><Logo size={44} /><div><div className="text-lg font-semibold">{user.companies.find((c) => c.id === user.company_id)?.name}</div><div>{user.name} · {nameOf(user, 'role')}</div></div></div>{d ? <Worklist d={d} /> : <Loading />}</aside>

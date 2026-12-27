@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds SS-ERP-Setup.exe on Linux. Needs: node 22, unzip, makensis (apt install nsis).
+# Builds SAM-ERP-Setup.exe on Linux. Needs: node 22, unzip, makensis (apt install nsis).
 # Usage: packaging/windows/build.sh OUTPUT_DIR [node-vXX-win-x64.zip] [vc_redist.x64.exe]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); repo=$(cd "$here/../.." && pwd); out=$(realpath -m "$1"); mkdir -p "$out"
@@ -29,5 +29,5 @@ VC=cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b
 vc=${3:-$w/vc_redist.x64.exe}
 if [ ! -f "$vc" ]; then curl -fsSLo "$vc" "https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/${VC^^}/VC_redist.x64.exe"; fi
 echo "$VC  $vc" | sha256sum -c
-makensis -V2 "-DOUT=$s/SS ERP.exe" "-DICON=$here/icon.ico" "$here/launcher.nsi"
-makensis -V2 "-DOUT=$out/SS-ERP-Setup.exe" "-DICON=$here/icon.ico" "-DSRC=$s" "-DVC=$vc" "$here/installer.nsi"
+makensis -V2 "-DOUT=$s/SAM ERP.exe" "-DICON=$here/icon.ico" "$here/launcher.nsi"
+makensis -V2 "-DOUT=$out/SAM-ERP-Setup.exe" "-DICON=$here/icon.ico" "-DSRC=$s" "-DVC=$vc" "$here/installer.nsi"
