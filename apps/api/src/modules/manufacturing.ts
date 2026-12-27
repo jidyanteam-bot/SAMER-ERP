@@ -18,10 +18,11 @@ export async function createProduction({ sql, user }: Ctx, b: z.output<typeof zP
   const [bom] = await sql`select * from boms where product_id = ${b.product_id} and active and kind = 'make'`
   if (!bom) fail('لا توجد قائمة مواد نشطة لهذا المنتج', 'No active bill of materials for this product')
   const [m] = await sql`insert into production_orders ${sql({ number: await nextNumber(sql, 'MO', b.date), product_id: b.product_id, bom_id: bom!.id, warehouse_id: b.warehouse_id, qty: b.qty, date: b.date, due_date: b.due_date ?? null, created_by: user.id })} returning *`
-  // freeze the recipe on the order: later BOM changes must not rewrite history
-  await sql`insert into production_components (production_id, product_id, qty) select ${m!.id}, product_id, round(sum(qty / (1 - scrap_pct / 100)) * ${b.qty}::numeric / ${bom!.output_qty}::numeric, 4) from bom_lines where bom_id = ${bom!.id} group by product_id`
+  await freeze(sql, m!, bom!)
   return m!
 }
+/** Freezes the recipe on the order: later BOM changes must not rewrite history. */
+const freeze = (sql: Tx, m: Row, bom: Row) => sql`insert into production_components (production_id, product_id, qty) select ${m.id}, product_id, round(sum(qty / (1 - scrap_pct / 100)) * ${m.qty}::numeric / ${bom.output_qty}::numeric, 4) from bom_lines where bom_id = ${bom.id} group by product_id`
 
 /** Net requirements across the whole company, exploding finished goods into their components. */
 async function mrp(sql: Tx): Promise<Row[]> {
@@ -59,7 +60,14 @@ export function manufacturingRoutes(app: FastifyInstance) {
     list(sql, sql`select b.*, p.sku, p.name as product, p.uom, (select json_agg(json_build_object('product_id', l.product_id, 'product', c.name, 'uom', c.uom, 'qty', l.qty::text, 'scrap_pct', l.scrap_pct::text) order by l.id) from bom_lines l join products c on c.id = l.product_id where bom_id = b.id) as lines,
       (select coalesce(json_agg(json_build_object('work_center_id', o.work_center_id, 'work_center', w.name, 'name', o.name, 'minutes', o.minutes::text) order by o.id), '[]') from bom_operations o join work_centers w on w.id = o.work_center_id where bom_id = b.id) as operations
       from boms b join products p on p.id = b.product_id where b.active`, query, { search: ['sku', 'product'], filters: ['kind'] }))
-  route(app, { method: 'POST', url: '/boms', perm: write, tag, summary: 'Create BOM (replaces the active version)', body: zBom }, async ({ sql, body: b }) => {
+  route(app, { method: 'POST', url: '/boms', perm: write, tag, summary: 'Create BOM (replaces the active version)', body: zBom }, (c) => saveBom(c.sql, c.body))
+  route(app, { method: 'PUT', url: '/boms/:id', perm: write, tag, summary: 'Change BOM: saved as a new version, existing production orders keep theirs', body: zBom }, async ({ sql, id, body }) => {
+    const old = await one(sql, sql`select * from boms where id = ${id} for no key update`)
+    if (!old.active) fail('توجد نسخة أحدث من هذه القائمة', 'There is a newer version of this BOM')
+    if (old.product_id !== body.product_id) fail('لا يتغير منتج القائمة؛ أنشئ قائمة جديدة', 'The product of a BOM is fixed; create a new BOM')
+    return saveBom(sql, body)
+  })
+  async function saveBom(sql: Tx, b: z.output<typeof zBom>) {
     const p = await one(sql, sql`select * from products where id = ${b.product_id}`)
     if (b.kind === 'make' ? p.type !== 'finished' : p.type === 'service') fail('قائمة التصنيع للمنتجات المصنّعة فقط، وقائمة الأطقم لأي صنف مخزني', 'Manufacturing BOMs are for finished products only; kit BOMs for any stocked item')
     const svc = await sql`select 1 from products where id = any(${b.lines.map((l) => l.product_id)}) and type = 'service'`
@@ -71,7 +79,7 @@ export function manufacturingRoutes(app: FastifyInstance) {
     const [loop] = await sql`with recursive t(id) as (select product_id from bom_lines where bom_id = ${bom!.id} union select l.product_id from t join boms b on b.product_id = t.id and b.active join bom_lines l on l.bom_id = b.id) select 1 from t where id = ${b.product_id}`
     if (loop) fail('قائمة المواد تحتوي حلقة: المنتج مكوّن من نفسه', 'BOM is circular: the product would contain itself')
     return bom
-  })
+  }
 
   const orders = (sql: Tx) => sql`select m.*, p.sku, p.name as product, p.uom, p.track_serials, w.name as warehouse from production_orders m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id`
   route(app, { method: 'GET', url: '/production', perm: read, tag, summary: 'Production orders', query: zList }, ({ sql, query }) => list(sql, orders(sql), query, { search: ['number', 'sku', 'product'], filters: ['status'] }))
@@ -80,6 +88,18 @@ export function manufacturingRoutes(app: FastifyInstance) {
     return { ...m, components: await sql`select c.*, p.sku, p.name as product, p.uom, p.track_lots, p.track_serials, coalesce(b.qty, 0) as on_hand from production_components c join products p on p.id = c.product_id left join stock_balances b on b.product_id = c.product_id and b.warehouse_id = ${m.warehouse_id} where production_id = ${id} order by c.id` }
   })
   route(app, { method: 'POST', url: '/production', perm: write, tag, summary: 'Create production order', body: zProduction }, (c) => createProduction(c, c.body))
+  route(app, { method: 'PUT', url: '/production/:id', perm: write, tag, summary: 'Change order: everything before materials are issued, only the due date after', body: zProduction }, async ({ sql, id, body: b }) => {
+    const m = await one(sql, sql`select * from production_orders where id = ${id} for no key update`)
+    if (!['draft', 'issued'].includes(m.status)) fail('أمر الإنتاج مغلق ولا يمكن تعديله', 'The production order is closed and cannot be changed')
+    if (b.product_id !== m.product_id) fail('لا يتغير منتج الأمر؛ ألغِه وأنشئ غيره', 'The product is fixed; cancel the order and create another')
+    if (m.status === 'issued' && (!D(b.qty).eq(m.qty) || b.warehouse_id !== m.warehouse_id || b.date !== m.date)) fail('صُرفت المواد؛ لا يتغير إلا تاريخ الاستحقاق', 'Materials are issued; only the due date can change')
+    const row = (await sql`update production_orders set ${sql({ warehouse_id: b.warehouse_id, qty: b.qty, date: b.date, due_date: b.due_date ?? null })} where id = ${id} returning *`)[0]!
+    if (!D(b.qty).eq(m.qty)) {
+      await sql`delete from production_components where production_id = ${id}`
+      await freeze(sql, row, await one(sql, sql`select * from boms where id = ${m.bom_id}`))
+    }
+    return row
+  })
   route(app, { method: 'POST', url: '/production/:id/cancel', perm: write, tag, summary: 'Cancel draft' }, async ({ sql, id }) => {
     const [m] = await sql`update production_orders set status = 'cancelled' where id = ${id} and status = 'draft' returning *`
     return m ?? fail('لا يُلغى إلا أمر لم تُصرف مواده', 'Only orders without issued materials can be cancelled')

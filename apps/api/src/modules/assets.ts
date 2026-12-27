@@ -19,6 +19,11 @@ export function assetRoutes(app: FastifyInstance) {
     const inv = await directInvoice(c, 'purchase', { partner_id: supplier_id, external_ref, date: a.acquired_on, currency: base, lines: [{ description: `${a.code} ${a.name}`, account_id: await accountId(c.sql, 'asset_cost'), price: a.cost, tax_id }] }, 'asset')
     return (await c.sql`insert into assets ${c.sql({ ...a, cost_center_id: a.cost_center_id ?? null, invoice_id: inv.id })} returning *`)[0]
   })
+  route(app, { method: 'PUT', url: '/assets/:id', perm: 'assets:write', tag, summary: 'Change name, category and cost center', body: z.object({ name: z.string().trim().min(1).max(200), category: z.string().min(1).max(100), cost_center_id: zId.nullish() }) }, async ({ sql, id, body: b }) => {
+    const a = await one(sql, sql`select * from assets where id = ${id} for no key update`)
+    if (a.status !== 'active') fail('الأصل مستبعد', 'The asset is disposed')
+    return (await sql`update assets set ${sql({ ...b, cost_center_id: b.cost_center_id ?? null })} where id = ${id} returning *`)[0]
+  })
   route(app, { method: 'GET', url: '/depreciation', perm: 'assets:read', tag, summary: 'Depreciation runs', query: zList }, ({ sql, query }) => list(sql, sql`select r.*, (select count(*)::int from depreciation_lines where run_id = r.id) as assets from depreciation_runs r`, query, { search: ['year'], order: 'x.year desc, x.month desc' }))
   route(app, { method: 'POST', url: '/depreciation', perm: 'assets:approve', tag, summary: 'Run straight-line depreciation up to a month', body: z.object({ year: z.coerce.number().int().min(2000).max(2100), month: z.coerce.number().int().min(1).max(12) }) }, async (c) => {
     const { sql, body: { year, month } } = c

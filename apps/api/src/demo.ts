@@ -194,6 +194,10 @@ const walkin = await partner('C-000', 'عميل نقدي', 'customer', { payment
 const till = await add('/pos/registers', { code: 'POS-1', name: 'كاشير المعرض', warehouse_id: 2, customer_id: walkin, cash_account_id: acc['1101'], card_account_id: bank, price_list_id: retail })
 const cashier = await as('sales'), shift = await cashier('POST', '/pos/sessions', { register_id: till, opening_cash: 500 })
 for (const [lines, card] of [[[{ product_id: polish, qty: 2 }], 0], [[{ product_id: chair, qty: 1 }], 749], [[{ product_id: polish, qty: 1 }, { product_id: chair, qty: 1 }], 500]] as const) await cashier('POST', '/pos/sales', { session_id: shift.id, lines, card, tendered: 500 })
+// a delivery that is prepared but has not left yet: VL02N changes it, then goods issue is posted
+const next = await a('POST', '/sales/orders', { partner_id: customers[1], warehouse_id: 1, date: today(), lines: [{ product_id: chair, qty: 6 }, { product_id: polish, qty: 4 }] })
+if ((await a('POST', `/sales/orders/${next.id}/confirm`)).status === 'pending') await cfo('POST', `/sales/orders/${next.id}/approve`)
+await a('POST', '/deliveries', { order_id: next.id, contact: 'مشرف الاستلام', phone: '0550000000', notes: 'التسليم قبل الظهر' })
 // treasury: an advance, a bank statement partly matched, and foreign balances at last month's end
 await a('POST', '/payments', { direction: 'in', partner_id: customers[1], date: today(), bank_account_id: bank, currency: 'SAR', amount: 15000, advance: true, reference: 'دفعة مقدمة' })
 const booked = (await a('GET', `/bank/ledger?account_id=${bank}`)).filter((l: any) => l.payment).slice(0, 14)

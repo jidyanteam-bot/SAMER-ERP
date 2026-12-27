@@ -23,10 +23,10 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Arabic"
 !insertmacro MUI_LANGUAGE "English"
-VIProductVersion "0.4.1.0"
+VIProductVersion "0.5.0.0"
 VIAddVersionKey ProductName "SAM ERP"
 VIAddVersionKey FileDescription "SAM ERP Setup"
-VIAddVersionKey FileVersion "0.4.1"
+VIAddVersionKey FileVersion "0.5.0"
 VIAddVersionKey LegalCopyright "Apache-2.0"
 
 Function .onInit
@@ -85,7 +85,7 @@ Section "SAM ERP"
   CreateShortcut "$DESKTOP\SAM ERP.lnk" "$INSTDIR\SAM ERP.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "${KEY}" DisplayName "SAM ERP"
-  WriteRegStr HKLM "${KEY}" DisplayVersion "0.4.1"
+  WriteRegStr HKLM "${KEY}" DisplayVersion "0.5.0"
   WriteRegStr HKLM "${KEY}" DisplayIcon "$INSTDIR\SAM ERP.exe"
   WriteRegStr HKLM "${KEY}" UninstallString '"$INSTDIR\uninstall.exe"'
 SectionEnd

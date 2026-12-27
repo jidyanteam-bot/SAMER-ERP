@@ -1,12 +1,12 @@
-import { ArrowUp, Check, ChevronFirst, ChevronLast, ChevronLeft, ChevronRight, CircleCheck, CircleHelp, CircleX, CornerUpLeft, FileText, Folder, KeyRound, Monitor, Printer, RefreshCw, Save, Search, Server, SquarePlus, Star, TriangleAlert, X, type LucideIcon } from 'lucide-react'
-import { useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, Building2, ChartPie, Check, ChevronRight, CircleCheck, CircleHelp, CircleX, Factory, FileText, Folder, Gauge, House, KeyRound, Landmark, Languages, LayoutGrid, ListTree, LogOut, Monitor, Package, Printer, RefreshCw, Save, Search, Server, Settings, ShoppingCart, SquareKanban, SquarePlus, Star, TriangleAlert, Users, Warehouse, X, type LucideIcon } from 'lucide-react'
+import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { UserContext, android, api, hush, lang, nameOf, printPage, query, queryClient, say, setLang, t, unsaved, useApi, useCan, useMessage, type Label, type Row, type User } from './lib.tsx'
 import { Bell } from './pages/platform.tsx'
-import { Worklist } from './pages/reports.tsx'
+import { pending } from './pages/reports.tsx'
 import { resources } from './resources.tsx'
 import { ALL, MENU, TX, allowed, current, hrefOf, parse, type Tx } from './tx.ts'
-import { Alert, Form, List, Loading, Table, Title, downloadCsv, wasAnswered, type Col } from './ui.tsx'
+import { Alert, Form, List, Table, Title, downloadCsv, wasAnswered, type Col } from './ui.tsx'
 
 const client = (id: number) => String(id).padStart(3, '0')
 const store = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: string) => localStorage.setItem(k, v) }
@@ -14,61 +14,40 @@ export const logoff = () => void api('/auth/logout', 'POST').catch(() => {}).fin
 const Logo = ({ size = 22 }: { size?: number }) => <img src="/icon.svg" alt="" width={size} height={size} />
 
 // ───────────── Logon ─────────────
-/** First the logon pad with the list of systems, then the logon screen of the chosen one. */
+/** The system on one side, who you are on the other. */
 export function Logon() {
-  const [on, setOn] = useState(false)
-  return on ? <LogonScreen back={() => setOn(false)} /> : <LogonPad open={() => setOn(true)} />
-}
-function LogonPad({ open }: { open: () => void }) {
-  const row = useRef<HTMLButtonElement>(null)
-  useEffect(() => row.current?.focus(), [])
-  return (
-    <main className="sap-desktop">
-      <section className="sap-window w-full max-w-3xl" aria-label="SAM ERP Logon">
-        <div className="sap-caption"><Logo size={16} /><h1 className="me-auto">SAM ERP Logon</h1><button className="px-2" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'English' : 'العربية'}</button></div>
-        <div className="sap-bar border-b border-line"><button className="btn btn-main" onClick={open}><KeyRound size={15} />{t(['تسجيل الدخول', 'Log on'])}</button>{android && <button className="btn" onClick={() => android!.changeServer()}><Server size={15} />{t(['تغيير الخادم', 'Change server'])}</button>}</div>
-        <div className="grid sm:grid-cols-[13rem_1fr] min-h-72 bg-card">
-          <ul className="hidden sm:block border-e border-line p-2 space-y-1"><li className="flex items-center gap-1.5"><Star size={15} className="text-warn" />{t(['المفضلة', 'Favorites'])}</li><li className="flex items-center gap-1.5 bg-pick rounded-sm px-1"><Folder size={15} className="text-warn" />{t(['الاتصالات', 'Connections'])}</li></ul>
-          <div className="overflow-x-auto"><table className="grid-table"><thead><tr><th>{t(['الاسم', 'Name'])}</th><th>SID</th><th>{t(['الخادم', 'Server'])}</th></tr></thead>
-            <tbody><tr className="bg-pick cursor-pointer" onClick={open}><td><button ref={row} className="inline-flex items-center gap-1.5 font-medium"><Monitor size={15} />{t(['نظام SAM ERP', 'SAM ERP system'])}</button></td><td>SAM</td><td><span className="num">{location.host}</span></td></tr></tbody></table></div>
-        </div>
-        <footer className="sap-status">{t(['اختر النظام ثم اضغط Enter', 'Choose the system and press Enter'])}</footer>
-      </section>
-    </main>
-  )
-}
-function LogonScreen({ back }: { back: () => void }) {
   const [error, setError] = useState<Error>(), [busy, setBusy] = useState(false)
   return (
-    <main className="min-h-dvh flex flex-col">
-      <div className="sap-tools"><button type="submit" form="logon" className="tool text-good" title="Enter" aria-label={t(['متابعة', 'Continue'])}><Check /></button><button className="tool text-bad" title={t(['إلغاء', 'Cancel'])} aria-label={t(['إلغاء', 'Cancel'])} onClick={back}><X /></button></div>
-      <header className="sap-title"><h1>SAM ERP</h1></header>
-      <div className="grow p-4 grid lg:grid-cols-[minmax(0,30rem)_minmax(0,24rem)] gap-6 content-start">
-        <form id="logon" className="space-y-2" onSubmit={async (e) => {
+    <main className="sap-desktop">
+      <section className="logon">
+        <aside className="logon-brand">
+          <div className="flex items-center gap-3"><Logo size={44} /><b className="text-2xl">SAM ERP</b></div>
+          <div className="space-y-3"><p className="text-2xl font-semibold leading-snug text-balance">{t(['كل إدارات شركتك في نظام واحد', 'Every department of your company in one system'])}</p>
+            <p className="opacity-85">{t(['اكتب كود العملية مثل VA01، أو ابحث باسمها.', 'Type a transaction code such as VA01, or search by name.'])}</p></div>
+          <div className="logon-system"><Monitor size={20} className="shrink-0" /><div className="min-w-0"><b>{t(['نظام SAM ERP', 'SAM ERP system'])}</b><div className="num truncate opacity-85">SAM · {location.host}</div></div>{android && <button type="button" className="ms-auto rounded-full p-2 hover:bg-white/15" aria-label={t(['تغيير الخادم', 'Change server'])} title={t(['تغيير الخادم', 'Change server'])} onClick={() => android!.changeServer()}><Server size={18} /></button>}</div>
+        </aside>
+        <form id="logon" className="p-6 sm:p-10 space-y-4 self-center" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setError(undefined)
           const f = new FormData(e.currentTarget), id = Number(f.get('client'))
           try {
             await api('/auth/login', 'POST', { email: f.get('email'), password: f.get('password') })
             if (id !== 1) try { await api('/auth/company', 'POST', { id }) } catch (x) { await api('/auth/logout', 'POST'); throw x }
-            store.set('client', client(id)); store.set('lang', String(f.get('lang'))); queryClient.clear(); location.reload()
+            store.set('client', client(id)); queryClient.clear(); location.reload()
           } catch (x) { setError(x as Error); setBusy(false) }
         }}>
-          <label className="sap-field"><span>{t(['العميل (Client)', 'Client'])}</span><input name="client" inputMode="numeric" pattern="0*[1-9][0-9]*" maxLength={6} required dir="ltr" defaultValue={store.get('client') ?? '001'} className="field !w-20" title={t(['رقم الشركة: 001 للشركة الأولى', 'Company number: 001 is the first one'])} /></label>
-          <div className="h-3" />
-          <label className="sap-field"><span>{t(['المستخدم (البريد)', 'User (e-mail)'])}</span><input name="email" type="email" dir="ltr" required autoFocus autoComplete="username" className="field" /></label>
-          <label className="sap-field"><span>{t(['كلمة المرور', 'Password'])}</span><input name="password" type="password" dir="ltr" required autoComplete="current-password" className="field" /></label>
-          <div className="h-3" />
-          <label className="sap-field"><span>{t(['لغة الدخول', 'Logon language'])}</span><select name="lang" defaultValue={lang} className="field !w-32"><option value="ar">العربية</option><option value="en">English</option></select></label>
-          <div className="pt-3 flex gap-2"><button className="btn btn-main" disabled={busy}><Check size={15} />{t(['دخول', 'Log on'])}</button><button type="button" className="btn" onClick={back}>{t(['إلغاء', 'Cancel'])}</button></div>
+          <div className="flex items-center justify-between gap-3"><h1 className="text-2xl font-semibold">{t(['تسجيل الدخول', 'Log on'])}</h1><button type="button" className="btn btn-quiet" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}><Languages size={16} />{lang === 'ar' ? 'English' : 'العربية'}</button></div>
+          <label className="block"><span className="text-mute">{t(['البريد الإلكتروني', 'E-mail'])}</span><input name="email" type="email" dir="ltr" required autoFocus autoComplete="username" className="field field-lg mt-1" /></label>
+          <label className="block"><span className="text-mute">{t(['كلمة المرور', 'Password'])}</span><input name="password" type="password" dir="ltr" required autoComplete="current-password" className="field field-lg mt-1" /></label>
+          <label className="block"><span className="text-mute">{t(['رقم الشركة (Client)', 'Client'])}</span><input name="client" inputMode="numeric" pattern="0*[1-9][0-9]*" maxLength={6} required dir="ltr" defaultValue={store.get('client') ?? '001'} className="field field-lg mt-1" title={t(['001 للشركة الأولى', '001 is the first company'])} /></label>
+          <Alert error={error} />
+          <button className="btn btn-main field-lg w-full justify-center" disabled={busy}>{t(['دخول', 'Log on'])}</button>
         </form>
-        <aside className="card self-start"><h2 className="sap-group">{t(['معلومات', 'Information'])}</h2><div className="p-3 space-y-2"><p>{t(['مرحباً بك في SAM ERP، نظام تخطيط موارد مفتوح المصدر.', 'Welcome to SAM ERP, an open-source ERP.'])}</p><p className="text-mute">{t(['بعد الدخول اكتب كود العملية في حقل الأوامر، مثل VA01 لإنشاء أمر بيع.', 'After logon, type a transaction code in the command field, such as VA01 to create a sales order.'])}</p></div></aside>
-      </div>
-      <footer className="sap-status" role={error && 'alert'}>{error && <><CircleX size={15} className="text-bad shrink-0" />{error.message}</>}</footer>
+      </section>
     </main>
   )
 }
 
-// ───────────── Frame: menus, toolbar, command field, status bar ─────────────
+// ───────────── Frame: shell bar with command field, module rail, status bar ─────────────
 const dialog = () => [...document.querySelectorAll<HTMLDialogElement>('dialog[open]')].at(-1)
 const seen = <T extends HTMLElement>(css: string) => [...document.querySelectorAll<T>(css)].find((e) => e.offsetParent)
 function save() {
@@ -78,43 +57,74 @@ function save() {
 }
 const keep = () => !unsaved.form || confirm(t(['لم تُحفظ البيانات المدخلة وستُفقد. هل تريد المتابعة؟', 'Data not saved will be lost. Continue?']))
 
-type Entry = [label: Label, run: () => void, key?: string] | null
-function Menus({ menus }: { menus: [Label, Entry[]][] }) {
-  const [open, setOpen] = useState(-1), box = useRef<HTMLDivElement>(null)
+type Entry = [label: Label, run: () => void, key?: string, icon?: LucideIcon] | null
+/** Closes a popup when the user clicks elsewhere or presses Escape. */
+function usePopup() {
+  const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (open < 0) return
-    const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(-1) }, esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(-1) }
+    if (!open) return
+    const away = (e: Event) => { if (!box.current?.contains(e.target as Node)) setOpen(false) }, esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false) }
     addEventListener('pointerdown', away); addEventListener('keydown', esc)
     return () => { removeEventListener('pointerdown', away); removeEventListener('keydown', esc) }
   }, [open])
-  return <div ref={box} className="flex flex-wrap">{menus.map(([label, items], i) => (
-    <div key={label[1]} className="relative"><button className={`px-2.5 py-1 hover:bg-pick ${open === i ? 'bg-pick' : ''}`} aria-haspopup="menu" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)} onMouseEnter={() => open >= 0 && setOpen(i)}>{t(label)}</button>
-      {open === i && <ul role="menu" className="absolute start-0 top-full z-50 min-w-60 max-h-[70dvh] overflow-y-auto bg-card border border-line shadow-lg py-1">{items.map((x, j) => x ? <li key={j} role="none"><button role="menuitem" className="w-full flex justify-between gap-6 px-3 py-1.5 text-start hover:bg-pick" onClick={() => { setOpen(-1); x[1]() }}><span>{t(x[0])}</span>{x[2] && <kbd className="text-mute" dir="ltr">{x[2]}</kbd>}</button></li> : <li key={j} role="separator" className="border-t border-line my-1" />)}</ul>}</div>
-  ))}</div>
+  return { open, setOpen, box }
+}
+const initials = (name: string) => name.trim().split(/\s+/).slice(0, 2).map((w) => w.replace(/^ال(?=..)/, '')[0]).join(' ')
+function UserMenu({ user, items }: { user: User; items: Entry[] }) {
+  const { open, setOpen, box } = usePopup()
+  return (
+    <div ref={box} className="relative shrink-0"><button className="avatar" aria-haspopup="menu" aria-expanded={open} aria-label={t(['قائمة المستخدم', 'User menu'])} title={user.name} onClick={() => setOpen(!open)}>{initials(user.name)}</button>
+      {open && <div className="popup end-0 w-72"><div className="flex items-center gap-3 px-4 py-3 border-b border-line"><span className="avatar" aria-hidden>{initials(user.name)}</span><div className="min-w-0"><b className="block truncate">{user.name}</b><div className="text-mute truncate">{nameOf(user, 'role')}</div></div></div>
+        <ul role="menu" className="py-1">{items.map((x, j) => { if (!x) return <li key={j} role="separator" className="border-t border-line my-1" />; const Icon = x[3]; return <li key={j} role="none"><button role="menuitem" className="w-full flex items-center gap-3 px-4 py-2 text-start hover:bg-hover" onClick={() => { setOpen(false); x[1]() }}>{Icon ? <Icon size={17} className="text-mute shrink-0" /> : <span className="w-[17px]" />}<span className="grow">{t(x[0])}</span>{x[2] && <kbd className="text-mute num">{x[2]}</kbd>}</button></li> })}</ul></div>}</div>
+  )
 }
 
+const score = (x: Tx, words: string) => { const c = x.code.toLowerCase(), n = `${x.title[0]} ${x.title[1]}`.toLowerCase(); return c === words ? 0 : c.startsWith(words) ? 1 : n.includes(words) ? 2 : words.split(/\s+/).every((w) => `${c} ${n}`.includes(w)) ? 3 : 9 }
+/** One field for both ways of working: a transaction code, or words to find one. */
+function CommandField({ field, run }: { field: RefObject<HTMLInputElement | null>; run: (raw: string) => boolean }) {
+  const can = useCan(), [cmd, setCmd] = useState(''), [on, setOn] = useState(false), [hi, setHi] = useState(0), words = cmd.trim().replace(/^\/[no]/i, '').toLowerCase()
+  const known = parse(cmd).kind !== 'unknown', hits = words ? ALL.filter((x) => allowed(x, can)).map((x) => [score(x, words), x] as const).filter(([n]) => n < 9).sort((a, b) => a[0] - b[0]).slice(0, 8).map(([, x]) => x) : []
+  const start = (raw: string) => { if (run(raw)) { setCmd(''); setOn(false); field.current?.blur() } }
+  const show = on && !!words && !/\s/.test(cmd.trim().replace(/^\S+$/, '')) || (on && !!words && !known)
+  return (
+    <form className="command" role="search" onSubmit={(e) => { e.preventDefault(); if (!cmd.trim()) return void seen<HTMLFormElement>('main form[data-run]')?.requestSubmit(); start(known || !hits.length ? cmd : hits[Math.min(hi, hits.length - 1)]!.code) }}>
+      <Search size={17} className="text-mute shrink-0" />
+      <input ref={field} className="sap-command" dir={cmd ? 'auto' : undefined} role="combobox" aria-expanded={show && hits.length > 0} aria-controls="found" aria-label={t(['حقل الأوامر', 'Command field'])} placeholder={t(['كود العملية أو اسمها، مثل VA01', 'Code or name, such as VA01'])} autoComplete="off" spellCheck={false} value={cmd}
+        onFocus={() => setOn(true)} onBlur={() => setOn(false)} onChange={(e) => { setCmd(e.target.value); setHi(0); setOn(true) }}
+        onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setHi(Math.min(hi + 1, hits.length - 1)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(Math.max(hi - 1, 0)) } else if (e.key === 'Escape') { setCmd(''); field.current?.blur() } }} />
+      <kbd className="hidden xl:block text-mute text-xs border border-line rounded px-1.5 num">Ctrl /</kbd>
+      {show && hits.length > 0 && <ul id="found" role="listbox" className="popup inset-x-0 py-1">{hits.map((x, i) => <li key={x.code} role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); start(x.code) }} className={`flex items-center gap-3 px-4 py-2 cursor-pointer ${i === hi ? 'bg-hover' : ''}`}><span className="grow truncate">{t(x.title)}</span><span className="code">{x.code}</span></li>)}</ul>}
+    </form>
+  )
+}
+
+const ICONS: Record<string, LucideIcon> = { SD: ShoppingCart, MM: Package, LE: Warehouse, PP: Factory, FI: Landmark, CO: ChartPie, HR: Users, PS: SquareKanban, BC: Settings }
+/** The departments of the menu with their short key, such as SD. */
+const MODULES = MENU.map(([label, folders]) => { const key = /\((\w+)\)/.exec(label[1])![1]!; return { key, label, folders, name: label.map((l) => l.replace(/\s*\(\w+\)/, '')) as unknown as Label, icon: ICONS[key]! } })
+const useModules = () => { const can = useCan(); return MODULES.map((m) => ({ ...m, folders: m.folders.map(([f, list]) => [f, list.filter((x) => allowed(x, can))] as const).filter(([, l]) => l.length) })).filter((m) => m.folders.length) }
+
 export function Frame({ user, children }: { user: User; children: ReactNode }) {
-  const go = useNavigate(), loc = useLocation(), can = useCan(), tx = current(loc.pathname, loc.search), msg = useMessage(), [cmd, setCmd] = useState(''), field = useRef<HTMLInputElement>(null), main = useRef<HTMLElement>(null), [favs, toggle] = useFavorites(user)
+  const go = useNavigate(), loc = useLocation(), can = useCan(), tx = current(loc.pathname, loc.search), msg = useMessage(), modules = useModules(), field = useRef<HTMLInputElement>(null), main = useRef<HTMLElement>(null), [favs, toggle] = useFavorites(user)
   const open = (to: string) => { if (keep()) go(to) }, home = () => open('/')
   const back = () => { const d = dialog(); if (d) d.dispatchEvent(new Event('cancel', { cancelable: true })); else if (keep()) { if (history.state?.idx > 0) go(-1); else go('/') } }
-  const page = (which: string) => seen<HTMLButtonElement>(`main .flex > [data-page=${which === 'first' ? 'prev' : which === 'last' ? 'next' : which}]`)?.parentElement?.querySelector<HTMLButtonElement>(`[data-page=${which}]`)?.click()
   const find = () => seen<HTMLInputElement>('main input[type=search]')?.focus()
   const execute = () => { const f = seen<HTMLFormElement>('main form[data-run]'); if (f) f.requestSubmit(); else void queryClient.invalidateQueries() }
   const company = (id: number) => { if (keep()) void api('/auth/company', 'POST', { id }).then(() => { store.set('client', client(id)); location.assign('/') }, (e) => say('E', e.message)) }
-  const run = (raw: string) => {
-    const c = parse(raw)
-    if (c.kind === 'unknown') return say('E', t([`العملية ${c.code} غير موجودة`, `Transaction ${c.code} does not exist`]))
-    if (c.kind === 'run' && !allowed(c.tx, can)) return say('E', t([`لا تملك صلاحية العملية ${c.tx.code}`, `You are not authorized to use transaction ${c.tx.code}`]))
-    if (c.kind === 'none') return
-    setCmd(''); field.current?.blur()
+  /** Carries out what was typed; false when it was refused and should stay in the field. */
+  const run = (raw: string): boolean => {
+    const c = parse(raw), no = (text: string) => { say('E', text); return false }
+    if (c.kind === 'unknown') return no(t([`العملية ${c.code} غير موجودة`, `Transaction ${c.code} does not exist`]))
+    if (c.kind === 'run' && !allowed(c.tx, can)) return no(t([`لا تملك صلاحية العملية ${c.tx.code}`, `You are not authorized to use transaction ${c.tx.code}`]))
     if (c.kind === 'home') home()
     else if (c.kind === 'logoff') logoff()
     else if (c.kind === 'close') { close(); say('W', t(['أغلق النافذة من المتصفح', 'Close the window from the browser'])) }
     else if (c.kind === 'window') window.open('/')
     else if (c.kind === 'run') { const to = hrefOf(c.tx, c.record); if (c.window) window.open(to); else open(to) }
+    return true
   }
 
-  useEffect(() => { hush(); main.current?.scrollTo(0, 0) }, [loc.key])
+  useEffect(() => { hush(); main.current?.scrollTo(0, 0); if (tx) remember(user, tx.code) }, [loc.key])
+  useEffect(() => { if (msg?.type !== 'S') return; const h = setTimeout(hush, 5000); return () => clearTimeout(h) }, [msg])
   // the code asked for a step that the document does not offer: say so instead of doing nothing
   useEffect(() => {
     if (!tx?.press || loc.pathname === '/tx') return
@@ -128,72 +138,83 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
   }, [loc.key])
   const keys = useRef<(e: KeyboardEvent) => void>(null!)
   keys.current = (e) => {
-    const does = e.key === 'F3' ? (e.shiftKey ? home : back) : e.key === 'F12' && !e.ctrlKey && !e.shiftKey ? back : e.key === 'F8' ? execute : e.key === 'F1' ? () => open('/codes') : e.ctrlKey && e.code === 'KeyS' ? save : e.ctrlKey && e.key === '/' ? () => field.current?.focus() : null
+    const does = e.key === 'F3' ? (e.shiftKey ? home : back) : e.key === 'F12' && !e.ctrlKey && !e.shiftKey ? back : e.key === 'F8' ? execute : e.key === 'F1' ? () => open('/codes') : e.ctrlKey && e.code === 'KeyS' ? save : e.ctrlKey && (e.key === '/' || e.code === 'KeyK') ? () => field.current?.focus() : null
     if (does) { e.preventDefault(); does() }
   }
   useEffect(() => { const f = (e: KeyboardEvent) => keys.current(e); addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
 
   const Tool = ({ icon: Icon, label, hint, run, tone = '' }: { icon: LucideIcon; label: Label; hint?: string; run: () => void; tone?: string }) => <button type="button" className={`tool ${tone}`} aria-label={t(label)} title={`${t(label)}${hint ? ` (${hint})` : ''}`} onClick={run}><Icon /></button>
-  const sep = <span className="w-px self-stretch my-1 mx-0.5 bg-line shrink-0" />
+  const module = loc.pathname === '/' ? new URLSearchParams(loc.search).get('m') : MODULES.find((m) => tx && m.folders.some(([, l]) => l.includes(tx)))?.key
+  const starred = !!tx && favs.includes(tx.code)
   return (
     <div className="sap-frame">
-      <header className="no-print">
-        <div className="flex items-start sap-menus"><Menus menus={[
-          [['القائمة', 'Menu'], [[['القائمة الرئيسية', 'Easy access'], home, '/n'], [['لوحة المتابعة', 'Dashboard'], () => open('/dashboard'), 'ZDASH'], [['دليل الأكواد', 'Transaction codes'], () => open('/codes'), 'SE93'], null, [['تسجيل الخروج', 'Log off'], logoff, '/nex']]],
-          [['تحرير', 'Edit'], [[['حفظ', 'Save'], save, 'Ctrl+S'], [['تنفيذ / تحديث', 'Execute / refresh'], execute, 'F8'], [['بحث', 'Find'], find], [['إلغاء', 'Cancel'], back, 'F12']]],
-          [['المفضلة', 'Favorites'], [...(tx ? [[favs.includes(tx.code) ? ['إزالة هذه العملية', 'Remove this transaction'] : ['إضافة هذه العملية', 'Add this transaction'], () => toggle(tx.code), tx.code] as Entry, null] : []), ...favs.map((c): Entry => [TX[c]!.title, () => run(c), c])]],
-          [['انتقال', 'Goto'], [[['رجوع', 'Back'], back, 'F3'], [['خروج', 'Exit'], home, 'Shift+F3'], [['حقل الأوامر', 'Command field'], () => field.current?.focus(), 'Ctrl+/']]],
-          [['النظام', 'System'], [[['نافذة جديدة', 'New session'], () => window.open('/'), '/o'], [['بياناتي وكلمة المرور', 'Own data'], () => open('/profile'), 'SU3'], [['طباعة', 'Print'], printPage, 'Ctrl+P'], [lang === 'ar' ? ['English', 'English'] : ['العربية', 'العربية'], () => keep() && setLang(lang === 'ar' ? 'en' : 'ar')], ...(user.companies.length > 1 ? [null, ...user.companies.map((c): Entry => [[`${c.id === user.company_id ? '✓ ' : ''}${c.name}`, `${c.id === user.company_id ? '✓ ' : ''}${c.name}`], () => company(c.id), client(c.id)])] : []), null, [['تسجيل الخروج', 'Log off'], logoff, '/nex']]],
-          [['تعليمات', 'Help'], [[['الأكواد والاختصارات', 'Codes and shortcuts'], () => open('/codes'), 'F1']]],
-        ]} /><span className="ms-auto self-center"><Bell /></span></div>
-        <div className="sap-tools" role="toolbar" aria-label={t(['شريط الأدوات', 'Standard toolbar'])}>
-          <form className="flex items-center shrink-0" onSubmit={(e) => { e.preventDefault(); if (cmd.trim()) run(cmd); else { const f = seen<HTMLFormElement>('main form[data-run]'); f?.requestSubmit() } }}>
-            <button className="tool text-good" aria-label={t(['متابعة', 'Enter'])} title="Enter"><Check /></button>
-            <input ref={field} className="field sap-command" dir="ltr" list="codes" aria-label={t(['حقل الأوامر', 'Command field'])} title={t(['اكتب كود العملية (Ctrl+/)', 'Type a transaction code (Ctrl+/)'])} placeholder={loc.pathname === '/' ? 'VA01' : ''} autoComplete="off" autoCapitalize="characters" spellCheck={false} value={cmd} onChange={(e) => setCmd(e.target.value)} />
-            <datalist id="codes">{ALL.filter((x) => allowed(x, can)).map((x) => <option key={x.code} value={x.code}>{t(x.title)}</option>)}</datalist>
-          </form>
-          {sep}<Tool icon={Save} label={['حفظ', 'Save']} hint="Ctrl+S" run={save} />
-          {sep}<Tool icon={CornerUpLeft} label={['رجوع', 'Back']} hint="F3" run={back} tone="text-good" /><Tool icon={ArrowUp} label={['خروج', 'Exit']} hint="Shift+F3" run={home} tone="text-warn" /><Tool icon={CircleX} label={['إلغاء', 'Cancel']} hint="F12" run={back} tone="text-bad" />
-          {sep}<Tool icon={Printer} label={['طباعة', 'Print']} hint="Ctrl+P" run={printPage} /><Tool icon={Search} label={['بحث', 'Find']} run={find} /><Tool icon={RefreshCw} label={['تنفيذ / تحديث', 'Execute / refresh']} hint="F8" run={execute} />
-          {sep}<Tool icon={ChevronFirst} label={['أول صفحة', 'First page']} run={() => page('first')} tone="rtl:-scale-x-100" /><Tool icon={ChevronLeft} label={['الصفحة السابقة', 'Previous page']} run={() => page('prev')} tone="rtl:-scale-x-100" /><Tool icon={ChevronRight} label={['الصفحة التالية', 'Next page']} run={() => page('next')} tone="rtl:-scale-x-100" /><Tool icon={ChevronLast} label={['آخر صفحة', 'Last page']} run={() => page('last')} tone="rtl:-scale-x-100" />
-          {sep}{!android && <Tool icon={SquarePlus} label={['نافذة جديدة', 'New session']} hint="/o" run={() => window.open('/')} />}<Tool icon={CircleHelp} label={['تعليمات', 'Help']} hint="F1" run={() => open('/codes')} />
+      <header className="shell no-print">
+        <Link to="/" className="flex items-center gap-2 shrink-0 rounded-lg" aria-label={t(['الرئيسية', 'Home'])} onClick={(e) => { e.preventDefault(); home() }}><Logo size={30} /><b className="hidden lg:block text-base whitespace-nowrap">SAM ERP</b></Link>
+        <Tool icon={ArrowLeft} label={['رجوع', 'Back']} hint="F3" run={back} tone={`rtl:-scale-x-100 ${loc.pathname === '/' ? 'max-sm:hidden' : ''}`} />
+        <CommandField field={field} run={run} />
+        <div className="flex items-center gap-0.5 ms-auto" role="toolbar" aria-label={t(['شريط الأدوات', 'Toolbar'])}>
+          <Tool icon={Save} label={['حفظ', 'Save']} hint="Ctrl+S" run={save} tone="max-md:hidden" /><Tool icon={RefreshCw} label={['تنفيذ / تحديث', 'Execute / refresh']} hint="F8" run={execute} tone="max-md:hidden" /><Tool icon={Printer} label={['طباعة', 'Print']} hint="Ctrl+P" run={printPage} tone="max-md:hidden" />
+          <Tool icon={CircleHelp} label={['الأكواد والاختصارات', 'Codes and shortcuts']} hint="F1" run={() => open('/codes')} tone="max-md:hidden" /><Bell />
         </div>
+        <UserMenu user={user} items={[
+          [['لوحة المتابعة', 'Dashboard'], () => open('/dashboard'), 'ZDASH', Gauge], [['دليل الأكواد', 'Transaction codes'], () => open('/codes'), 'F1', CircleHelp], [['بياناتي وكلمة المرور', 'Own data'], () => open('/profile'), 'SU3', KeyRound], null,
+          [['بحث في الشاشة', 'Find on screen'], find, undefined, Search], [['طباعة', 'Print'], printPage, 'Ctrl+P', Printer], ...(android ? [] : [[['نافذة جديدة', 'New session'], () => window.open('/'), '/o', SquarePlus] as Entry]), [lang === 'ar' ? ['English', 'English'] : ['العربية', 'العربية'], () => keep() && setLang(lang === 'ar' ? 'en' : 'ar'), undefined, Languages],
+          ...(user.companies.length > 1 ? [null, ...user.companies.map((c): Entry => [[c.name, c.name], () => company(c.id), client(c.id), c.id === user.company_id ? Check : Building2])] : []), null, [['تسجيل الخروج', 'Log off'], logoff, '/nex', LogOut]]} />
       </header>
-      <main ref={main}>{children}</main>
+      <div className="flex grow min-h-0">
+        <nav className="rail no-print" aria-label={t(['الإدارات', 'Departments'])}>
+          <Link to="/" aria-current={loc.pathname === '/' && !module ? 'page' : undefined} onClick={(e) => { e.preventDefault(); home() }}><House /><span>{t(['الرئيسية', 'Home'])}</span></Link>
+          {modules.map((m) => <Link key={m.key} to={`/?m=${m.key}`} title={t(m.name)} aria-current={module === m.key ? 'page' : undefined} onClick={(e) => { e.preventDefault(); open(`/?m=${m.key}`) }}><m.icon /><span>{t(SHORT[m.key]!)}</span></Link>)}
+        </nav>
+        <main ref={main}>{children}</main>
+      </div>
       <footer className="sap-status no-print">
-        <span role={msg?.type === 'E' ? 'alert' : 'status'} className="flex items-center gap-1.5 min-w-0 me-auto">{msg && <>{msg.type === 'S' ? <CircleCheck size={15} className="text-good shrink-0" /> : msg.type === 'W' ? <TriangleAlert size={15} className="text-warn shrink-0" /> : <CircleX size={15} className="text-bad shrink-0" />}<span className="truncate" title={msg.text}>{msg.text}</span></>}</span>
-        <span className="cell hidden lg:block">{user.name}</span><span className="cell hidden sm:block num">SAM (1) {client(user.company_id)}</span><span className="cell hidden lg:block num">{location.hostname}</span><span className="cell num font-semibold" data-code>{tx?.code ?? '—'}</span>
+        {msg && <div role={msg.type === 'E' ? 'alert' : 'status'} className={`toast toast-${msg.type}`}>{msg.type === 'S' ? <CircleCheck size={18} className="shrink-0" /> : msg.type === 'W' ? <TriangleAlert size={18} className="shrink-0" /> : <CircleX size={18} className="shrink-0" />}<span>{msg.text}</span><button className="shrink-0 opacity-70 hover:opacity-100" aria-label={t(['إغلاق', 'Close'])} onClick={hush}><X size={16} /></button></div>}
+        <span className="truncate me-auto">{user.companies.find((c) => c.id === user.company_id)?.name}</span><span className="hidden sm:block num">SAM · {client(user.company_id)}</span>
+        {tx && <button className={starred ? 'text-warn' : 'hover:text-ink'} aria-pressed={starred} aria-label={t(['إضافة إلى المفضلة', 'Add to favorites'])} title={t(starred ? ['إزالة من المفضلة', 'Remove from favorites'] : ['إضافة إلى المفضلة', 'Add to favorites'])} onClick={() => toggle(tx.code)}><Star size={15} fill={starred ? 'currentColor' : 'none'} /></button>}
+        <span className="num font-semibold text-ink" data-code>{tx?.code ?? '—'}</span>
       </footer>
     </div>
   )
 }
+const SHORT: Record<string, Label> = { SD: ['المبيعات', 'Sales'], MM: ['المشتريات', 'Purchasing'], LE: ['المستودعات', 'Warehouse'], PP: ['الإنتاج', 'Production'], FI: ['المالية', 'Finance'], CO: ['التكاليف', 'Controlling'], HR: ['الموظفون', 'People'], PS: ['المشاريع', 'Projects'], BC: ['الإدارة', 'Admin'] }
 
-// ───────────── Easy access ─────────────
+// ───────────── Home ─────────────
+const recentKey = (user: User) => `recent-${user.id}`
+const codesIn = (key: string) => { try { return (JSON.parse(store.get(key) ?? '[]') as string[]).filter((c) => TX[c]) } catch { return [] } }
+const remember = (user: User, code: string) => { if (!['', 'codes'].includes(TX[code]!.path)) store.set(recentKey(user), JSON.stringify([code, ...codesIn(recentKey(user)).filter((c) => c !== code)].slice(0, 8))) }
 function useFavorites(user: User): [string[], (code: string) => void] {
-  const key = `fav-${user.id}`, read = () => { try { return (JSON.parse(store.get(key) ?? '[]') as string[]).filter((c) => TX[c]) } catch { return [] } }
-  const [list, set] = useState<string[]>(read)
-  useEffect(() => { const f = () => set(read()); addEventListener('favorites', f); return () => removeEventListener('favorites', f) }, [key])
-  return [list, (code) => { const now = read(); store.set(key, JSON.stringify(now.includes(code) ? now.filter((c) => c !== code) : [...now, code])); dispatchEvent(new Event('favorites')) }]
+  const key = `fav-${user.id}`, [list, set] = useState<string[]>(() => codesIn(key))
+  useEffect(() => { const f = () => set(codesIn(key)); addEventListener('favorites', f); return () => removeEventListener('favorites', f) }, [key])
+  return [list, (code) => { const now = codesIn(key); store.set(key, JSON.stringify(now.includes(code) ? now.filter((c) => c !== code) : [...now, code])); dispatchEvent(new Event('favorites')) }]
 }
+const START = ['VA01', 'VL02N', 'VF01', 'ME21N', 'MIGO', 'MB52', 'F-28', 'FB50', 'CO01', 'MD40', 'ZPOS', 'ZDASH', 'PA40', 'CJ01']
+const iconOf = (x: Tx) => MODULES.find((m) => m.folders.some(([, l]) => l.includes(x)))?.icon ?? FileText
 export function EasyAccess() {
-  const user = useContext(UserContext), can = useCan(), [favs, toggle] = useFavorites(user), [q, setQ] = useState(''), { data: d } = useApi('/dashboard'), words = q.trim().toLowerCase()
-  const hit = (x: Tx) => allowed(x, can) && (!words || `${x.code} ${x.title[0]} ${x.title[1]}`.toLowerCase().includes(words))
-  const leaf = (x: Tx) => <li key={x.code} className="group flex items-center"><Link to={hrefOf(x)} className="flex items-center gap-1.5 px-1 py-0.5 hover:bg-pick grow min-w-0"><FileText size={14} className="text-brand shrink-0" /><span><b className="num font-semibold">{x.code}</b> - {t(x.title)}</span></Link>
-    <button className={`p-1 ${favs.includes(x.code) ? 'text-warn' : 'text-mute opacity-40 hover:opacity-100 focus-visible:opacity-100'}`} aria-pressed={favs.includes(x.code)} aria-label={`${t(['مفضلة', 'Favorite'])} ${x.code}`} onClick={() => toggle(x.code)}><Star size={14} fill={favs.includes(x.code) ? 'currentColor' : 'none'} /></button></li>
-  const node = (label: string, body: ReactNode, open: boolean, icon?: ReactNode) => <li key={label}><details key={String(open)} open={open}><summary className="flex items-center gap-1.5 px-1 py-0.5 cursor-pointer hover:bg-pick"><ChevronRight size={14} className="caret shrink-0" />{icon ?? <Folder size={15} className="text-warn shrink-0" fill="currentColor" fillOpacity={0.35} />}{label}</summary><ul className="ps-5">{body}</ul></details></li>
-  const menu = MENU.map(([m, folders]) => [m, folders.map(([f, list]) => [f, list.filter(hit)] as const).filter(([, l]) => l.length)] as const).filter(([, f]) => f.length)
+  const user = useContext(UserContext), can = useCan(), go = useNavigate(), modules = useModules(), [favs, toggle] = useFavorites(user), [tree, setTree] = useState(store.get('menu') === 'tree'), { data: d } = useApi('/dashboard')
+  const chosen = modules.find((m) => m.key === new URLSearchParams(useLocation().search).get('m')), mine = (codes: string[]) => codes.map((c) => TX[c]!).filter((x) => allowed(x, can))
+  const recent = mine(codesIn(recentKey(user))).filter((x) => !favs.includes(x.code)).slice(0, 6), stars = mine(favs), first = mine(START).slice(0, 6), hour = new Date().getHours()
+  const star = (x: Tx) => <button className={`p-1.5 rounded-full shrink-0 ${favs.includes(x.code) ? 'text-warn' : 'text-mute opacity-50 hover:opacity-100 focus-visible:opacity-100'}`} aria-pressed={favs.includes(x.code)} aria-label={`${t(['مفضلة', 'Favorite'])} ${x.code}`} onClick={() => toggle(x.code)}><Star size={15} fill={favs.includes(x.code) ? 'currentColor' : 'none'} /></button>
+  const leaf = (x: Tx) => <li key={x.code} className="flex items-center"><Link to={hrefOf(x)} className="flex items-center gap-3 ps-2 pe-1 py-1.5 rounded-lg hover:bg-hover grow min-w-0"><span className="grow">{t(x.title)}</span><span className="code">{x.code}</span></Link>{star(x)}</li>
+  const node = (label: string, body: ReactNode, icon: ReactNode) => <li key={label}><details key={chosen?.key} open={!!chosen && label === t(chosen.label)}><summary className="flex items-center gap-2 px-2 py-1.5 rounded-lg cursor-pointer hover:bg-hover"><ChevronRight size={15} className="caret shrink-0 text-mute" />{icon}{label}</summary><ul className="ps-6">{body}</ul></details></li>
+  const tiles = (title: Label, list: Tx[]) => list.length > 0 && <section className="mt-6"><h2 className="section">{t(title)}</h2><div className="tiles">{list.map((x) => { const Icon = iconOf(x); return <div key={x.code} className="tile group"><Link to={hrefOf(x)} className="tile-body"><span className="tile-icon"><Icon size={20} /></span><b className="font-medium leading-snug">{t(x.title)}</b><span className="code self-start mt-auto">{x.code}</span></Link><span className="absolute top-2 end-2">{star(x)}</span></div> })}</div></section>
+  const waiting = d ? pending(d) : []
   return (
-    <>
-      <Title actions={<label className="relative"><Search size={14} className="absolute start-2 top-1/2 -translate-y-1/2 text-mute" /><input type="search" className="field ps-7 !w-64 max-w-full" placeholder={t(['بحث باسم العملية أو الكود', 'Find by name or code'])} aria-label={t(['بحث في القائمة', 'Search the menu'])} value={q} onChange={(e) => setQ(e.target.value)} /></label>}>SAM ERP Easy Access</Title>
-      <div className="grid lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)] gap-3 items-start">
-        <nav aria-label={t(['القائمة الرئيسية', 'Main menu'])} className="card p-2"><ul>
-          {node(t(['المفضلة', 'Favorites']), favs.length ? favs.map((c) => leaf(TX[c]!)) : <li className="text-mute px-1">{t(['اضغط النجمة بجانب أي عملية لإضافتها هنا', 'Press the star beside a transaction to keep it here'])}</li>, true, <Star size={15} className="text-warn shrink-0" fill="currentColor" />)}
-          {node(t(['قائمة SAM ERP', 'SAM ERP menu']), menu.map(([m, folders]) => node(t(m), folders.map(([f, list]) => node(t(f), list.map(leaf), !!words)), !!words)), true)}
-          {words && !menu.length && <li className="text-mute p-2">{t(['لا توجد عملية بهذا الاسم', 'No such transaction'])}</li>}
-        </ul></nav>
-        <aside className="space-y-3"><div className="sap-hero"><Logo size={44} /><div><div className="text-lg font-semibold">{user.companies.find((c) => c.id === user.company_id)?.name}</div><div>{user.name} · {nameOf(user, 'role')}</div></div></div>{d ? <Worklist d={d} /> : <Loading />}</aside>
-      </div>
-    </>
+    <div className="max-w-[90rem] mx-auto" id="home">
+      <section className="sap-hero">
+        <div className="min-w-0"><h1 className="text-2xl font-semibold">{t(hour < 12 ? ['صباح الخير', 'Good morning'] : hour < 17 ? ['طاب يومك', 'Good afternoon'] : ['مساء الخير', 'Good evening'])}{t(['، ', ', '])}{user.name}</h1><div className="opacity-85">{new Intl.DateTimeFormat(lang === 'ar' ? 'ar-u-nu-latn-ca-gregory' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())} · {nameOf(user, 'role')}</div></div>
+        <button className="hero-button" aria-pressed={tree} onClick={() => { store.set('menu', tree ? 'tiles' : 'tree'); setTree(!tree) }}>{tree ? <LayoutGrid size={17} /> : <ListTree size={17} />}{t(tree ? ['عرض البطاقات', 'Tiles'] : ['عرض الشجرة', 'Tree'])}</button>
+      </section>
+      <div className="pills lg:hidden" role="group" aria-label={t(['الإدارات', 'Departments'])}>{[undefined, ...modules].map((m) => <button key={m?.key ?? ''} className="pill" aria-pressed={m === chosen} onClick={() => go(m ? `/?m=${m.key}` : '/', { replace: true })}>{m ? <m.icon size={16} /> : <House size={16} />}{t(m ? SHORT[m.key]! : ['الرئيسية', 'Home'])}</button>)}</div>
+      {tree ? <nav aria-label={t(['القائمة الرئيسية', 'Main menu'])} className="card p-3 mt-4 max-w-4xl"><ul>
+        {!chosen && node(t(['المفضلة', 'Favorites']), stars.length ? stars.map(leaf) : <li className="text-mute px-2 py-1">{t(['اضغط النجمة بجانب أي عملية لإضافتها هنا', 'Press the star beside a transaction to keep it here'])}</li>, <Star size={17} className="text-warn shrink-0" fill="currentColor" />)}
+        {(chosen ? [chosen] : modules).map((m) => node(t(m.label), m.folders.map(([f, list]) => node(t(f), list.map(leaf), <Folder size={16} className="text-mute shrink-0" />)), <m.icon size={17} className="text-brand shrink-0" />))}</ul></nav>
+        : chosen ? <div className="mt-5"><h2 className="section">{t(chosen.name)}</h2><div className="md:columns-2 xl:columns-3 gap-4">{chosen.folders.map(([f, list]) => <section key={f[1]} className="card p-3 break-inside-avoid mb-4"><h3 className="font-semibold px-2 pb-1">{t(f)}</h3><ul>{list.map(leaf)}</ul></section>)}</div></div>
+        : <>
+          {waiting.length > 0 && <section className="mt-6"><h2 className="section">{t(['ينتظر الإجراء', 'Needs action'])}</h2><div className="tiles">{waiting.map(([n, l, to]) => <Link key={l[1]} to={to} className="tile tile-body"><span className="text-3xl font-semibold num">{n}</span><span className="text-mute leading-snug mt-auto">{t(l)}</span></Link>)}</div></section>}
+          {tiles(['المفضلة', 'Favorites'], stars)}{tiles(['المستخدمة مؤخراً', 'Recently used'], recent)}{!stars.length && tiles(['ابدأ من هنا', 'Start here'], first.filter((x) => !recent.includes(x)))}
+        </>}
+    </div>
   )
 }
 
@@ -224,11 +245,11 @@ export function Initial() {
   return (
     <>
       <Title>{t(tx.title)}: {t(['الشاشة الأولى', 'Initial screen'])}</Title>
-      <form data-run className="flex flex-wrap items-end gap-2 mb-3" onSubmit={(e) => { e.preventDefault(); void pick(n) }}>
+      <form data-run className="card p-4 flex flex-wrap items-end gap-3 mb-5" onSubmit={(e) => { e.preventDefault(); void pick(n) }}>
         <label className="sap-field grow max-w-md"><span>{t(r.cols[0]!.label)}</span><input ref={box} className="field" dir="auto" value={n} onChange={(e) => setN(e.target.value)} aria-label={t(['رقم السجل', 'Record'])} /></label>
         <button className="btn btn-main" disabled={busy}><Check size={15} />{t(['متابعة', 'Continue'])}</button>
       </form>
-      <h2 className="sap-group">{t(['قيم ممكنة', 'Possible entries'])}: {t(r.title)}</h2>
+      <h2 className="section">{t(['قيم ممكنة', 'Possible entries'])}: {t(r.title)}</h2>
       <List key={tx.code} url={r.url} name={tx.path.replaceAll('/', '-')} cols={r.cols} filters={r.filters?.filter((f) => !tx.preset?.[f.key] || f.options.includes(tx.preset[f.key]!))} preset={tx.preset} onRow={(row) => open(row)} />
     </>
   )

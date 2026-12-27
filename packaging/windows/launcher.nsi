@@ -5,10 +5,10 @@ OutFile "${OUT}"
 Icon "${ICON}"
 RequestExecutionLevel user
 SilentInstall silent
-VIProductVersion "0.4.1.0"
+VIProductVersion "0.5.0.0"
 VIAddVersionKey ProductName "SAM ERP"
 VIAddVersionKey FileDescription "SAM ERP"
-VIAddVersionKey FileVersion "0.4.1"
+VIAddVersionKey FileVersion "0.5.0"
 VIAddVersionKey LegalCopyright "Apache-2.0"
 Section
   SetOutPath "$EXEDIR"

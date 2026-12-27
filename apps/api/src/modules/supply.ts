@@ -23,8 +23,8 @@ async function savePr({ sql, user }: Ctx, b: z.output<typeof zPr>, id?: number, 
   let r: Row
   if (id) {
     const cur = await one(sql, sql`select * from requisitions where id = ${id} for no key update`)
-    if (cur.status !== 'draft') fail('لا يُعدّل إلا الطلب المسودة', 'Only draft requisitions can be edited')
-    r = (await sql`update requisitions set ${sql(head)} where id = ${id} returning *`)[0]!
+    if (!['draft', 'pending', 'rejected'].includes(cur.status)) fail('لا يُعدّل الطلب بعد اعتماده', 'A requisition cannot be edited after approval')
+    r = (await sql`update requisitions set ${sql({ ...head, status: 'draft', approved_by: null })} where id = ${id} returning *`)[0]!
     await sql`delete from requisition_lines where requisition_id = ${id}`
   } else r = (await sql`insert into requisitions ${sql({ ...head, ...more, number: await nextNumber(sql, 'PR', b.date), created_by: user.id })} returning *`)[0]!
   await sql`insert into requisition_lines ${sql(b.lines.map((l) => ({ requisition_id: r.id, product_id: l.product_id, qty: l.qty, supplier_id: l.supplier_id ?? null, price: l.price ?? null })))}`
@@ -48,12 +48,40 @@ export async function saveTransfer({ sql, user }: Ctx, b: z.output<typeof zSto>,
   let t: Row
   if (id) {
     const cur = await lockTransfer(sql, id)
-    if (cur.status !== 'draft') fail('لا يُعدّل إلا الأمر المسودة', 'Only draft transfers can be edited')
+    if (cur.status === 'confirmed') return amendTransfer(sql, cur, b)
+    if (cur.status !== 'draft') fail('الأمر مغلق ولا يمكن تعديله', 'The transfer is closed and cannot be changed')
     t = (await sql`update transfers set ${sql(head)} where id = ${id} returning *`)[0]!
     await sql`delete from transfer_lines where transfer_id = ${id}`
   } else t = (await sql`insert into transfers ${sql({ ...head, origin, number: await nextNumber(sql, 'STO', b.date), created_by: user.id })} returning *`)[0]!
   await sql`insert into transfer_lines ${sql(b.lines.map((l) => ({ transfer_id: t.id, product_id: l.product_id, qty: l.qty })))}`
   return t
+}
+const closeTransfer = (sql: Tx, id: number) => sql`update transfers set status = 'done' where id = ${id} and status = 'confirmed' and not exists (select 1 from transfer_lines where transfer_id = ${id} and received_qty + damaged_qty + lost_qty < qty)`
+/** After confirmation: dates, priority and quantities, never below what has left. */
+async function amendTransfer(sql: Tx, t: Row, b: z.output<typeof zSto>) {
+  if (b.from_id !== t.from_id || b.to_id !== t.to_id || b.date !== t.date) fail('الموقعان والتاريخ لا تتغير بعد التأكيد؛ ألغِ الأمر وأنشئ غيره', 'Sites and date are fixed once confirmed; cancel it and create another')
+  const all = await stoLines(sql, t.id)
+  const wave = (l: Row) => { if (l.wave_id) fail(`${l.sku}: الكمية ضمن موجة صرف مفتوحة؛ أكملها أو ألغها أولاً`, `${l.sku} is in an open picking wave; finish or cancel it first`) }
+  for (const l of all.filter((x) => !b.lines.some((y) => y.product_id === x.product_id))) {
+    if (D(l.shipped_qty).gt(0)) fail(`${l.sku}: شُحن منه ولا يُحذف`, `${l.sku} was shipped and cannot be removed`)
+    wave(l)
+    await sql`delete from transfer_lines where id = ${l.id}`
+  }
+  for (const l of b.lines) {
+    const cur = all.find((x) => x.product_id === l.product_id)
+    if (!cur) { await sql`insert into transfer_lines ${sql({ transfer_id: t.id, product_id: l.product_id, qty: l.qty })}`; continue }
+    if (D(l.qty).eq(cur.qty)) continue
+    if (D(l.qty).lt(cur.shipped_qty)) fail(`${cur.sku}: شُحن ${D(cur.shipped_qty)}؛ لا تقل الكمية عنه`, `${cur.sku}: ${D(cur.shipped_qty)} was shipped; the quantity cannot go below it`)
+    const room = D(l.qty).minus(cur.shipped_qty)
+    if (cur.allocation_id && room.lt(cur.allocated)) {
+      wave(cur)
+      await (room.gt(0) ? sql`update allocations set qty = ${room.toString()} where id = ${cur.allocation_id}` : sql`delete from allocations where id = ${cur.allocation_id}`)
+    }
+    await sql`update transfer_lines set qty = ${l.qty} where id = ${cur.id}`
+  }
+  await sql`update transfers set ${sql({ expected_date: b.expected_date ?? null, priority: b.priority, notes: b.notes ?? null })} where id = ${t.id}`
+  await closeTransfer(sql, t.id)
+  return one(sql, sql`select * from transfers where id = ${t.id}`)
 }
 const lockTransfer = (sql: Tx, id: number) => one(sql, sql`select * from transfers where id = ${id} for no key update`)
 const stoView = (sql: Tx) => sql`select t.*, f.name as from_site, d.name as to_site, u.name as creator, x.items, x.qty, x.shipped, x.in_transit, case when t.status = 'confirmed' and x.in_transit > 0 then 'in_transit' else t.status end as state
@@ -136,7 +164,7 @@ async function receiveTransfer(ctx: Ctx, id: number, b: z.output<typeof zReceive
     await sql`update transfer_lines set received_qty = received_qty + ${good.toString()}, damaged_qty = damaged_qty + ${damaged.toString()}, lost_qty = lost_qty + ${lost.toString()} where id = ${l.id}`
   }
   if (gl.length) await post(ctx, { date: b.date, memo: `عجز بالطريق ${t.number}`, source: ['transfer', id], lines: gl })
-  await sql`update transfers set status = 'done' where id = ${id} and not exists (select 1 from transfer_lines where transfer_id = ${id} and received_qty + damaged_qty + lost_qty < qty)`
+  await closeTransfer(sql, id)
   return one(sql, sql`select * from transfers where id = ${id}`)
 }
 
@@ -144,11 +172,11 @@ async function receiveTransfer(ctx: Ctx, id: number, b: z.output<typeof zReceive
 const zAllocate = z.object({ warehouse_id: zId, strategy: z.enum(['priority', 'fair']).default('priority'), until: zDate.nullish(), type: z.enum(['all', 'sale', 'transfer']).default('all'), order_id: zId.nullish(), transfer_id: zId.nullish() })
 type Alloc = z.output<typeof zAllocate>
 const demand = (sql: Tx, b: Alloc) => sql`select * from (
-  select 'sale' as type, o.id as doc_id, o.number, p.name as party, o.priority, o.expected_date, l.id as line_id, l.product_id, l.qty - l.moved_qty as open, coalesce(a.qty, 0) as allocated, a.wave_id
+  select 'sale' as type, o.id as doc_id, o.number, p.name as party, o.priority, o.expected_date, l.id as line_id, l.product_id, l.qty - l.moved_qty as open, coalesce(a.qty, 0) as allocated, a.wave_id, exists (select 1 from delivery_lines dl join deliveries dv on dv.id = dl.delivery_id where dl.order_line_id = l.id and dv.status = 'open') as on_delivery
     from orders o join partners p on p.id = o.partner_id join order_lines l on l.order_id = o.id join products x on x.id = l.product_id left join allocations a on a.order_line_id = l.id
     where o.side = 'sale' and o.status = 'confirmed' and o.warehouse_id = ${b.warehouse_id} and x.type <> 'service' and l.moved_qty < l.qty
   union all
-  select 'transfer', t.id, t.number, w.name, t.priority, t.expected_date, l.id, l.product_id, l.qty - l.shipped_qty, coalesce(a.qty, 0), a.wave_id
+  select 'transfer', t.id, t.number, w.name, t.priority, t.expected_date, l.id, l.product_id, l.qty - l.shipped_qty, coalesce(a.qty, 0), a.wave_id, false
     from transfers t join warehouses w on w.id = t.to_id join transfer_lines l on l.transfer_id = t.id left join allocations a on a.transfer_line_id = l.id
     where t.status = 'confirmed' and t.from_id = ${b.warehouse_id} and l.shipped_qty < l.qty) d
   where ${b.type === 'all' ? sql`true` : sql`d.type = ${b.type}`} and ${b.until ? sql`(d.expected_date is null or d.expected_date <= ${b.until})` : sql`true`}
@@ -207,7 +235,7 @@ const zWave = zAllocate.extend({ date: zDate.default(today), max_documents: z.co
 async function createWave(ctx: Ctx, b: z.output<typeof zWave>) {
   const { sql, user } = ctx
   await allocate(ctx, b)
-  const ready = (await demand(sql, b)).filter((d) => !d.wave_id && D(d.allocated).gt(0))
+  const ready = (await demand(sql, b)).filter((d) => !d.wave_id && !d.on_delivery && D(d.allocated).gt(0)) // goods on an open delivery leave with it, not with the wave
   const docs = [...new Set(ready.map((d) => `${d.type}${d.doc_id}`))].slice(0, b.max_documents)
   const lines = ready.filter((d) => docs.includes(`${d.type}${d.doc_id}`)).sort((x, y) => x.product_id - y.product_id)
   if (!lines.length) fail('لا يوجد طلب مؤكد له رصيد متاح في هذا الموقع', 'No confirmed demand with available stock at this site')
@@ -289,7 +317,7 @@ export async function plan(sql: Tx, q: z.output<typeof zPlan>): Promise<Row[]> {
       union all select l.product_id, r.warehouse_id, l.qty - l.ordered_qty from requisition_progress l join requisitions r on r.id = l.requisition_id where r.status in ('draft','pending','approved')
       union all select l.product_id, t.to_id, l.qty - l.received_qty - l.damaged_qty - l.lost_qty from transfer_lines l join transfers t on t.id = l.transfer_id where t.status in ('draft','confirmed')) x group by 1, 2`,
     sql`select m.product_id, m.warehouse_id, ${WEEKS - 1} - (${today()}::date - m.date) / 7 as week, -sum(m.qty)::float as v from stock_moves m join shipments s on m.source_type = 'shipment' and s.id = m.source_id
-      where s.kind in ('delivery','sale_return') and m.date > ${today()}::date - ${WEEKS * 7}::int and m.date <= ${today()} group by 1, 2, 3`,
+      where s.kind in ('delivery','sale_return','reversal') and m.date > ${today()}::date - ${WEEKS * 7}::int and m.date <= ${today()} group by 1, 2, 3`,
   ])
   const key = (p: number, w: number) => `${p}|${w}`
   const map = (rows: readonly Row[]) => new Map(rows.map((r) => [key(r.product_id, r.warehouse_id), r]))
@@ -383,7 +411,7 @@ export function supplyRoutes(app: FastifyInstance) {
   }))
   const requester = (c: Ctx) => { if (!can(c.user, 'purchase:write') && !can(c.user, write)) need(c.user, 'purchase:write') } // storekeepers may ask, buyers decide
   route(app, { method: 'POST', url: '/requisitions', perm: 'purchase:read', tag, summary: 'Create requisition', body: zPr }, (c) => { requester(c); return savePr(c, c.body) })
-  route(app, { method: 'PUT', url: '/requisitions/:id', perm: 'purchase:read', tag, summary: 'Edit draft requisition', body: zPr }, (c) => { requester(c); return savePr(c, c.body, c.id) })
+  route(app, { method: 'PUT', url: '/requisitions/:id', perm: 'purchase:read', tag, summary: 'Edit before approval; it has to be submitted again', body: zPr }, (c) => { requester(c); return savePr(c, c.body, c.id) })
   const step = (name: string, from: string[], to: string, perm: string, summary: string) =>
     route(app, { method: 'POST', url: `/requisitions/:id/${name}`, perm, tag, summary }, async (c) => {
       const r = await one(c.sql, c.sql`select * from requisitions where id = ${c.id} for no key update`)
@@ -421,7 +449,7 @@ export function supplyRoutes(app: FastifyInstance) {
     moves: await sql`select m.id, m.date, m.qty, m.value, p.sku, p.name as product, w.name as warehouse from stock_moves m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id where m.source_type = 'transfer' and m.source_id = ${id} order by m.id`,
   }))
   route(app, { method: 'POST', url: '/transfers', perm: write, tag, summary: 'Create transfer order', body: zSto }, (c) => saveTransfer(c, c.body))
-  route(app, { method: 'PUT', url: '/transfers/:id', perm: write, tag, summary: 'Edit draft transfer', body: zSto }, (c) => saveTransfer(c, c.body, c.id))
+  route(app, { method: 'PUT', url: '/transfers/:id', perm: write, tag, summary: 'Change transfer: anything on a draft; dates and unshipped quantities after that', body: zSto }, (c) => saveTransfer(c, c.body, c.id))
   route(app, { method: 'POST', url: '/transfers/:id/confirm', perm: write, tag, summary: 'Confirm transfer' }, async ({ sql, id }) => {
     const [t] = await sql`update transfers set status = 'confirmed' where id = ${id} and status = 'draft' returning *`
     return t ?? fail('الأمر ليس مسودة', 'The transfer is not a draft')
@@ -452,7 +480,7 @@ export function supplyRoutes(app: FastifyInstance) {
     if (!sites.length) fail('لا توجد مواقع يغذيها هذا المستودع؛ حدّد «يُغذّى من» في بيانات المواقع', 'No sites are supplied by this depot; set "Supplied from" on the sites')
     const p = await one(sql, sql`select type, pack_qty from products where id = ${b.product_id}`)
     if (p.type === 'service') fail('الخدمات لا تُخزّن', 'Services are not stocked')
-    const rows = b.method === 'equal' ? [] : await sql`select m.warehouse_id, -sum(m.qty) as v from stock_moves m join shipments s on m.source_type = 'shipment' and s.id = m.source_id where m.product_id = ${b.product_id} and s.kind in ('delivery','sale_return') and m.date > ${today()}::date - 91 group by 1`
+    const rows = b.method === 'equal' ? [] : await sql`select m.warehouse_id, -sum(m.qty) as v from stock_moves m join shipments s on m.source_type = 'shipment' and s.id = m.source_id where m.product_id = ${b.product_id} and s.kind in ('delivery','sale_return','reversal') and m.date > ${today()}::date - 91 group by 1`
     const needs = b.method === 'need' ? await plan(sql, zPlan.parse({})) : []
     const weight = sites.map((s) => {
       const v = b.method === 'equal' ? D(1) : b.method === 'sales' ? D(rows.find((r) => r.warehouse_id === s.id)?.v) : D(needs.find((n) => n.warehouse_id === s.id && n.product_id === b.product_id)?.qty)

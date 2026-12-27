@@ -119,7 +119,7 @@ export async function list(sql: Tx, base: any, query: Row, o: { search: string[]
   const { q, limit, offset } = query
   let where = sql`true`
   if (q) where = sql`concat_ws(' ', ${o.search.map((c, i) => sql`${i ? sql`, ` : sql``}x.${sql(c)}`)}) ilike ${'%' + String(q).replace(/[\\%_]/g, '\\$&') + '%'}`
-  for (const f of o.filters ?? []) if (query[f]) where = sql`${where} and x.${sql(f)}::text = ${String(query[f])}`
+  for (const f of o.filters ?? []) if (query[f]) where = sql`${where} and x.${sql(f)}::text = any(${String(query[f]).split(',')})` // one value, or several: draft,pending
   const rows = await sql`select x.*, count(*) over ()::int as _total from (${base}) x where ${where} order by ${sql.unsafe(o.order ?? 'x.id desc')} limit ${limit} offset ${offset}`
   const total = rows[0]?._total ?? 0
   return { rows: rows.map(({ _total, ...r }) => r), total }

@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-268 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAM ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+289 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAM ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -28,9 +28,17 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `VL01N` | إنشاء تسليم لأمر بيع | Create delivery for a sales order |
-| `VL03N` | عرض تسليم أو استلام | Display delivery or receipt |
-| `VL06O` | قائمة التسليم والشحن | List of deliveries |
+| `VL02N` | تغيير تسليم | Change delivery |
+| `VL03N` | عرض تسليم | Display delivery |
+| `VL06O` | قائمة تسليمات المبيعات | List of outbound deliveries |
+| `ZVL2` | ترحيل صرف البضاعة | Post goods issue |
+| `VL09` | عكس صرف البضاعة | Reverse goods issue |
+| `ZVL3` | إلغاء تسليم | Cancel delivery |
+| `ZVL1` | تسليم وترحيل فوري بخطوة واحدة | Deliver and post in one step |
+| `MB03` | عرض سند تسليم أو استلام | Display goods issue or receipt |
+| `VL06` | قائمة سندات التسليم والاستلام | List of goods issues and receipts |
 | `VT01N` | تسليم شحنة لناقل | Hand a delivery to a carrier |
+| `VT02N` | تغيير بيانات طرد لدى الناقل | Change a carrier parcel |
 | `ZCAR1` | إنشاء شركة شحن | Create carrier |
 | `ZCAR2` | تغيير شركة شحن | Change carrier |
 | `ZCAR3` | عرض شركة شحن | Display carrier |
@@ -43,6 +51,7 @@
 | `VF01` | إصدار فاتورة لأمر بيع | Bill a sales order |
 | `FB70` | إدخال فاتورة عميل مباشرة | Enter a direct customer invoice |
 | `VF03` | عرض فاتورة عميل | Display customer invoice |
+| `VF02` | تغيير فاتورة عميل (الاستحقاق والمرجع) | Change customer invoice (due date, reference) |
 | `VF05` | قائمة فواتير العملاء | List of customer invoices |
 | `ZRE1` | مرتجع مبيعات وإشعار دائن | Sales return and credit note |
 | `VF31` | إرسال فاتورة بالبريد | Send invoice by e-mail |
@@ -108,6 +117,7 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `ME41` | إنشاء طلب عروض أسعار (RFQ) | Create RFQ |
+| `ME42` | تغيير طلب عروض أسعار | Change RFQ |
 | `ME43` | عرض طلب عروض أسعار | Display RFQ |
 | `ME4L` | قائمة طلبات عروض الأسعار | List of RFQs |
 | `ME49` | مقارنة العروض وإدخالها وترسيتها | Enter, compare and award quotations |
@@ -136,8 +146,10 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `MIGO` | استلام بضاعة لأمر شراء (GRN) | Goods receipt for purchase order (GRN) |
+| `MB02` | تغيير سند استلام | Change goods receipt |
 | `MIRO` | إدخال فاتورة مورد لأمر شراء | Enter supplier invoice for an order |
 | `FB60` | إدخال فاتورة مصروف | Enter expense bill |
+| `FB09` | تغيير فاتورة مورد (الاستحقاق والرقم) | Change supplier invoice (due date, number) |
 | `MIR4` | عرض فاتورة مورد | Display supplier invoice |
 | `MIR6` | قائمة فواتير الموردين | List of supplier invoices |
 | `MBRL` | إرجاع بضاعة للمورد (RTV) | Return to vendor (RTV) |
@@ -182,6 +194,7 @@
 | `MB1C` | رصيد افتتاحي | Opening stock |
 | `MI10` | جرد فعلي وترحيل الفروق | Physical count and differences |
 | `ZDMG` | تسجيل بضاعة تالفة | Report damaged goods |
+| `ZMB2` | تغيير سبب مستند مخزني | Change the reason of a stock document |
 | `MBST` | إعادة معزول للبيع | Restore blocked goods |
 | `ZSCR` | إتلاف بضاعة | Scrap goods |
 | `MB5S` | قائمة التسويات والجرد والتالف | List of adjustments, counts and damage |
@@ -192,6 +205,7 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `MSC3N` | عرض تشغيلة وتتبعها | Display and trace a batch |
+| `MSC2N` | تغيير صلاحية تشغيلة | Change batch expiry |
 | `BMBC` | قائمة التشغيلات والصلاحية | List of batches and expiry |
 | `MB5M` | عزل المنتهي | Set expired goods aside |
 
@@ -281,6 +295,7 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `CO01` | إنشاء أمر إنتاج | Create production order |
+| `CO02` | تغيير أمر إنتاج | Change production order |
 | `CO03` | عرض أمر إنتاج | Display production order |
 | `COOIS` | قائمة أوامر الإنتاج | List of production orders |
 | `CO27` | صرف مواد لأمر إنتاج | Issue materials to production |
@@ -299,6 +314,7 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `CS01` | إنشاء قائمة مواد | Create bill of materials |
+| `CS02` | تغيير قائمة مواد | Change bill of materials |
 | `CS03` | قوائم المواد | Bills of materials |
 | `CR01` | إنشاء مركز عمل | Create work center |
 | `CR02` | تغيير مركز عمل | Change work center |
@@ -312,6 +328,7 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `FB50` | إدخال قيد يومية | Enter journal entry |
+| `FB02` | تغيير بيان قيد | Change the text of a journal entry |
 | `FB03` | عرض قيد | Display journal entry |
 | `FB03L` | قائمة قيود اليومية | List of journal entries |
 | `FB08` | عكس قيد | Reverse journal entry |
@@ -327,6 +344,7 @@
 | `F-28` | سند قبض من عميل | Incoming payment |
 | `F-53` | سند صرف لمورد | Outgoing payment |
 | `FBZP` | قائمة السندات | List of vouchers |
+| `ZFP2` | تغيير سند (الطريقة والمرجع) | Change voucher (method, reference) |
 | `F-32` | استخدام دفعة مقدمة في الفواتير | Clear an advance against invoices |
 | `FBRA` | إلغاء سند | Void a voucher |
 
@@ -372,6 +390,7 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `ABZON` | شراء أصل ثابت | Acquire a fixed asset |
+| `AS02` | تغيير بيانات أصل | Change asset master |
 | `AR01` | قائمة الأصول الثابتة | List of fixed assets |
 | `AFAB` | تشغيل الإهلاك | Run depreciation |
 | `ABAVN` | استبعاد أصل | Dispose of an asset |
@@ -417,6 +436,7 @@
 | `PA51` | عرض سجل حضور | Display attendance record |
 | `PT64` | قائمة الحضور والعمل الإضافي | List of attendance and overtime |
 | `ZLV1` | طلب إجازة | Request leave |
+| `ZLV4` | تغيير طلب إجازة | Change leave request |
 | `PTARQ` | قائمة الإجازات | List of leave |
 | `ZLV2` | اعتماد إجازة | Approve leave |
 | `ZLV3` | رفض إجازة | Reject leave |
@@ -455,6 +475,7 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `CAT2` | تسجيل ساعات | Log hours |
+| `ZCAT2` | تغيير ساعات مسجلة | Change logged hours |
 | `CADO` | قائمة الساعات | List of timesheets |
 | `CAPS` | اعتماد ساعات | Approve hours |
 

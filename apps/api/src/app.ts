@@ -26,7 +26,7 @@ import { qualityRoutes } from './modules/quality.ts'
 import { reportRoutes } from './modules/reports.ts'
 import { sourcingRoutes } from './modules/sourcing.ts'
 import { supplyRoutes } from './modules/supply.ts'
-import { tradeRoutes } from './modules/trade.ts'
+import { deliveryRoutes, tradeRoutes } from './modules/trade.ts'
 import { treasuryRoutes } from './modules/treasury.ts'
 import { warehouseRoutes } from './modules/warehouse.ts'
 
@@ -76,10 +76,10 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SAM ERP API', version: '0.4.1', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SAM ERP API', version: '0.5.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
-    for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
+    for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, deliveryRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
       sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes]) r(api)
     api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
   })

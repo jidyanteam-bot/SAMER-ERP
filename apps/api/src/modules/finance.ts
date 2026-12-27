@@ -113,6 +113,7 @@ export function financeRoutes(app: FastifyInstance) {
     await assertFreeAccounts(c.sql, b.lines.map((l) => l.account_id))
     return post(c, { date: b.date, memo: b.memo, kind: 'manual', lines: b.lines.map((l) => ({ account: l.account_id, amount: D(l.debit).minus(l.credit), partner: l.partner_id, cc: l.cost_center_id, project: l.project_id, memo: l.memo })) })
   })
+  route(app, { method: 'PUT', url: '/journal/:id', perm: 'finance:approve', tag, summary: 'Correct the text of an entry; figures, accounts and dates never change', body: z.object({ memo: z.string().trim().min(1).max(500) }) }, ({ sql, id, body: b }) => one(sql, sql`update journal_entries set memo = ${b.memo} where id = ${id} returning *`))
   route(app, { method: 'POST', url: '/journal/:id/reverse', perm: 'finance:approve', tag, summary: 'Reverse a manual entry', body: z.object({ date: zDate.default(today) }) }, async (c) => {
     const e = await one(c.sql, c.sql`select * from (${entries(c.sql)}) x where id = ${c.id}`)
     if (e.kind !== 'manual') fail('القيود الآلية تُعكس من مستندها الأصلي', 'Automatic entries are reversed from their source document')
@@ -127,6 +128,11 @@ export function financeRoutes(app: FastifyInstance) {
     ...(await one(sql, sql`select * from (${payments(sql)}) x where id = ${id}`)),
     allocations: await sql`select a.*, i.number, i.side from payment_allocations a join invoices i on i.id = a.invoice_id where payment_id = ${id}`,
   }))
+  route(app, { method: 'PUT', url: '/payments/:id', perm: 'finance:write', tag, summary: 'Change method and reference of a voucher', body: z.object({ method: zPayment.shape.method, reference: z.string().max(200).nullish() }) }, async ({ sql, id, body: b }) => {
+    const p = await one(sql, sql`select * from payments where id = ${id} for no key update`)
+    if (p.status !== 'posted') fail('السند ملغى', 'The voucher is void')
+    return (await sql`update payments set ${sql({ method: b.method, reference: b.reference || null })} where id = ${id} returning *`)[0]
+  })
   route(app, { method: 'GET', url: '/open-items', perm: 'finance:read', tag, summary: 'Open invoices of a partner', query: z.object({ partner_id: zId }) }, ({ sql, query }) =>
     sql`select id, number, side, kind, date, due_date, currency, total, total - settled as open, case when (side = 'sale') = (kind = 'invoice') then 'in' else 'out' end as direction from invoices where partner_id = ${query.partner_id} and settled < total order by due_date, id`)
   route(app, { method: 'POST', url: '/payments', perm: 'finance:write', tag, summary: 'Record a receipt or payment', body: zPayment }, (c) => pay(c, c.body))

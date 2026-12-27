@@ -76,7 +76,7 @@ async function invoiceMail({ sql }: Ctx, id: number) {
 // document type → [table, module whose permission applies]; the row must exist and the user must be able to see it
 const DOCS: Record<string, [string, string]> = {
   sale_order: ['orders', 'sales'], purchase_order: ['orders', 'purchase'], sale_invoice: ['invoices', 'sales'], purchase_invoice: ['invoices', 'purchase'], requisition: ['requisitions', 'purchase'], rfq: ['rfqs', 'purchase'], contract: ['contracts', 'purchase'],
-  transfer: ['transfers', 'inventory'], inspection: ['inspections', 'inventory'], product: ['products', 'inventory'], partner: ['partners', 'partners'], payment: ['payments', 'finance'], journal: ['journal_entries', 'finance'], employee: ['employees', 'hr'], asset: ['assets', 'assets'], project: ['projects', 'projects'],
+  delivery: ['deliveries', 'inventory'], transfer: ['transfers', 'inventory'], inspection: ['inspections', 'inventory'], product: ['products', 'inventory'], partner: ['partners', 'partners'], payment: ['payments', 'finance'], journal: ['journal_entries', 'finance'], employee: ['employees', 'hr'], asset: ['assets', 'assets'], project: ['projects', 'projects'],
 }
 const MAX_FILE = 10 * 1024 * 1024
 async function docAccess(c: Ctx, type: string, id: number, write: boolean) {

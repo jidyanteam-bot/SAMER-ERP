@@ -1,17 +1,21 @@
 @import 'tailwindcss';
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
-/* Colours of the classic SAP GUI: pale blue work area, blue bars, gold for the current choice. */
+/* Calm surfaces, one accent, soft depth. Every pair of text and background keeps at least 4.5:1. */
 :root {
-  --bg: #e6eef5; --card: #ffffff; --ink: #14232f; --mute: #4a6074; --line: #a8bfd3; --hover: #fff0bd; --pick: #ffe9a6;
-  --brand: #14599c; --brand-ink: #ffffff; --bar1: #f4f8fb; --bar2: #cbdcea; --cap1: #3d7fbd; --cap2: #1d5a94; --head1: #dfeaf4; --head2: #bfd3e6; --zebra: #f2f7fb; --focus: #fff8d6; --gold1: #fff3c9; --gold2: #f5cf62; --gold-ink: #2b2100;
-  --good: #006c10; --warn: #8a5a00; --bad: #b3261e; --s1: #257de0; --s2: #f47230; --grid: #e7e7e7;
+  --bg: #f3f5f8; --card: #ffffff; --ink: #17212e; --mute: #556578; --line: #dfe5ec; --edge: #8b99a9; --hover: #edf4fe; --pick: #dcebfd;
+  --brand: #0a5fd6; --brand-ink: #ffffff; --brand2: #084fb3; --head: #f8fafc; --glass: rgb(255 255 255 / .82);
+  --good: #147a3d; --warn: #a14f00; --bad: #c02026; --s1: #257de0; --s2: #f47230; --grid: #e7e7e7;
+  --hero: linear-gradient(120deg, #0a2f6b, #0a5fd6 60%, #0b8a94);
+  --lift: 0 1px 2px rgb(20 40 70 / .06), 0 2px 10px rgb(20 40 70 / .05); --lift2: 0 4px 10px rgb(20 40 70 / .08), 0 16px 40px rgb(20 40 70 / .16);
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #17212b; --card: #1d2935; --ink: #e6edf3; --mute: #a3b5c6; --line: #3e5265; --hover: #4a4023; --pick: #574a22;
-    --brand: #7db8ee; --brand-ink: #06192b; --bar1: #2a3a49; --bar2: #202d3a; --cap1: #2a5f92; --cap2: #1b446d; --head1: #2d4052; --head2: #253646; --zebra: #202e3b; --focus: #3a3520; --gold1: #f3d478; --gold2: #d9ad3a; --gold-ink: #241b00;
-    --good: #53c556; --warn: #f0b84a; --bad: #ff8a80; --s1: #338ced; --s2: #e76624; --grid: #303030;
+    --bg: #11161c; --card: #1a2129; --ink: #e8edf3; --mute: #a2b0bf; --line: #2c3743; --edge: #6b7a8b; --hover: #232f3d; --pick: #26405f;
+    --brand: #69aefc; --brand-ink: #06192f; --brand2: #8cc2ff; --head: #1f2831; --glass: rgb(23 29 36 / .85);
+    --good: #5ccb7f; --warn: #f2b04f; --bad: #ff8d87; --s1: #338ced; --s2: #e76624; --grid: #303a45;
+    --hero: linear-gradient(120deg, #0b2247, #114a97 60%, #0c5f66);
+    --lift: 0 1px 2px rgb(0 0 0 / .3); --lift2: 0 12px 40px rgb(0 0 0 / .55);
   }
 }
 @theme inline {
@@ -21,77 +25,117 @@
   --color-good: var(--good); --color-warn: var(--warn); --color-bad: var(--bad); --color-s1: var(--s1); --color-s2: var(--s2); --color-grid: var(--grid);
 }
 @layer base {
-  body { @apply bg-bg text-ink text-[13px] antialiased; }
+  body { @apply bg-bg text-ink text-sm antialiased; }
   button, a, input, select, textarea, summary { @apply outline-offset-2 focus-visible:outline-2 outline-brand; }
   button:not(:disabled), select { cursor: pointer; }
   dialog { margin: auto; }
   summary { list-style: none; }
   summary::-webkit-details-marker { display: none; }
-  dialog::backdrop { background: rgb(0 0 0 / .45); }
+  dialog::backdrop { background: rgb(12 22 38 / .45); backdrop-filter: blur(3px); }
+  ::selection { background: var(--pick); }
+  * { scrollbar-color: var(--edge) transparent; scrollbar-width: thin; }
 }
 @layer components {
-  .btn { @apply inline-flex items-center gap-1.5 rounded-[3px] border border-line px-2.5 h-7 font-medium whitespace-nowrap text-ink disabled:opacity-50; background: linear-gradient(var(--bar1), var(--bar2)); }
-  .btn:hover:not(:disabled) { background: linear-gradient(var(--gold1), var(--gold2)); color: var(--gold-ink); }
-  .btn-main { background: linear-gradient(var(--gold1), var(--gold2)); color: var(--gold-ink); border-color: #b48a1e; }
-  .btn-main:hover:not(:disabled) { filter: brightness(1.05); }
+  .btn { @apply inline-flex items-center gap-2 rounded-lg border border-line bg-card px-3.5 h-9 font-medium whitespace-nowrap text-brand transition-colors disabled:opacity-45; }
+  .btn:hover:not(:disabled) { background: var(--hover); border-color: var(--brand); }
+  .btn-main { background: var(--brand); color: var(--brand-ink); border-color: var(--brand); }
+  .btn-main:hover:not(:disabled) { background: var(--brand2); border-color: var(--brand2); }
   .btn-bad { @apply text-bad; }
-  .field { @apply w-full h-7 rounded-[2px] border border-line bg-card px-2 text-ink; }
-  .field:focus { background: var(--focus); border-color: #c58a00; outline: none; box-shadow: 0 0 0 1px #c58a00; }
-  .field:disabled { background: var(--bg); color: var(--ink); opacity: 1; -webkit-text-fill-color: var(--ink); }
-  textarea.field { @apply h-16 py-1; }
-  .card { @apply bg-card border border-line rounded-[3px]; }
-  .card > h2:first-child, .sap-group { @apply font-semibold px-3 py-1.5 border-b border-line; background: linear-gradient(var(--head1), var(--head2)); }
+  .btn-bad:hover:not(:disabled) { background: color-mix(in srgb, var(--bad) 9%, var(--card)); border-color: var(--bad); }
+  .btn-quiet { @apply border-transparent bg-transparent; }
+  .grid-table .btn { @apply h-8 px-2.5 rounded-md; }
+  .field { @apply w-full h-9 rounded-lg border bg-card px-3 text-ink transition-shadow; border-color: var(--edge); }
+  .field:hover:not(:disabled) { border-color: var(--brand); }
+  .field:focus { border-color: var(--brand); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 22%, transparent); }
+  .field:disabled { @apply border-transparent; background: var(--bg); color: var(--ink); opacity: 1; -webkit-text-fill-color: var(--ink); }
+  .field-lg { height: 2.75rem; }
+  textarea.field { @apply h-20 py-2; }
+  .card { @apply min-w-0 bg-card border border-line rounded-2xl; box-shadow: var(--lift); }
+  .card > h2:first-child, .sap-group { @apply font-semibold text-[15px] px-4 py-3 border-b border-line; }
+  .section { @apply font-semibold text-base mb-3; }
+  .badge { @apply inline-flex items-center gap-1.5 whitespace-nowrap font-medium rounded-full px-2 py-0.5 text-[13px]; background: color-mix(in srgb, currentColor 10%, transparent); }
+  .code { @apply rounded-md px-1.5 py-0.5 text-xs font-semibold text-mute shrink-0 whitespace-nowrap; background: var(--bg); direction: ltr; unicode-bidi: isolate; }
+  .popup { @apply absolute top-full mt-2 z-50 bg-card text-ink border border-line rounded-2xl overflow-y-auto max-h-[75dvh]; box-shadow: var(--lift2); }
 
   .sap-frame { @apply h-dvh flex flex-col; }
-  .sap-frame > main { @apply grow min-h-0 overflow-auto p-3; }
-  .sap-menus { @apply border-b border-line px-1; background: var(--bar1); }
-  .sap-tools { @apply flex items-center gap-0.5 px-1.5 py-1 border-b border-line overflow-x-auto; background: linear-gradient(var(--bar1), var(--bar2)); }
-  .tool { @apply grid place-items-center size-7 shrink-0 rounded-[3px] border border-transparent hover:border-line hover:bg-pick; }
-  .tool svg { @apply size-4; }
-  .sap-command { @apply w-36 font-semibold uppercase; }
-  .sap-title { @apply px-3 py-2 border-b border-line; background: linear-gradient(var(--head1), var(--head2)); }
-  .sap-title h1 { @apply text-lg font-semibold leading-tight; }
-  .sap-head { @apply -mx-3 mb-3; }
-  main > .sap-head:first-child, main > div:first-child > .sap-head:first-child { @apply -mt-3; }
-  .sap-bar { @apply flex flex-wrap items-center gap-1.5 px-3 py-1.5 border-b border-line; background: var(--bar1); }
-  .sap-status { @apply flex items-center gap-2 px-3 min-h-7 border-t border-line shrink-0; background: linear-gradient(var(--bar1), var(--bar2)); }
-  .sap-status .cell { @apply border-s border-line ps-2 whitespace-nowrap; }
-  .sap-window { @apply border border-line rounded-[4px] shadow-xl overflow-hidden; }
-  dialog.sap-window { overflow-y: auto; }
-  .sap-caption { @apply flex items-center justify-between gap-2 px-3 py-1.5 text-white; background: linear-gradient(var(--cap1), var(--cap2)); }
-  .sap-caption h1, .sap-caption h2 { @apply font-semibold; }
-  .sap-caption button { @apply p-0.5 rounded-[2px] hover:bg-white/20; }
-  .sap-desktop { @apply min-h-dvh grid place-items-center p-3; background: linear-gradient(135deg, var(--cap1), var(--cap2)); }
-  .sap-hero { @apply flex items-center gap-3 p-4 rounded-[3px] text-white; background: linear-gradient(135deg, var(--cap1), var(--cap2)); }
-  .sap-field { @apply grid gap-x-3 gap-y-0.5 items-center sm:grid-cols-[minmax(0,11rem)_minmax(0,1fr)]; }
+  .sap-frame main { @apply grow min-w-0 min-h-0 overflow-auto p-3 sm:p-5; }
+  .shell { @apply relative z-40 flex items-center gap-2 sm:gap-3 h-14 shrink-0 px-3 sm:px-4 border-b border-line; background: var(--glass); }
+  .tool { @apply grid place-items-center size-9 shrink-0 rounded-full text-mute hover:bg-hover hover:text-brand transition-colors; }
+  .tool svg { @apply size-[19px]; }
+  .command { @apply relative flex items-center gap-2 grow min-w-0 max-w-xl mx-auto h-10 px-3.5 rounded-full border border-line transition-shadow; background: var(--bg); }
+  .command:focus-within { background: var(--card); border-color: var(--brand); box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 20%, transparent); }
+  .sap-command { @apply grow min-w-0 bg-transparent h-full text-ink; }
+  .sap-command:focus { outline: none; }
+  .sap-command::placeholder { color: var(--mute); }
+  .avatar { @apply grid place-items-center size-9 shrink-0 rounded-full text-white text-[13px] font-semibold; background: var(--hero); }
+  .rail { @apply hidden lg:flex flex-col gap-1 w-[5.5rem] shrink-0 p-2 overflow-y-auto border-e border-line bg-card; scrollbar-width: none; }
+  .rail a { @apply flex flex-col items-center gap-1 rounded-xl py-2 text-xs text-mute hover:bg-hover hover:text-brand transition-colors; }
+  .rail svg { @apply size-5; }
+  .rail a[aria-current] { @apply font-semibold text-brand; background: var(--pick); }
+
+  .sap-head { @apply flex flex-wrap items-center gap-x-4 gap-y-3 mb-4; }
+  .sap-head h1 { @apply text-xl sm:text-[22px] font-semibold leading-tight; }
+  .sap-bar { @apply flex flex-wrap items-center gap-2; }
+  .sap-status { @apply relative flex items-center gap-4 px-4 min-h-8 border-t border-line shrink-0 text-xs text-mute bg-card; }
+  .toast { @apply absolute bottom-full mb-3 inset-x-0 mx-auto w-max max-w-[min(40rem,calc(100vw-1.5rem))] z-50 flex items-center gap-3 rounded-xl px-4 py-3 text-sm font-medium bg-card text-ink border border-line; box-shadow: var(--lift2); animation: rise .18s ease-out; }
+  .toast > svg { color: var(--tone); }
+  .toast-S { --tone: var(--good); } .toast-W { --tone: var(--warn); } .toast-E { --tone: var(--bad); border-color: var(--bad); }
+
+  .sap-window { @apply border border-line rounded-2xl; box-shadow: var(--lift2); overflow-y: auto; }
+  dialog.sap-window[open] { animation: rise .18s ease-out; }
+  .sap-caption { @apply flex items-center justify-between gap-3 px-5 py-3.5 border-b border-line; background: var(--card); }
+  .sap-caption h2 { @apply font-semibold text-base; }
+  .sap-caption button { @apply p-1.5 rounded-full text-mute hover:bg-hover hover:text-brand; }
+  .sap-window > div:last-child { background: var(--card); }
+  .sap-hero { @apply flex flex-wrap items-center justify-between gap-x-8 gap-y-4 px-5 py-6 sm:px-8 rounded-3xl text-white; background: var(--hero); }
+  .hero-button { @apply inline-flex items-center gap-2 h-9 px-4 rounded-full font-medium; background: rgb(255 255 255 / .16); border: 1px solid rgb(255 255 255 / .35); }
+  .hero-button:hover { background: rgb(255 255 255 / .28); }
+  .pills { @apply flex gap-2 overflow-x-auto min-w-0 p-1 -mx-1 mt-3; scrollbar-width: none; }
+  .pill { @apply inline-flex items-center gap-2 h-9 px-3.5 rounded-full border border-line bg-card whitespace-nowrap font-medium text-mute hover:text-brand hover:border-brand transition-colors; }
+  .pill[aria-pressed=true] { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+  .tiles { @apply grid gap-3 grid-cols-2 sm:grid-cols-[repeat(auto-fill,minmax(11.5rem,1fr))]; }
+  .tile { @apply relative bg-card border border-line rounded-2xl transition; box-shadow: var(--lift); }
+  .tile:hover { border-color: var(--brand); box-shadow: var(--lift2); }
+  .tile-body { @apply flex flex-col gap-2.5 p-4 min-h-32 h-full rounded-2xl; }
+  .tile-icon { @apply grid place-items-center size-9 rounded-xl text-brand; background: var(--pick); }
+  .sap-desktop { @apply min-h-dvh grid place-items-center p-4; background: radial-gradient(60rem 40rem at 85% 0%, color-mix(in srgb, var(--brand) 22%, transparent), transparent), radial-gradient(50rem 40rem at 0% 100%, rgb(11 138 148 / .2), transparent), var(--bg); }
+  .logon { @apply grid md:grid-cols-2 w-full max-w-4xl md:min-h-[32rem] bg-card border border-line rounded-3xl overflow-hidden; box-shadow: var(--lift2); }
+  .logon-brand { @apply flex flex-col justify-between gap-8 p-6 sm:p-10 text-white; background: var(--hero); }
+  .logon-system { @apply flex items-center gap-3 rounded-2xl p-3.5; background: rgb(255 255 255 / .14); }
+  .sap-field { @apply grid gap-x-4 gap-y-1 items-center sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)]; }
+  dialog .sap-field { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .sap-field > :first-child { @apply text-mute; }
   details[open] > summary > .caret { rotate: 90deg; }
   [dir=rtl] details:not([open]) > summary > .caret { rotate: 180deg; }
   .num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
   table.grid-table { @apply w-full border-collapse; }
-  .grid-table th { @apply text-start font-semibold px-2 py-1.5 border-b border-e border-line whitespace-nowrap; background: linear-gradient(var(--head1), var(--head2)); }
-  .grid-table td { @apply px-2 py-1 border-b border-e border-line align-top; }
-  .grid-table :is(th, td):last-child { @apply border-e-0; }
-  .grid-table tbody tr:nth-child(even) { background: var(--zebra); }
+  .grid-table th { @apply text-start font-medium text-[13px] text-mute px-4 py-2.5 border-b border-line whitespace-nowrap; background: var(--head); }
+  .grid-table td { @apply px-4 py-2.5 border-b border-line align-top; }
+  .grid-table tbody tr:last-child td { @apply border-b-0; }
   .grid-table tbody tr[tabindex]:hover { background: var(--hover); }
-  .grid-table tfoot tr { background: var(--gold1); color: var(--gold-ink); }
+  .grid-table tfoot tr { background: var(--head); }
   .grid-table .end { @apply text-end whitespace-nowrap; }
   .grid-table .num { white-space: nowrap; }
+  .card > div:first-child > .grid-table th:first-child { border-start-start-radius: 1rem; }
+  .card > div:first-child > .grid-table th:last-child { border-start-end-radius: 1rem; }
   .receipt { width: 72mm; max-width: 100%; }
 }
+@keyframes rise { from { opacity: 0; translate: 0 8px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 @media (pointer: coarse) {
-  .btn, .field { height: 2.5rem; }
+  .btn, .field, .grid-table .btn { height: 2.75rem; }
   .tool { width: 2.5rem; height: 2.5rem; }
   textarea.field { height: 5rem; }
   .field { font-size: 16px; } /* smaller text makes phones zoom in */
 }
 @media print {
-  .sap-frame { display: block; height: auto; }
-  .sap-frame > main { overflow: visible; padding: 0; }
+  .sap-frame, .sap-frame > div { display: block; height: auto; }
+  .sap-frame main { overflow: visible; padding: 0; }
   .sap-head { margin: 0 0 1rem; }
   html:has(.receipt) { font-size: 12px; }
   html:has(.receipt) main { padding: 0; }
 
   .no-print { display: none !important; }
   body { background: #fff; color: #000; }
-  .card { border: 0; }
+  .card { border: 0; box-shadow: none; }
 }

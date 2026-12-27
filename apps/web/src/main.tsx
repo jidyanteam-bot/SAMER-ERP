@@ -15,6 +15,7 @@ import { LandedCosts, Rfq } from './pages/sourcing.tsx'
 import { Bank, Eos, Fx } from './pages/treasury.tsx'
 import { BinStock, Inspection, Putaway, Shipment } from './pages/warehouse.tsx'
 import { resources } from './resources.tsx'
+import { Delivery } from './pages/delivery.tsx'
 import { Codes, EasyAccess, Frame, Initial, Logon, Profile } from './shell.tsx'
 import { Alert, Loading, ResourcePage } from './ui.tsx'
 
@@ -34,7 +35,7 @@ function Shell({ user }: { user: User }) {
           <Route path="/journal/:id" element={<Journal />} /><Route path="/payroll/:id" element={<Payroll />} /><Route path="/production/:id" element={<Production />} />
           <Route path="/requisitions/:id" element={<Requisition />} /><Route path="/transfers/:id" element={<Transfer />} /><Route path="/waves/:id" element={<Wave />} /><Route path="/lots/:id" element={<Lot />} />
           <Route path="/planning" element={<Planning />} /><Route path="/allocation" element={<Allocation />} /><Route path="/distribution" element={<Distribution />} /><Route path="/scan" element={<Scan />} /><Route path="/analysis/suppliers" element={<Analysis id="suppliers" />} /><Route path="/analysis/abc" element={<Analysis id="abc" />} />
-          <Route path="/rfqs/:id" element={<Rfq />} /><Route path="/landed-costs" element={<LandedCosts />} /><Route path="/putaway" element={<Putaway />} /><Route path="/bin-stock" element={<BinStock />} /><Route path="/shipments/:id" element={<Shipment />} /><Route path="/quality/inspections/:id" element={<Inspection />} />
+          <Route path="/rfqs/:id" element={<Rfq />} /><Route path="/landed-costs" element={<LandedCosts />} /><Route path="/putaway" element={<Putaway />} /><Route path="/bin-stock" element={<BinStock />} /><Route path="/deliveries/:id" element={<Delivery />} /><Route path="/shipments/:id" element={<Shipment />} /><Route path="/quality/inspections/:id" element={<Inspection />} />
           <Route path="/pos" element={<Till />} /><Route path="/pos/sessions/:id" element={<PosSession />} /><Route path="/bank" element={<Bank />} /><Route path="/fx" element={<Fx />} /><Route path="/eos" element={<Eos />} /><Route path="/companies" element={<Companies />} /><Route path="/emails" element={<Emails />} />
           <Route path="/payments" element={<Payments />} /><Route path="/mrp" element={<Mrp />} /><Route path="/integrity" element={<Integrity />} /><Route path="/periods" element={<Periods />} /><Route path="/users" element={<Users />} /><Route path="/settings" element={<Settings />} />
           <Route path="*" element={<p>{t(['الصفحة غير موجودة', 'Page not found'])}</p>} />

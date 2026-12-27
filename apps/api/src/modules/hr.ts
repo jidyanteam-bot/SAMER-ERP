@@ -9,12 +9,22 @@ export function hrRoutes(app: FastifyInstance) {
   const tag = 'HR'
   route(app, { method: 'GET', url: '/leaves', perm: 'hr:read', tag, summary: 'Leave requests', query: zList }, ({ sql, query }) =>
     list(sql, sql`select l.*, e.name as employee, u.name as decided_by_name from leaves l join employees e on e.id = l.employee_id left join users u on u.id = l.decided_by`, query, { search: ['employee', 'reason'], filters: ['status', 'employee_id', 'type'] }))
-  route(app, { method: 'POST', url: '/leaves', perm: 'hr:write', tag, summary: 'Request leave', body: z.object({ employee_id: zId, type: z.enum(['annual', 'sick', 'unpaid']), from_date: zDate, to_date: zDate, reason: z.string().max(500).nullish() }) }, async (c) => {
-    const { sql, body: b } = c
+  const zLeave = z.object({ employee_id: zId, type: z.enum(['annual', 'sick', 'unpaid']), from_date: zDate, to_date: zDate, reason: z.string().max(500).nullish() })
+  const checkLeave = async (sql: Tx, b: z.output<typeof zLeave>, id = 0) => {
     if (b.to_date < b.from_date) fail('تاريخ النهاية قبل البداية', 'End date is before start date')
     await one(sql, sql`select id from employees where id = ${b.employee_id} for no key update`)
-    const [clash] = await sql`select 1 from leaves where employee_id = ${b.employee_id} and status <> 'rejected' and daterange(from_date, to_date, '[]') && daterange(${b.from_date}::date, ${b.to_date}::date, '[]')`
+    const [clash] = await sql`select 1 from leaves where employee_id = ${b.employee_id} and status <> 'rejected' and id <> ${id} and daterange(from_date, to_date, '[]') && daterange(${b.from_date}::date, ${b.to_date}::date, '[]')`
     if (clash) fail('تتداخل مع إجازة أخرى', 'Overlaps another leave')
+  }
+  route(app, { method: 'PUT', url: '/leaves/:id', perm: 'hr:write', tag, summary: 'Change a request that is not decided yet', body: zLeave }, async ({ sql, id, body: b }) => {
+    await checkLeave(sql, b, id)
+    const l = await one(sql, sql`select * from leaves where id = ${id} for no key update`)
+    if (l.status !== 'pending') fail('سبق البت في الطلب', 'Already decided')
+    return (await sql`update leaves set ${sql({ ...b, reason: b.reason ?? null })} where id = ${id} returning *`)[0]
+  })
+  route(app, { method: 'POST', url: '/leaves', perm: 'hr:write', tag, summary: 'Request leave', body: zLeave }, async (c) => {
+    const { sql, body: b } = c
+    await checkLeave(sql, b)
     await notify(c, { perm: 'hr:approve', ar: 'طلب إجازة جديد ينتظر البت', en: 'A leave request is waiting for a decision', link: '/leaves' })
     return (await sql`insert into leaves ${sql({ ...b, reason: b.reason ?? null })} returning *`)[0]
   })

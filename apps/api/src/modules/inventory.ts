@@ -88,6 +88,9 @@ export function inventoryRoutes(app: FastifyInstance) {
       query, { search: ['sku', 'product', 'warehouse', 'bin'], filters: ['warehouse_id', 'product_id', 'kind'], order: 'x.sku, x.warehouse' }))
   route(app, { method: 'POST', url: '/inventory/docs', perm: 'inventory:write', tag, summary: 'Adjust, count, transfer, open, set aside, restore or scrap stock', body: zDoc }, (c) => stockDoc(c, c.body))
 
+  route(app, { method: 'PUT', url: '/inventory/docs/:id', perm: 'inventory:write', tag, summary: 'Change the reason of a stock document', body: z.object({ reason: z.string().trim().max(500).nullish() }) }, ({ sql, id, body: b }) => one(sql, sql`update inventory_docs set reason = ${b.reason || null} where id = ${id} returning *`))
+  route(app, { method: 'PUT', url: '/inventory/lots/:id', perm: 'inventory:approve', tag, summary: 'Correct the expiry date of a batch', body: z.object({ expiry_date: zDate.nullish() }) }, ({ sql, id, body: b }) => one(sql, sql`update lots set expiry_date = ${b.expiry_date ?? null} where id = ${id} returning *`))
+
   route(app, { method: 'GET', url: '/inventory/lots', perm: 'inventory:read', tag, summary: 'Batches in stock with expiry status', query: zList }, ({ sql, query }) =>
     list(sql, sql`select l.id, l.code, l.expiry_date, l.product_id, p.sku, p.name as product, p.uom, b.warehouse_id, w.name as warehouse, w.kind, b.qty, l.expiry_date - ${today()}::date as days_left,
       round(b.qty * s.value / nullif(s.qty, 0), 2) as value, case when l.expiry_date < ${today()} then 'expired' when l.expiry_date <= ${today()}::date + 30 then 'near' else 'fresh' end as status

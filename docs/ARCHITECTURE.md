@@ -57,6 +57,7 @@ Issued inside the invoice's transaction: UBL XML, TLV QR and a hash that include
 | Goods receipt | Inventory | GR/IR |
 | Supplier invoice | GR/IR, input VAT (± price variance) | Payables |
 | Delivery | COGS | Inventory |
+| Goods issue reversed | Inventory | Cost of goods sold (at the cost it left with) |
 | Customer invoice | Receivables | Revenue, output VAT |
 | Receipt / payment | Bank / payables (± exchange difference) | Receivables / bank |
 | Material issue | WIP | Inventory |
@@ -73,5 +74,7 @@ Issued inside the invoice's transaction: UBL XML, TLV QR and a hash that include
 | End-of-service provision | End-of-service expense | End-of-service provision |
 | Till closed | Cash over/short, or cash | Cash, or cash over/short |
 | Approved hours | Project labour | Labour charged to projects |
+
+An outbound delivery (`deliveries`) is a plan until goods issue is posted: it holds order quantities but moves neither stock nor ledger, so it can be changed freely. Posting creates the immutable `shipments` row. A confirmed order can be amended, but never below what was moved, invoiced or put on a delivery.
 
 Revenue is recognised at invoice and cost at delivery, so bill promptly around period ends. Returned goods go back to stock at the cost they left with; purchase returns leave at current average cost and the difference goes to price variance.

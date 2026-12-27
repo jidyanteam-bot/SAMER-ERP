@@ -158,6 +158,15 @@ export function sourcingRoutes(app: FastifyInstance) {
     return r
   })
   const openRfq = async (sql: Tx, id: number) => { const r = await one(sql, sql`select * from rfqs where id = ${id} for no key update`); return r.status === 'open' ? r : fail('طلب العروض مغلق', 'The request is closed') }
+  route(app, { method: 'PUT', url: '/rfqs/:id', perm: write, tag, summary: 'Change deadline, notes and the suppliers asked', body: z.object({ due_date: zDate.nullish(), notes: z.string().max(2000).nullish(), suppliers: z.array(zId).min(1).max(30) }) }, async ({ sql, id, body: b }) => {
+    const r = await openRfq(sql, id), asked = await sql`select s.partner_id, s.quoted_at, p.name from rfq_suppliers s join partners p on p.id = s.partner_id where rfq_id = ${id}`
+    if (b.due_date && b.due_date < r.date) fail('آخر موعد قبل تاريخ الطلب', 'The deadline is before the request date')
+    const gone = asked.filter((s) => !b.suppliers.includes(s.partner_id)), quoted = gone.find((s) => s.quoted_at)
+    if (quoted) fail(`وصل عرض ${quoted.name}؛ لا يمكن حذفه`, `${quoted.name} has already quoted and cannot be removed`)
+    await sql`delete from rfq_suppliers where rfq_id = ${id} and partner_id = any(${gone.map((s) => s.partner_id as number)}::int[])`
+    for (const s of new Set(b.suppliers)) if (!asked.some((x) => x.partner_id === s)) { await supplier(sql, s); await sql`insert into rfq_suppliers (rfq_id, partner_id, currency) select ${id}, id, currency from partners where id = ${s}` }
+    return (await sql`update rfqs set ${sql({ due_date: b.due_date ?? null, notes: b.notes || null })} where id = ${id} returning *`)[0]
+  })
   route(app, { method: 'POST', url: '/rfqs/:id/quote', perm: write, tag, summary: 'Record (or replace) what a supplier offered', body: zQuote }, async ({ sql, id, body: b }) => {
     await openRfq(sql, id)
     const { prices, partner_id, ...head } = b

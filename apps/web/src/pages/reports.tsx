@@ -48,7 +48,7 @@ export function ReportPage({ id }: { id: string }) {
   const url = r.url(p), { data, error } = useApi(url, { placeholderData: undefined })
   const rows: Row[] = data ? (r.rows ? r.rows(data) : data) : []
   const set = (k: string) => (e: { target: { value: string } }) => e.target.value !== undefined && setP({ ...p, [k]: e.target.value })
-  const input = (k: string, l: Label, type: string) => <label key={k} className="flex items-center gap-2"><span className="text-mute">{t(l)}</span><input className="field w-auto" type={type} value={p[k]} required onChange={(e) => e.target.value && set(k)(e)} /></label>
+  const input = (k: string, l: Label, type: string) => <label key={k} className="flex items-center gap-2"><span className="text-mute">{t(l)}</span><input className={`field ${type === 'number' ? 'w-24' : 'w-auto'}`} type={type} value={p[k]} required onChange={(e) => e.target.value && set(k)(e)} /></label>
   const select = (k: string, l: Label, rows?: Row[]) => <select key={k} aria-label={t(l)} className="field w-auto max-w-56" value={p[k] ?? ''} onChange={(e) => setP({ ...p, ...(k === 'account' ? { partner: '' } : k === 'partner' ? { account: '' } : {}), [k]: e.target.value })}><option value="">{t(l)}…</option>{rows?.map((x) => <option key={x.id} value={x.id}>{x.code} · {nameOf(x)}</option>)}</select>
   const total = (k: string) => (rows.reduce((s, x) => s + Math.round(Number(x[k]) * 100), 0) / 100).toFixed(2)
   const csvCols = r.cols ?? (rows[0] ? Object.keys(rows[0]).filter((k) => !['id', 'name_en'].includes(k)).map((k): Col => ({ key: k, label: [k, k] })) : [])
@@ -119,14 +119,19 @@ function MonthBars({ data }: { data: Row[] }) {
 }
 
 /** Open work across the departments the user may see. */
-export function Worklist({ d }: { d: Row }) {
+/** What is waiting for somebody: how many, of what, and where. */
+export function pending(d: Row): [number, Label, string][] {
   const todo: [any, Label, string][] = [
     [d.sales?.pending, ['أوامر بيع بانتظار الاعتماد', 'Sales orders awaiting approval'], '/sales/orders'], [d.purchase?.pending, ['أوامر شراء بانتظار الاعتماد', 'Purchase orders awaiting approval'], '/purchases/orders'],
     [d.sales?.open, ['أوامر بيع قيد التنفيذ', 'Sales orders in progress'], '/sales/orders'], [d.purchase?.open, ['أوامر شراء بانتظار الاستلام أو الفوترة', 'Purchase orders to receive or invoice'], '/purchases/orders'], [d.sales?.overdue, ['فواتير عملاء متأخرة', 'Overdue customer invoices'], '/sales/invoices'],
     [d.inventory?.supply.requisitions, ['طلبات شراء بانتظار الاعتماد', 'Requisitions awaiting approval'], '/requisitions'], [d.inventory?.supply.waves, ['موجات صرف مفتوحة', 'Open picking waves'], '/waves'], [d.inventory?.supply.in_transit, ['أوامر نقل بالطريق', 'Transfers on the road'], '/transfers'], [d.inventory?.supply.expired, ['تشغيلات منتهية لم تُعزل', 'Expired batches not set aside'], '/lots'], [d.inventory?.supply.near, ['تشغيلات تنتهي خلال 30 يوماً', 'Batches expiring within 30 days'], '/lots'],
     [d.manufacturing?.draft, ['أوامر إنتاج لم تبدأ', 'Production orders not started'], '/production'], [d.manufacturing?.running, ['أوامر إنتاج تحت التشغيل', 'Production in progress'], '/production'], [d.hr?.pending_leaves, ['طلبات إجازة', 'Leave requests'], '/leaves'], [d.crm?.open, ['فرص بيعية مفتوحة', 'Open opportunities'], '/opportunities'],
   ]
-  return <section className="card"><h2 className="sap-group">{t(['ينتظر الإجراء', 'Needs action'])}</h2><ul>{todo.filter(([n]) => n > 0).map(([n, l, to]) => <li key={l[1]} className="border-b border-line last:border-0"><Link to={to} className="flex justify-between gap-3 px-4 py-2.5 hover:bg-hover"><span>{t(l)}</span><span className="num font-semibold">{n}</span></Link></li>)}{!todo.some(([n]) => n > 0) && <li className="p-4 text-mute">{t(['لا شيء معلّق', 'Nothing pending'])}</li>}</ul></section>
+  return todo.filter(([n]) => n > 0)
+}
+function Worklist({ d }: { d: Row }) {
+  const todo = pending(d)
+  return <section className="card lg:row-span-2"><h2 className="sap-group">{t(['ينتظر الإجراء', 'Needs action'])}</h2><ul>{todo.map(([n, l, to]) => <li key={l[1]} className="border-b border-line last:border-0"><Link to={to} className="flex justify-between gap-3 px-4 py-2.5 hover:bg-hover"><span>{t(l)}</span><span className="num font-semibold">{n}</span></Link></li>)}{!todo.length && <li className="p-4 text-mute">{t(['لا شيء معلّق', 'Nothing pending'])}</li>}</ul></section>
 }
 
 export function Dashboard() {

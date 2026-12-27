@@ -39,8 +39,8 @@ async function putaway(ctx: Ctx, b: z.output<typeof zPutaway>) {
   }
 }
 
-const shipmentsView = (sql: Tx) => sql`select s.*, w.name as warehouse, o.number as order_number, o.side, o.partner_id, p.name as partner, p.address, p.phone, v.number as wave, x.parcels, x.tracking, x.status as delivery
-  from shipments s join warehouses w on w.id = s.warehouse_id join orders o on o.id = s.order_id join partners p on p.id = o.partner_id left join waves v on v.id = s.wave_id
+const shipmentsView = (sql: Tx) => sql`select s.*, w.name as warehouse, o.number as order_number, o.side, o.partner_id, p.name as partner, coalesce(d.ship_to, p.address) as address, coalesce(d.phone, p.phone) as phone, d.contact, d.id as delivery_id, d.notes, rv.number as reversed_by, v.number as wave, x.parcels, x.tracking, x.status as delivery
+  from shipments s join warehouses w on w.id = s.warehouse_id join orders o on o.id = s.order_id join partners p on p.id = o.partner_id left join waves v on v.id = s.wave_id left join deliveries d on d.shipment_id = s.id left join shipments rv on rv.reverses_id = s.id
   left join lateral (select sum(boxes)::int as parcels, string_agg(tracking_no, ', ') as tracking, min(status) as status from parcels where shipment_id = s.id) x on true`
 const company = async (sql: Tx): Promise<Row> => setting(sql, 'company')
 const partner = (sql: Tx, id: number) => one(sql, sql`select name, gln, tax_number from partners where id = ${id}`)
@@ -90,9 +90,19 @@ export function warehouseRoutes(app: FastifyInstance) {
     lines: await sql`select l.id, l.qty, l.damaged_qty, p.sku, p.name as product, p.uom, p.weight * l.qty as weight, (select string_agg(t.code, ', ') from stock_moves m join lot_moves lm on lm.move_id = m.id join lots t on t.id = lm.lot_id where m.source_type = 'shipment' and m.source_id = ${id} and m.product_id = l.product_id) as lots from shipment_lines l join products p on p.id = l.product_id where shipment_id = ${id} order by l.id`,
     parcels: await sql`select x.*, c.name as carrier, c.tracking_url from parcels x join carriers c on c.id = x.carrier_id where shipment_id = ${id} order by x.id`,
   }))
+  route(app, { method: 'PUT', url: '/shipments/:id', perm: write, tag, summary: "Change the supplier's delivery note of a receipt", body: z.object({ delivery_note: z.string().trim().max(100).nullish() }) }, async ({ sql, id, body: b }) => {
+    const s = await one(sql, sql`select * from shipments where id = ${id} for no key update`)
+    if (s.kind !== 'receipt') fail('للاستلام فقط؛ عدّل التسليم من شاشته', 'For receipts only; change a delivery on its own screen')
+    return (await sql`update shipments set delivery_note = ${b.delivery_note || null} where id = ${id} returning *`)[0]
+  })
   const zParcel = z.object({ carrier_id: zId, tracking_no: z.string().trim().max(100).nullish(), boxes: z.coerce.number().int().min(1).max(999).default(1), weight: zPrice.default('0'), cost: zMoney.default('0') })
   for (const [path, col] of [['shipments', 'shipment_id'], ['transfers', 'transfer_id']] as const)
     route(app, { method: 'POST', url: `/${path}/:id/parcels`, perm: write, tag, summary: 'Hand boxes to a carrier', body: zParcel }, async ({ sql, id, body: b, user }) => (await sql`insert into parcels ${sql({ ...b, tracking_no: b.tracking_no || null, [col]: id, created_by: user.id })} returning *`)[0])
+  route(app, { method: 'PUT', url: '/parcels/:id', perm: write, tag, summary: 'Change carrier, tracking number, boxes, weight and cost', body: zParcel }, async ({ sql, id, body: b }) => {
+    const p = await one(sql, sql`select * from parcels where id = ${id} for no key update`)
+    if (!['packed', 'shipped'].includes(p.status)) fail('وصلت الشحنة أو أعيدت ولا تُعدّل', 'The parcel has arrived or come back and cannot be changed')
+    return (await sql`update parcels set ${sql({ ...b, tracking_no: b.tracking_no || null })} where id = ${id} returning *`)[0]
+  })
   route(app, { method: 'POST', url: '/parcels/:id/status', perm: write, tag, summary: 'Shipped, delivered or returned', body: z.object({ status: z.enum(['shipped', 'delivered', 'returned']), date: zDate.default(today), tracking_no: z.string().trim().max(100).nullish() }) }, async ({ sql, id, body: b }) => {
     const p = await one(sql, sql`select * from parcels where id = ${id} for no key update`)
     if (!({ packed: ['shipped'], shipped: ['delivered', 'returned'] } as Record<string, string[]>)[p.status]?.includes(b.status)) fail('الحالة لا تسمح بهذا', 'Not possible in the current status')
