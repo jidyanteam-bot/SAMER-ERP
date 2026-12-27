@@ -1,0 +1,222 @@
+import { Printer } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { ENUM, money, qty, t, useApi, useCan, useLookups, useSend, type Label, type Row } from '../lib.tsx'
+import { bankField, orderFields } from '../resources.tsx'
+import { Action, Alert, Badge, Form, List, Loading, Modal, Stat, Table, Title, type Field } from '../ui.tsx'
+
+const date: Field = { key: 'date', label: ['التاريخ', 'Date'], type: 'date', required: true }
+const useDoc = (path: string) => { const { id } = useParams(); return { id, ...useApi(`${path}/${id}`) } }
+const Section = ({ title, children }: { title: Label; children: ReactNode }) => <section className="card mt-4"><h2 className="font-semibold px-4 py-3 border-b border-line">{t(title)}</h2>{children}</section>
+
+/** Quantities per line, prefilled with what is still open: used for delivery, receipt, invoicing and returns. */
+function Quantities({ label, path, lines, open, idKey, extra = [], price, main }: { label: Label; path: string; lines: Row[]; open: (l: Row) => number; idKey: string; extra?: Field[]; price?: boolean; main?: boolean }) {
+  const [show, setShow] = useState(false)
+  const todo = lines.filter((l) => open(l) > 0)
+  const [q, setQ] = useState<Row>({}), [p, setP] = useState<Row>({})
+  if (!todo.length) return null
+  return (
+    <>
+      <button className={`btn ${main ? 'btn-main' : ''}`} onClick={() => { setQ(Object.fromEntries(todo.map((l) => [l.id, open(l)]))); setP(Object.fromEntries(todo.map((l) => [l.id, Number(l.price)]))); setShow(true) }}>{t(label)}</button>
+      {show && <Modal title={t(label)} wide onClose={() => setShow(false)}>
+        <table className="w-full mb-4"><thead><tr className="text-mute"><th className="text-start font-normal">{t(['البند', 'Item'])}</th><th className="font-normal text-end">{t(['المتبقي', 'Open'])}</th><th className="font-normal text-end">{t(['الكمية', 'Quantity'])}</th>{price && <th className="font-normal text-end">{t(['سعر الفاتورة', 'Billed price'])}</th>}</tr></thead>
+          <tbody>{todo.map((l) => <tr key={l.id}><td className="py-1">{l.product ?? l.description}</td><td className="text-end"><span className="num">{qty(open(l))}</span></td>
+            <td className="w-32 ps-3"><input aria-label={t(['الكمية', 'Quantity'])} className="field num text-end" type="number" step="any" min={0} max={open(l)} value={q[l.id]} onChange={(e) => setQ({ ...q, [l.id]: e.target.value })} /></td>
+            {price && <td className="w-32 ps-3"><input aria-label={t(['سعر الفاتورة', 'Billed price'])} className="field num text-end" type="number" step="any" min={0} value={p[l.id]} onChange={(e) => setP({ ...p, [l.id]: e.target.value })} /></td>}</tr>)}</tbody></table>
+        <Form fields={[date, ...extra]} action={path} submit={label} onDone={() => setShow(false)} transform={(b) => ({ ...b, lines: todo.filter((l) => Number(q[l.id]) > 0).map((l) => ({ [idKey]: l.id, qty: q[l.id], ...(price && { price: p[l.id] }) })) })} />
+      </Modal>}
+    </>
+  )
+}
+
+export function Order({ side }: { side: 'sale' | 'purchase' }) {
+  const path = side === 'sale' ? '/sales/orders' : '/purchases/orders', mod = side === 'sale' ? 'sales' : 'purchase', inv = side === 'sale' ? '/sales/invoices' : '/purchases/invoices'
+  const { data: o, error } = useDoc(path), can = useCan(), [edit, setEdit] = useState(false)
+  if (!o) return error ? <Alert error={error} /> : <Loading />
+  const live = o.status === 'confirmed' || o.status === 'done'
+  const flow: [Label, Row[], (r: Row) => ReactNode][] = [
+    [side === 'sale' ? ['التسليم', 'Deliveries'] : ['الاستلام', 'Receipts'], o.flow.shipments, (r) => <>{r.number} · {t(ENUM[r.kind]!)} · <span className="num">{money(r.value)}</span></>],
+    [['الفواتير', 'Invoices'], o.flow.invoices, (r) => <Link className="text-brand underline" to={`${inv}/${r.id}`}>{r.number} · <span className="num">{money(r.total)}</span></Link>],
+    [['المدفوعات', 'Payments'], o.flow.payments, (r) => <>{r.number} · <span className="num">{money(r.amount)}</span> <Badge s={r.status} /></>],
+    [['القيود المحاسبية', 'Journal entries'], o.flow.entries, (r) => can('finance:read') ? <Link className="text-brand underline" to={`/journal/${r.id}`}>{r.number} · <span className="num">{money(r.total)}</span></Link> : r.number],
+  ]
+  return (
+    <>
+      <Title sub={<>{o.partner} · <span className="num">{o.date}</span> · <Badge s={o.status} />{o.status === 'pending' && ` — ${o.pending_reason}`}</>} actions={<>
+        {o.status === 'draft' && can(`${mod}:write`) && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><Action main label={['تأكيد', 'Confirm']} path={`${path}/${o.id}/confirm`} /></>}
+        {o.status === 'pending' && can(`${mod}:approve`) && <Action main label={['اعتماد', 'Approve']} path={`${path}/${o.id}/approve`} />}
+        {o.status === 'confirmed' && can('inventory:write') && <Quantities main label={side === 'sale' ? ['تسليم', 'Deliver'] : ['استلام', 'Receive']} path={`${path}/${o.id}/ship`} lines={o.lines} open={(l) => +(l.qty - l.moved_qty).toFixed(4)} idKey="order_line_id" />}
+        {live && can(`${mod}:write`) && <Quantities main label={['إصدار فاتورة', 'Invoice']} path={`${path}/${o.id}/invoice`} lines={o.lines} open={(l) => +(l.moved_qty - l.invoiced_qty).toFixed(4)} idKey="order_line_id" price={side === 'purchase'} extra={side === 'purchase' ? [{ key: 'external_ref', label: ['رقم فاتورة المورد', 'Supplier invoice no.'], required: true }] : []} />}
+        {['draft', 'pending', 'confirmed'].includes(o.status) && can(`${mod}:write`) && <Action bad label={['إلغاء', 'Cancel']} path={`${path}/${o.id}/cancel`} confirm={['سيُلغى الأمر، أو يُغلق المتبقي منه إذا نُفذ جزء منه.', 'The order is cancelled, or its remainder closed if part of it was already processed.']} />}
+      </>}>{o.number}</Title>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label={['قبل الضريبة', 'Subtotal']} value={money(o.subtotal)} /><Stat label={['الضريبة', 'Tax']} value={money(o.tax_total)} /><Stat label={['الإجمالي', 'Total']} value={`${money(o.total)} ${o.currency}`} /><Stat label={['أنشأه', 'Created by']} value={o.creator ?? '—'} /></div>
+      <Section title={['البنود', 'Lines']}><Table rows={o.lines} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['المنتج', 'Product'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, { key: 'price', label: ['السعر', 'Price'], type: 'qty' }, { key: 'discount', label: ['خصم', 'Discount'], type: 'pct' }, { key: 'net', label: ['الصافي', 'Net'], type: 'money' }, { key: 'moved_qty', label: side === 'sale' ? ['المسلَّم', 'Delivered'] : ['المستلم', 'Received'], type: 'qty' }, { key: 'invoiced_qty', label: ['المفوتر', 'Invoiced'], type: 'qty' }, { key: 'returned_qty', label: ['المرتجع', 'Returned'], type: 'qty' }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty', render: (l) => l.type === 'service' ? '—' : <span className="num">{qty(l.on_hand)}</span> }]} /></Section>
+      <Section title={['مسار المستند عبر الإدارات', 'Document flow across departments']}>
+        <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 p-4">{flow.map(([label, rows, show]) => <div key={label[1]}><h3 className="text-mute mb-1.5">{t(label)}</h3>{rows.length ? <ul className="space-y-1">{rows.map((r, i) => <li key={i}>{show(r)}</li>)}</ul> : '—'}</div>)}</div>
+      </Section>
+      {edit && <Modal wide title={o.number} onClose={() => setEdit(false)}><Form fields={orderFields(side)} initial={{ ...o, lines: o.lines.map((l: Row) => ({ product_id: l.product_id, qty: Number(l.qty), price: Number(l.price), discount: Number(l.discount), tax_id: l.tax_id })) }} action={`${path}/${o.id}`} method="PUT" onDone={() => setEdit(false)} /></Modal>}
+    </>
+  )
+}
+
+export function Invoice({ side }: { side: 'sale' | 'purchase' }) {
+  const path = side === 'sale' ? '/sales/invoices' : '/purchases/invoices'
+  const { data: i, error } = useDoc(path), can = useCan(), company = useLookups()?.settings?.find((s) => s.key === 'company')?.value
+  if (!i) return error ? <Alert error={error} /> : <Loading />
+  const heading: Label = i.kind === 'credit' ? ['إشعار دائن/مدين', 'Credit / debit note'] : side === 'sale' ? ['فاتورة ضريبية', 'Tax invoice'] : ['فاتورة مورد', 'Supplier invoice']
+  const party = (p: Row, title: Label) => <div><div className="text-mute">{t(title)}</div><div className="font-semibold">{p?.name}</div>{p?.tax_number && <div>{t(['الرقم الضريبي', 'Tax no.'])}: <span className="num">{p.tax_number}</span></div>}<div>{p?.address}</div><div><span className="num">{p?.phone}</span></div></div>
+  return (
+    <>
+      <div className="no-print"><Title sub={<Badge s={i.status} />} actions={<>
+        <button className="btn" onClick={() => print()}><Printer size={16} />{t(['طباعة', 'Print'])}</button>
+        {i.kind === 'invoice' && i.origin !== 'asset' && can(`${side === 'sale' ? 'sales' : 'purchase'}:write`) && can('inventory:write') && <Quantities label={['مرتجع', 'Return']} path={`${path}/${i.id}/return`} lines={i.lines} open={(l) => +(l.qty - l.returned_qty).toFixed(4)} idKey="invoice_line_id" extra={[{ key: 'reason', label: ['السبب', 'Reason'] }]} />}
+        {can('finance:write') && Number(i.open) > 0 && <Link className="btn btn-main" to={`/payments?partner=${i.partner_id}`}>{t(['تسجيل دفعة', 'Record payment'])}</Link>}
+      </>}>{i.number}</Title></div>
+      <article className="card p-6 space-y-6">
+        <div className="flex flex-wrap justify-between gap-6"><div><h2 className="text-lg font-semibold">{t(heading)}</h2><div>{i.number}</div>{i.external_ref && <div className="text-mute">{i.external_ref}</div>}</div><div className="text-end"><div>{t(['التاريخ', 'Date'])}: <span className="num">{i.date}</span></div><div>{t(['الاستحقاق', 'Due'])}: <span className="num">{i.due_date}</span></div>{i.order_number && <div>{t(['الأمر', 'Order'])}: {i.order_number}</div>}</div></div>
+        <div className="grid sm:grid-cols-2 gap-6">{side === 'sale' ? <>{party(company, ['البائع', 'Seller'])}{party(i.partner_info, ['العميل', 'Customer'])}</> : <>{party(i.partner_info, ['المورد', 'Supplier'])}{party(company, ['المشتري', 'Buyer'])}</>}</div>
+        <Table rows={i.lines} cols={[{ key: 'description', label: ['البيان', 'Description'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, { key: 'price', label: ['السعر', 'Price'], type: 'qty' }, { key: 'discount', label: ['خصم', 'Discount'], type: 'pct' }, { key: 'net', label: ['الصافي', 'Net'], type: 'money' }, { key: 'tax_rate', label: ['الضريبة %', 'Tax %'], type: 'pct' }, { key: 'tax', label: ['الضريبة', 'Tax'], type: 'money' }]} />
+        <dl className="ms-auto max-w-xs space-y-1">{([[['قبل الضريبة', 'Subtotal'], i.subtotal], [['الضريبة', 'Tax'], i.tax_total], [['الإجمالي', 'Total'], i.total], [['المسدد', 'Settled'], i.settled], [['المتبقي', 'Balance due'], i.open]] as [Label, string][]).map(([l, v], k) => <div key={k} className={`flex justify-between gap-8 ${k === 2 || k === 4 ? 'font-semibold border-t border-line pt-1' : ''}`}><dt>{t(l)}</dt><dd className="num">{money(v)} {i.currency}</dd></div>)}</dl>
+        {i.payments.length > 0 && <div className="no-print text-mute">{t(['الدفعات', 'Payments'])}: {i.payments.map((p: Row) => `${p.number} (${money(p.amount)}${p.status === 'void' ? ` ${t(['ملغاة', 'void'])}` : ''})`).join('، ')}</div>}
+      </article>
+    </>
+  )
+}
+
+export function Journal() {
+  const { data: e, error } = useDoc('/journal'), can = useCan(), go = useNavigate()
+  if (!e) return error ? <Alert error={error} /> : <Loading />
+  return (
+    <>
+      <Title sub={<><span className="num">{e.date}</span> · {t(ENUM[e.kind]!)} · {e.creator}{e.reversed_by && ` · ${t(['معكوس بالقيد', 'Reversed by'])} ${e.reversed_by}`}</>} actions={e.kind === 'manual' && !e.reversed_by && can('finance:approve') && <Action bad label={['عكس القيد', 'Reverse']} path={`/journal/${e.id}/reverse`} fields={[date]} onDone={(r) => go(`/journal/${r.id}`)} />}>{e.number}</Title>
+      <p className="mb-3">{e.memo}</p>
+      <section className="card"><Table rows={e.lines} foot={{ code: t(['المجموع', 'Total']), debit: e.total, credit: e.total }} cols={[{ key: 'code', label: ['الرمز', 'Code'] }, { key: 'account', label: ['الحساب', 'Account'] }, { key: 'debit', label: ['مدين', 'Debit'], type: 'money' }, { key: 'credit', label: ['دائن', 'Credit'], type: 'money' }, { key: 'partner', label: ['الطرف', 'Partner'] }, { key: 'cost_center', label: ['مركز التكلفة', 'Cost center'] }, { key: 'project', label: ['المشروع', 'Project'] }]} /></section>
+    </>
+  )
+}
+
+export function Payroll() {
+  const { data: r, error } = useDoc('/payroll'), can = useCan()
+  if (!r) return error ? <Alert error={error} /> : <Loading />
+  return (
+    <>
+      <Title sub={<><span className="num">{r.month}/{r.year}</span> · <Badge s={r.status} /></>} actions={<>
+        {r.status === 'draft' && can('hr:write') && <Action label={['إعادة احتساب', 'Recalculate']} path="/payroll" body={{ year: r.year, month: r.month }} />}
+        {r.status === 'draft' && can('hr:approve') && <Action main label={['اعتماد وترحيل', 'Approve and post']} path={`/payroll/${r.id}/post`} />}
+        {r.status === 'posted' && can('finance:write') && <Action main label={['صرف الرواتب', 'Pay salaries']} path={`/payroll/${r.id}/pay`} fields={[date, bankField()]} />}
+      </>}>{r.number}</Title>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4"><Stat label={['الإجمالي', 'Gross']} value={money(r.gross)} /><Stat label={['الاستقطاعات', 'Deductions']} value={money(r.deductions)} /><Stat label={['الصافي', 'Net']} value={money(r.net)} /><Stat label={['تأمينات صاحب العمل', 'Employer insurance']} value={money(r.employer_cost)} /></div>
+      <section className="card"><Table rows={r.lines} cols={[{ key: 'code', label: ['الرمز', 'Code'] }, { key: 'employee', label: ['الموظف', 'Employee'] }, { key: 'cost_center', label: ['مركز التكلفة', 'Cost center'] }, { key: 'salary', label: ['الراتب', 'Salary'], type: 'money' }, { key: 'overtime', label: ['إضافي', 'Overtime'], type: 'money' }, { key: 'unpaid_leave', label: ['إجازة بدون راتب', 'Unpaid leave'], type: 'money' }, { key: 'insurance', label: ['تأمينات', 'Insurance'], type: 'money' }, { key: 'net', label: ['الصافي', 'Net'], type: 'money' }]} /></section>
+    </>
+  )
+}
+
+export function Production() {
+  const { data: m, error } = useDoc('/production'), can = useCan()
+  if (!m) return error ? <Alert error={error} /> : <Loading />
+  const w = can('manufacturing:write'), total = Number(m.material_cost) + Number(m.operation_cost)
+  return (
+    <>
+      <Title sub={<>{m.product} · {m.warehouse} · <Badge s={m.status} /></>} actions={w && <>
+        {m.status === 'draft' && <><Action main label={['صرف المواد', 'Issue materials']} path={`/production/${m.id}/issue`} fields={[date]} /><Action bad label={['إلغاء', 'Cancel']} path={`/production/${m.id}/cancel`} confirm={['إلغاء أمر الإنتاج؟', 'Cancel this production order?']} /></>}
+        {m.status === 'issued' && <Action main label={['إتمام الإنتاج', 'Complete']} path={`/production/${m.id}/complete`} fields={[date, { key: 'qty', label: ['الكمية السليمة المنتجة', 'Good quantity produced'], type: 'number', def: Number(m.qty), required: true }]} />}
+      </>}>{m.number}</Title>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4"><Stat label={['المخطط / المنتج', 'Planned / produced']} value={`${qty(m.qty)} / ${qty(m.produced_qty)}`} /><Stat label={['تكلفة المواد', 'Materials']} value={money(m.material_cost)} /><Stat label={['تكلفة التشغيل', 'Operations']} value={money(m.operation_cost)} /><Stat label={['تكلفة الوحدة', 'Unit cost']} value={Number(m.produced_qty) ? money(total / Number(m.produced_qty)) : '—'} /></div>
+      <section className="card"><Table rows={m.components} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['المادة', 'Component'] }, { key: 'qty', label: ['المطلوب', 'Required'], type: 'qty' }, { key: 'uom', label: ['الوحدة', 'Unit'] }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty' }, { key: 'value', label: ['التكلفة المصروفة', 'Issued value'], type: 'money' }]} /></section>
+    </>
+  )
+}
+
+export function Payments() {
+  const can = useCan(), from = Number(new URLSearchParams(location.search).get('partner')) || null
+  const [show, setShow] = useState(!!from)
+  return (
+    <>
+      <Title actions={can('finance:write') && <button className="btn btn-main" onClick={() => setShow(true)}>{t(['سند جديد', 'New voucher'])}</button>}>{t(['المقبوضات والمدفوعات', 'Receipts and payments'])}</Title>
+      <List url="/payments" name="payments" filters={[{ key: 'direction', label: ['النوع', 'Type'], options: ['in', 'out'] }, { key: 'status', label: ['الحالة', 'Status'], options: ['posted', 'void'] }]}
+        cols={[{ key: 'number', label: ['الرقم', 'Number'] }, { key: 'date', label: ['التاريخ', 'Date'] }, { key: 'direction', label: ['النوع', 'Type'], type: 'enum' }, { key: 'partner', label: ['الطرف', 'Partner'] }, { key: 'bank', label: ['الحساب', 'Account'] }, { key: 'method', label: ['الطريقة', 'Method'], type: 'enum' }, { key: 'amount', label: ['المبلغ', 'Amount'], type: 'money' }, { key: 'currency', label: ['العملة', 'Currency'] }, { key: 'status', label: ['الحالة', 'Status'], type: 'status' }]}
+        actions={(r) => r.status === 'posted' && can('finance:approve') && <Action bad label={['إلغاء السند', 'Void']} path={`/payments/${r.id}/void`} fields={[date]} />} />
+      {show && <Modal wide title={t(['سند قبض / صرف', 'Receipt / payment'])} onClose={() => setShow(false)}><NewPayment partner={from} done={() => setShow(false)} /></Modal>}
+    </>
+  )
+}
+function NewPayment({ partner, done }: { partner: number | null; done: () => void }) {
+  const [who, setWho] = useState<number | null>(partner), [group, setGroup] = useState<string>(), [amounts, setAmounts] = useState<Row>({})
+  const look = useLookups(), { data: items } = useApi<Row[]>(who ? `/open-items?partner_id=${who}` : null)
+  const groups = [...new Set((items ?? []).map((i) => `${i.direction}|${i.currency}`))]
+  const g = group && groups.includes(group) ? group : groups[0]
+  const rows = (items ?? []).filter((i) => `${i.direction}|${i.currency}` === g)
+  const total = rows.reduce((s, r) => s + Math.round(Number(amounts[r.id] ?? r.open) * 100), 0) / 100
+  const [direction, currency] = (g ?? '|').split('|')
+  return (
+    <div className="space-y-4">
+      <label className="block"><span className="text-mute">{t(['الطرف', 'Partner'])}</span><select className="field mt-1" value={who ?? ''} onChange={(e) => { setWho(Number(e.target.value) || null); setAmounts({}) }}><option value="">—</option>{look?.partners?.map((p) => <option key={p.id} value={p.id}>{p.code} · {p.name}</option>)}</select></label>
+      {groups.length > 1 && <div className="flex flex-wrap gap-2">{groups.map((x) => { const [d, c] = x.split('|'); return <button key={x} aria-pressed={x === g} className={`btn ${x === g ? 'btn-main' : ''}`} onClick={() => { setGroup(x); setAmounts({}) }}>{t(ENUM[d!]!)} {c}</button> })}</div>}
+      {who && items && !rows.length && <p className="text-mute">{t(['لا توجد فواتير مفتوحة لهذا الطرف', 'This partner has no open invoices'])}</p>}
+      {rows.length > 0 && <>
+        <table className="w-full"><thead><tr className="text-mute"><th className="text-start font-normal">{t(['الفاتورة', 'Invoice'])}</th><th className="text-start font-normal">{t(['الاستحقاق', 'Due'])}</th><th className="text-end font-normal">{t(['المتبقي', 'Open'])}</th><th className="text-end font-normal">{t(['يُسدد الآن', 'Pay now'])}</th></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.id}><td className="py-1">{r.number}</td><td><span className="num">{r.due_date}</span></td><td className="text-end"><span className="num">{money(r.open)}</span></td><td className="w-36 ps-3"><input aria-label={r.number} className="field num text-end" type="number" step="0.01" min={0} max={r.open} value={amounts[r.id] ?? r.open} onChange={(e) => setAmounts({ ...amounts, [r.id]: e.target.value })} /></td></tr>)}</tbody></table>
+        <p className="font-semibold">{t(ENUM[direction!]!)}: <span className="num">{money(total)} {currency}</span></p>
+        <Form key={g} action="/payments" onDone={done} submit={['ترحيل السند', 'Post voucher']} fields={[bankField(), date, { key: 'method', label: ['الطريقة', 'Method'], type: 'select', required: true, options: ['transfer', 'cash', 'cheque', 'card'] }, { key: 'reference', label: ['المرجع', 'Reference'] }, { key: 'rate', label: ['سعر الصرف (للعملة الأجنبية)', 'Exchange rate (foreign currency)'], type: 'number' }]}
+          transform={(b) => ({ ...b, direction, currency, partner_id: who, amount: total.toFixed(2), allocations: rows.map((r) => ({ invoice_id: r.id, amount: String(amounts[r.id] ?? r.open) })).filter((a) => Number(a.amount) > 0) })} />
+      </>}
+    </div>
+  )
+}
+
+export function Mrp() {
+  const { data, error } = useApi<Row[]>('/mrp'), can = useCan(), [done, setDone] = useState<Row | null>(null)
+  return (
+    <>
+      <Title sub={t(['يقارن الطلب من المبيعات والإنتاج بالمخزون والوارد، ثم يقترح ما يُشترى وما يُصنّع.', 'Compares demand from sales and production with stock and supply, then proposes what to buy and make.'])} actions={can('manufacturing:write') && can('purchase:write') && !!data?.length && <Action main label={['إنشاء الأوامر المقترحة', 'Create proposed orders']} path="/mrp/run" onDone={setDone} fields={[{ key: 'warehouse_id', label: ['المستودع', 'Warehouse'], type: 'select', required: true, full: true, options: (l) => l.warehouses ?? [] }]} />}>{t(['تخطيط الاحتياجات (MRP)', 'Material planning (MRP)'])}</Title>
+      <Alert error={error} />
+      {done && <p role="status" className="card p-3 mb-3">{t(['أُنشئت المسودات', 'Drafts created'])}: {done.created.join('، ') || '—'}{done.skipped.length > 0 && ` · ${t(['بلا مورد مفضل', 'no preferred supplier'])}: ${done.skipped.join('، ')}`}</p>}
+      <section className="card">{data ? <Table rows={data} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['المنتج', 'Product'] }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty' }, { key: 'reserved', label: ['محجوز', 'Reserved'], type: 'qty' }, { key: 'incoming', label: ['قادم', 'Incoming'], type: 'qty' }, { key: 'dependent', label: ['احتياج التصنيع', 'Dependent demand'], type: 'qty' }, { key: 'reorder_point', label: ['حد الطلب', 'Reorder point'], type: 'qty' }, { key: 'action', label: ['الإجراء', 'Action'], type: 'enum' }, { key: 'qty', label: ['الكمية المقترحة', 'Proposed'], type: 'qty' }, { key: 'supplier', label: ['المورد', 'Supplier'] }]} /> : <Loading />}</section>
+    </>
+  )
+}
+
+const MODULES: [string, Label][] = [['finance', ['المالية', 'Finance']], ['sales', ['المبيعات', 'Sales']], ['purchase', ['المشتريات', 'Purchasing']], ['inventory', ['المخزون', 'Inventory']], ['manufacturing', ['التصنيع', 'Manufacturing']], ['hr', ['الموارد البشرية', 'HR']], ['assets', ['الأصول', 'Assets']], ['crm', ['علاقات العملاء', 'CRM']], ['projects', ['المشاريع', 'Projects']], ['partners', ['العملاء والموردون', 'Partners']], ['admin', ['الإدارة', 'Administration']]]
+const LEVELS: [string, Label][] = [['read', ['عرض', 'View']], ['write', ['إدخال', 'Edit']], ['approve', ['اعتماد', 'Approve']]]
+export function Users() {
+  const { data: roles } = useApi('/roles?limit=100'), can = useCan(), [user, setUser] = useState<Row | null>(null), [role, setRole] = useState<Row | null>(null)
+  const send = useSend(() => setRole(null)), w = can('admin:write')
+  const fields: Field[] = [{ key: 'name', label: ['الاسم', 'Name'], required: true }, { key: 'email', label: ['البريد', 'E-mail'], required: true }, { key: 'role_id', label: ['الدور', 'Role'], type: 'select', required: true, options: () => roles?.rows ?? [] }, { key: 'password', label: ['كلمة المرور (10 أحرف فأكثر)', 'Password (10+ characters)'], type: 'password', required: !user?.id }, { key: 'active', label: ['نشط', 'Active'], type: 'bool', def: true }]
+  return (
+    <>
+      <Title actions={w && <button className="btn btn-main" onClick={() => setUser({})}>{t(['مستخدم جديد', 'New user'])}</button>}>{t(['المستخدمون والصلاحيات', 'Users and permissions'])}</Title>
+      <List url="/users" name="users" onRow={w ? setUser : undefined} cols={[{ key: 'name', label: ['الاسم', 'Name'] }, { key: 'email', label: ['البريد', 'E-mail'] }, { key: 'role', label: ['الدور', 'Role'] }, { key: 'active', label: ['نشط', 'Active'], type: 'bool' }]} />
+      <div className="mt-6"><Title actions={w && <button className="btn" onClick={() => { send.reset(); setRole({ name: '', name_en: '', permissions: [] }) }}>{t(['دور جديد', 'New role'])}</button>}>{t(['الأدوار', 'Roles'])}</Title></div>
+      <section className="card">{roles && <Table rows={roles.rows} onRow={w ? (r) => { if (!r.permissions.includes('*')) { send.reset(); setRole(r) } } : undefined} cols={[{ key: 'name', label: ['الدور', 'Role'] }, { key: 'users', label: ['المستخدمون', 'Users'], type: 'int' }, { key: 'permissions', label: ['الإدارات', 'Departments'], render: (r) => r.permissions.includes('*') ? t(['كل الصلاحيات', 'Everything']) : MODULES.filter(([m]) => r.permissions.some((p: string) => p.startsWith(`${m}:`))).map(([, l]) => t(l)).join('، ') }]} />}</section>
+      {user && <Modal title={t(['مستخدم', 'User'])} onClose={() => setUser(null)}><Form fields={fields} initial={user} action={user.id ? `/users/${user.id}` : '/users'} method={user.id ? 'PUT' : 'POST'} onDone={() => setUser(null)} /></Modal>}
+      {role && <Modal title={t(['الدور وصلاحياته', 'Role and permissions'])} onClose={() => setRole(null)}>
+        <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); send.mutate({ path: role.id ? `/roles/${role.id}` : '/roles', method: role.id ? 'PUT' : 'POST', body: { name: role.name, name_en: role.name_en, permissions: role.permissions } }) }}>
+          <div className="grid grid-cols-2 gap-3"><input className="field" required aria-label={t(['الاسم بالعربية', 'Arabic name'])} placeholder={t(['الاسم بالعربية', 'Arabic name'])} value={role.name} onChange={(e) => setRole({ ...role, name: e.target.value })} /><input className="field" required aria-label={t(['الاسم بالإنجليزية', 'English name'])} placeholder={t(['الاسم بالإنجليزية', 'English name'])} value={role.name_en} onChange={(e) => setRole({ ...role, name_en: e.target.value })} /></div>
+          <table className="w-full"><thead><tr><th />{LEVELS.map(([k, l]) => <th key={k} className="font-normal text-mute">{t(l)}</th>)}</tr></thead><tbody>{MODULES.map(([m, l]) => <tr key={m}><td className="py-1">{t(l)}</td>{LEVELS.map(([k, ll]) => { const p = `${m}:${k}`, on = role.permissions.includes(p); return <td key={k} className="text-center"><input type="checkbox" className="size-4 accent-brand" aria-label={`${t(l)} ${t(ll)}`} checked={on} onChange={() => setRole({ ...role, permissions: on ? role.permissions.filter((x: string) => x !== p) : [...role.permissions, p] })} /></td> })}</tr>)}</tbody></table>
+          <Alert error={send.error} /><button className="btn btn-main" disabled={send.isPending}>{t(['حفظ', 'Save'])}</button>
+        </form></Modal>}
+    </>
+  )
+}
+
+export function Settings() {
+  const { data: s, error } = useApi('/settings'), can = useCan(), [saved, setSaved] = useState(false)
+  if (!s) return error ? <Alert error={error} /> : <Loading />
+  const company = ['name', 'tax_number', 'address', 'phone']
+  return (
+    <>
+      <Title sub={<>{t(['العملة الأساسية', 'Base currency'])}: {s.base_currency}</>}>{t(['إعدادات النظام', 'Settings'])}</Title>
+      <section className="card p-5 max-w-2xl"><Form initial={{ ...s.company, ...s }} action="/settings" method="PUT" onDone={() => setSaved(true)} transform={(b) => ({ ...Object.fromEntries(Object.entries(b).filter(([k]) => !company.includes(k))), company: Object.fromEntries(company.map((k) => [k, b[k] ?? ''])) })}
+        fields={[{ key: 'name', label: ['اسم الشركة', 'Company name'], required: true }, { key: 'tax_number', label: ['الرقم الضريبي', 'Tax number'] }, { key: 'address', label: ['العنوان', 'Address'] }, { key: 'phone', label: ['الهاتف', 'Phone'] }, { key: 'po_approval_limit', label: ['حد اعتماد أوامر الشراء', 'Purchase approval limit'], type: 'number', hint: ['0 يعني بلا اعتماد', '0 disables approval'] }, { key: 'price_tolerance_pct', label: ['التفاوت المسموح في سعر المورد %', 'Supplier price tolerance %'], type: 'number' }, { key: 'insurance_employee_pct', label: ['تأمينات الموظف %', 'Employee insurance %'], type: 'number' }, { key: 'insurance_employer_pct', label: ['تأمينات صاحب العمل %', 'Employer insurance %'], type: 'number' }, { key: 'overtime_factor', label: ['معامل العمل الإضافي', 'Overtime factor'], type: 'number' }, { key: 'four_eyes', label: ['الفصل بين المهام: المنشئ لا يعتمد', 'Segregation of duties: creator cannot approve'], type: 'bool' }]} />
+        {saved && <p role="status" className="text-good mt-2">{t(['تم الحفظ', 'Saved'])}</p>}</section>
+      {can('finance:read') && <AccountMap can={can('admin:write')} />}
+    </>
+  )
+}
+function AccountMap({ can }: { can: boolean }) {
+  const { data } = useApi<Row[]>('/account-map'), look = useLookups(), send = useSend()
+  return (
+    <section className="card mt-6"><div className="px-4 py-3 border-b border-line"><h2 className="font-semibold">{t(['ربط الإدارات بالحسابات', 'Account determination'])}</h2><p className="text-mute">{t(['الحساب الذي تُرحّل إليه كل عملية تلقائياً', 'The account each business event posts to'])}</p></div><div className="px-4 pt-2"><Alert error={send.error} /></div>
+      <Table rows={data ?? []} cols={[{ key: 'label', label: ['العملية', 'Event'] }, { key: 'account', label: ['الحساب', 'Account'], render: (r) => can ? <select className="field" aria-label={r.label} value={r.account_id} onChange={(e) => send.mutate({ path: `/account-map/${r.key}`, method: 'PUT', body: { account_id: Number(e.target.value) } })}>{look?.accounts?.filter((a) => !a.is_group).map((a) => <option key={a.id} value={a.id}>{a.code} · {a.name}</option>)}</select> : `${r.code} ${r.account}` }]} /></section>
+  )
+}

@@ -1,0 +1,103 @@
+import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { promisify } from 'node:util'
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { can, fail, list, one, route, zId, zList } from '../core.ts'
+import { db, type Row } from '../db.ts'
+
+const kdf = promisify(scrypt) as (p: string, s: string, n: number) => Promise<Buffer>
+export async function hashPassword(p: string) {
+  const salt = randomBytes(16).toString('hex')
+  return `${salt}:${(await kdf(p, salt, 32)).toString('hex')}`
+}
+async function verify(p: string, stored: string) {
+  const [salt, hash] = stored.split(':') as [string, string]
+  return timingSafeEqual(await kdf(p, salt, 32), Buffer.from(hash, 'hex'))
+}
+const DUMMY = await hashPassword(randomBytes(8).toString('hex')) // unknown e-mails take as long as wrong passwords
+const digest = (t: string) => createHash('sha256').update(t).digest('hex')
+
+export const MODULES = ['finance', 'sales', 'purchase', 'inventory', 'manufacturing', 'hr', 'assets', 'crm', 'projects', 'partners', 'admin'] as const
+const zPerm = z.string().refine((p) => p === '*' || (/^\w+:(read|write|approve)$/.test(p) && MODULES.includes(p.split(':')[0] as any)), 'unknown permission')
+const zPassword = z.string().min(10).max(200)
+
+export function authRoutes(app: FastifyInstance) {
+  app.addHook('onRequest', async (req) => {
+    req.user = null
+    const token = req.cookies?.sid
+    if (!token || !req.url.startsWith('/api')) return
+    const [u] = await db`select u.id, u.name, u.email, r.name as role, r.name_en as role_en, r.permissions from sessions s join users u on u.id = s.user_id join roles r on r.id = u.role_id where s.token_hash = ${digest(token)} and s.expires_at > now() and u.active`
+    req.user = (u as any) ?? null
+  })
+  app.post('/api/auth/login', { schema: { tags: ['Auth'], body: z.object({ email: z.string().max(200), password: z.string().max(200) }) }, config: { rateLimit: { max: Number(process.env.LOGIN_RATE_LIMIT ?? 10), timeWindow: '1 minute' } } }, async (req, reply) => {
+    const { email, password } = req.body as Row
+    const [u] = await db`select * from users where lower(email) = ${email.trim().toLowerCase()} and active`
+    if (!(await verify(password, u?.password_hash ?? DUMMY)) || !u) fail('البريد أو كلمة المرور غير صحيحة', 'Wrong e-mail or password', 401)
+    const token = randomBytes(32).toString('base64url')
+    await db`delete from sessions where expires_at < now()`
+    await db`insert into sessions values (${digest(token)}, ${u!.id}, now() + interval '12 hours')`
+    // SameSite=Strict keeps other sites from sending the cookie, which closes CSRF
+    reply.setCookie('sid', token, { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/', maxAge: 43200 })
+    return { ok: true }
+  })
+  app.post('/api/auth/logout', { schema: { tags: ['Auth'] } }, async (req, reply) => {
+    if (req.cookies.sid) await db`delete from sessions where token_hash = ${digest(req.cookies.sid)}`
+    reply.clearCookie('sid', { path: '/' })
+    return { ok: true }
+  })
+  route(app, { method: 'GET', url: '/auth/me', perm: null, tag: 'Auth', summary: 'Current user' }, async ({ user }) => user)
+  route(app, { method: 'POST', url: '/auth/password', perm: null, tag: 'Auth', summary: 'Change own password', body: z.object({ current: z.string().max(200), next: zPassword }) }, async ({ sql, user, body }) => {
+    const u = await one(sql, sql`select password_hash from users where id = ${user.id}`)
+    if (!(await verify(body.current, u.password_hash))) fail('كلمة المرور الحالية غير صحيحة', 'Current password is wrong')
+    await sql`update users set password_hash = ${await hashPassword(body.next)} where id = ${user.id}`
+    await sql`delete from sessions where user_id = ${user.id}`
+  })
+}
+
+export function adminRoutes(app: FastifyInstance) {
+  const tag = 'Administration', read = 'admin:read', write = 'admin:write'
+  route(app, { method: 'GET', url: '/users', perm: read, tag, summary: 'Users', query: zList }, ({ sql, query }) => list(sql, sql`select u.id, u.name, u.email, u.active, u.role_id, r.name as role from users u join roles r on r.id = u.role_id`, query, { search: ['name', 'email'] }))
+  const zUser = z.object({ name: z.string().trim().min(1).max(200), email: z.email().max(200), role_id: zId, active: z.boolean().default(true) })
+  // someone who is not a full administrator must not be able to mint one
+  const guardRole = async (c: any, roleId: number) => {
+    const r = await one(c.sql, c.sql`select permissions from roles where id = ${roleId}`)
+    if (r.permissions.some((p: string) => !can(c.user, p))) fail('لا يمكنك منح صلاحيات لا تملكها', 'You cannot grant permissions you do not hold', 403)
+  }
+  route(app, { method: 'POST', url: '/users', perm: write, tag, summary: 'Create user', body: zUser.extend({ password: zPassword }) }, async (c) => {
+    await guardRole(c, c.body.role_id)
+    const { password, ...b } = c.body
+    return (await c.sql`insert into users ${c.sql({ ...b, password_hash: await hashPassword(password) })} returning id, name, email`)[0]
+  })
+  route(app, { method: 'PUT', url: '/users/:id', perm: write, tag, summary: 'Update user', body: zUser.extend({ password: zPassword.nullish().or(z.literal('')) }) }, async (c) => {
+    const { password, ...b } = c.body
+    const old = await one(c.sql, c.sql`select * from users where id = ${c.id} for no key update`)
+    await guardRole(c, old.role_id)
+    await guardRole(c, b.role_id)
+    if (c.id === c.user.id && (!b.active || b.role_id !== old.role_id)) fail('لا يمكنك إيقاف حسابك أو تغيير دورك بنفسك', 'You cannot disable yourself or change your own role')
+    await c.sql`update users set ${c.sql({ ...b, ...(password ? { password_hash: await hashPassword(password) } : {}) })} where id = ${c.id}`
+    if (!b.active || password) await c.sql`delete from sessions where user_id = ${c.id}`
+  })
+  route(app, { method: 'GET', url: '/roles', perm: read, tag, summary: 'Roles', query: zList }, ({ sql, query }) => list(sql, sql`select r.*, (select count(*)::int from users where role_id = r.id) as users from roles r`, query, { search: ['name', 'name_en'], order: 'x.id' }))
+  const zRole = z.object({ name: z.string().trim().min(1).max(100), name_en: z.string().trim().min(1).max(100), permissions: z.array(zPerm) })
+  route(app, { method: 'POST', url: '/roles', perm: write, tag, summary: 'Create role', body: zRole }, async (c) => {
+    if (c.body.permissions.some((p) => !can(c.user, p))) fail('لا يمكنك منح صلاحيات لا تملكها', 'You cannot grant permissions you do not hold', 403)
+    return (await c.sql`insert into roles ${c.sql(c.body)} returning *`)[0]
+  })
+  route(app, { method: 'PUT', url: '/roles/:id', perm: write, tag, summary: 'Update role', body: zRole }, async (c) => {
+    const old = await one(c.sql, c.sql`select * from roles where id = ${c.id} for no key update`)
+    if (old.permissions.includes('*')) fail('دور مدير النظام محمي', 'The administrator role is protected', 403)
+    if (c.body.permissions.some((p) => !can(c.user, p))) fail('لا يمكنك منح صلاحيات لا تملكها', 'You cannot grant permissions you do not hold', 403)
+    return (await c.sql`update roles set ${c.sql(c.body)} where id = ${c.id} returning *`)[0]
+  })
+
+  const pct = z.coerce.number().min(0).max(100)
+  const zSettings = z.object({
+    company: z.object({ name: z.string().min(1).max(200), tax_number: z.string().max(50), address: z.string().max(500), phone: z.string().max(50) }),
+    four_eyes: z.boolean(), po_approval_limit: z.coerce.number().min(0), price_tolerance_pct: pct, insurance_employee_pct: pct, insurance_employer_pct: pct, overtime_factor: z.coerce.number().min(1).max(5),
+  }).partial().strict()
+  route(app, { method: 'GET', url: '/settings', perm: read, tag, summary: 'Settings' }, async ({ sql }) => Object.fromEntries((await sql`select * from settings`).map((r) => [r.key, r.value])))
+  route(app, { method: 'PUT', url: '/settings', perm: write, tag, summary: 'Update settings', body: zSettings }, async ({ sql, body }) => {
+    for (const [key, value] of Object.entries(body)) await sql`update settings set value = ${sql.json(value as any)} where key = ${key}`
+  })
+  route(app, { method: 'GET', url: '/audit', perm: read, tag, summary: 'Audit trail', query: zList }, ({ sql, query }) => list(sql, sql`select a.*, u.name as user_name from audit_log a left join users u on u.id = a.user_id`, query, { search: ['table_name', 'row_id', 'user_name', 'action'], filters: ['table_name', 'row_id', 'action'] }))
+}

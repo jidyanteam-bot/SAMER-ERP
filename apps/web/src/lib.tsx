@@ -1,0 +1,66 @@
+import { QueryClient, useMutation, useQuery } from '@tanstack/react-query'
+import { createContext, useContext } from 'react'
+
+export type Row = Record<string, any>
+export type Label = [ar: string, en: string]
+export type Lang = 'ar' | 'en'
+
+export const lang: Lang = localStorage.getItem('lang') === 'en' ? 'en' : 'ar'
+export const setLang = (l: Lang) => { localStorage.setItem('lang', l); location.reload() }
+export const t = (l: Label) => (lang === 'ar' ? l[0] : l[1])
+/** Picks the localized name of a record that carries both. */
+export const nameOf = (r: Row, key = 'name') => (lang === 'en' && r[`${key}_en`]) || r[key]
+
+export class ApiError extends Error { status: number; constructor(m: string, s: number) { super(m); this.status = s } }
+export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const r = await fetch(`/api${path}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) }).catch(() => {
+    throw new ApiError(t(['تعذر الاتصال بالخادم', 'Cannot reach the server']), 0)
+  })
+  const data = await r.json().catch(() => null)
+  if (!r.ok) throw new ApiError(data?.error?.[lang] ?? `HTTP ${r.status}`, r.status)
+  return data
+}
+
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 5_000, retry: (n, e) => n < 2 && (e as ApiError).status === 0 } },
+})
+export const useApi = <T = any,>(path: string | null, opts: Row = {}) => useQuery<T>({ queryKey: [path], queryFn: () => api<T>(path!), enabled: path !== null, ...opts })
+export const useLookups = () => useApi<Record<string, Row[]>>('/lookups', { staleTime: 60_000 }).data
+/** Departments are linked, so any write may change any screen: refresh them all. */
+export const useSend = (onDone?: (r: any) => void) =>
+  useMutation({
+    mutationFn: (v: { path: string; method?: string; body?: unknown }) => api(v.path, v.method ?? 'POST', v.body),
+    onSuccess: (r) => { queryClient.invalidateQueries(); onDone?.(r) },
+  })
+
+export type User = { id: number; name: string; email: string; role: string; permissions: string[] }
+export const UserContext = createContext<User>(null!)
+export function useCan() {
+  const u = useContext(UserContext)
+  return (p?: string) => !p || u.permissions.includes('*') || u.permissions.includes(p)
+}
+
+const nf = (min: number, max: number) => new Intl.NumberFormat('en-US', { minimumFractionDigits: min, maximumFractionDigits: max })
+const f2 = nf(2, 2), f4 = nf(0, 4), f0 = nf(0, 0)
+export const money = (v: any) => (v === null || v === undefined || v === '' ? '—' : f2.format(Number(v)))
+export const qty = (v: any) => (v === null || v === undefined || v === '' ? '—' : f4.format(Number(v)))
+export const whole = (v: any) => f0.format(Number(v ?? 0))
+export const today = () => new Intl.DateTimeFormat('en-CA').format(new Date())
+export const query = (o: Row) => { const s = new URLSearchParams(Object.entries(o).filter(([, v]) => v !== '' && v != null).map(([k, v]) => [k, String(v)])).toString(); return s ? `?${s}` : '' }
+
+export const STATUS: Record<string, [...Label, 'good' | 'warn' | 'bad' | 'mute' | 'brand']> = {
+  draft: ['مسودة', 'Draft', 'mute'], pending: ['بانتظار الاعتماد', 'Awaiting approval', 'warn'], confirmed: ['مؤكد', 'Confirmed', 'brand'], done: ['مكتمل', 'Done', 'good'], cancelled: ['ملغى', 'Cancelled', 'mute'],
+  paid: ['مدفوع', 'Paid', 'good'], partial: ['مدفوع جزئياً', 'Partly paid', 'warn'], open: ['مفتوح', 'Open', 'brand'], overdue: ['متأخر', 'Overdue', 'bad'], posted: ['مرحّل', 'Posted', 'brand'], void: ['ملغى', 'Void', 'bad'],
+  issued: ['تحت التشغيل', 'In progress', 'warn'], active: ['نشط', 'Active', 'good'], left: ['منتهية خدمته', 'Left', 'mute'], disposed: ['مستبعد', 'Disposed', 'mute'], approved: ['معتمد', 'Approved', 'good'], rejected: ['مرفوض', 'Rejected', 'bad'],
+  planned: ['مخطط', 'Planned', 'mute'], todo: ['للتنفيذ', 'To do', 'mute'], doing: ['قيد التنفيذ', 'Doing', 'brand'], review: ['مراجعة', 'Review', 'warn'],
+  new: ['جديدة', 'New', 'mute'], qualified: ['مؤهلة', 'Qualified', 'brand'], proposal: ['عرض سعر', 'Proposal', 'brand'], negotiation: ['تفاوض', 'Negotiation', 'warn'], won: ['مكسوبة', 'Won', 'good'], lost: ['خاسرة', 'Lost', 'bad'],
+}
+export const ENUM: Record<string, Label> = {
+  goods: ['بضاعة', 'Goods'], raw: ['مادة خام', 'Raw material'], finished: ['منتج مصنّع', 'Finished good'], service: ['خدمة', 'Service'],
+  asset: ['أصول', 'Asset'], liability: ['التزامات', 'Liability'], equity: ['حقوق ملكية', 'Equity'], income: ['إيرادات', 'Income'], expense: ['مصروفات', 'Expense'],
+  annual: ['سنوية', 'Annual'], sick: ['مرضية', 'Sick'], unpaid: ['بدون راتب', 'Unpaid'], transfer: ['تحويل', 'Transfer'], cash: ['نقداً', 'Cash'], cheque: ['شيك', 'Cheque'], card: ['بطاقة', 'Card'],
+  adjustment: ['تسوية', 'Adjustment'], count: ['جرد', 'Stock count'], opening: ['رصيد افتتاحي', 'Opening stock'], in: ['قبض', 'Receipt'], out: ['صرف', 'Payment'],
+  manual: ['يدوي', 'Manual'], auto: ['آلي', 'Automatic'], reversal: ['عكسي', 'Reversal'], closing: ['إقفال', 'Closing'], invoice: ['فاتورة', 'Invoice'], credit: ['إشعار', 'Credit note'],
+  buy: ['شراء', 'Buy'], make: ['تصنيع', 'Make'], insert: ['إضافة', 'Create'], update: ['تعديل', 'Update'], delete: ['حذف', 'Delete'],
+  payment: ['مقبوضات ومدفوعات', 'Receipts and payments'], payroll: ['رواتب', 'Payroll'], delivery: ['تسليم', 'Delivery'], receipt: ['استلام', 'Receipt'], sale_return: ['مرتجع مبيعات', 'Sales return'], purchase_return: ['مرتجع مشتريات', 'Purchase return'],
+}

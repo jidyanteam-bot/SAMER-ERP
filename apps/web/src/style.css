@@ -1,0 +1,47 @@
+@import 'tailwindcss';
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+:root {
+  --bg: #f3f5f4; --card: #ffffff; --ink: #17211f; --mute: #5c6a67; --line: #dde3e1; --hover: #eef3f1;
+  --brand: #0f5c58; --brand-ink: #ffffff; --side: #0d3331; --side-ink: #c3d6d3;
+  --good: #006c10; --warn: #8a5a00; --bad: #b3261e; --s1: #257de0; --s2: #f47230; --grid: #e7e7e7;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111615; --card: #191919; --ink: #e9eeec; --mute: #9aa8a4; --line: #2e3735; --hover: #232a28;
+    --brand: #3fa39b; --brand-ink: #06201e; --side: #0b1f1e; --side-ink: #a9bfbb;
+    --good: #53c556; --warn: #f0b84a; --bad: #ff8a80; --s1: #338ced; --s2: #e76624; --grid: #303030;
+  }
+}
+@theme inline {
+  --font-sans: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --color-bg: var(--bg); --color-card: var(--card); --color-ink: var(--ink); --color-mute: var(--mute); --color-line: var(--line); --color-hover: var(--hover);
+  --color-brand: var(--brand); --color-brand-ink: var(--brand-ink); --color-side: var(--side); --color-side-ink: var(--side-ink);
+  --color-good: var(--good); --color-warn: var(--warn); --color-bad: var(--bad); --color-s1: var(--s1); --color-s2: var(--s2); --color-grid: var(--grid);
+}
+@layer base {
+  body { @apply bg-bg text-ink text-sm antialiased; }
+  button, a, input, select, textarea, summary { @apply outline-offset-2 focus-visible:outline-2 outline-brand; }
+  button:not(:disabled), select { cursor: pointer; }
+  dialog { margin: auto; }
+  dialog::backdrop { background: rgb(0 0 0 / .45); }
+}
+@layer components {
+  .btn { @apply inline-flex items-center gap-1.5 rounded-md border border-line bg-card px-3 h-9 font-medium whitespace-nowrap hover:bg-hover disabled:opacity-50; }
+  .btn-main { @apply bg-brand text-brand-ink border-brand hover:bg-brand hover:opacity-90; }
+  .btn-bad { @apply text-bad; }
+  .field { @apply w-full h-9 rounded-md border border-line bg-card px-2.5 text-ink; }
+  textarea.field { @apply h-20 py-2; }
+  .card { @apply bg-card border border-line rounded-lg; }
+  .num { font-variant-numeric: tabular-nums; direction: ltr; unicode-bidi: isolate; }
+  table.grid-table { @apply w-full border-collapse; }
+  .grid-table th { @apply text-start font-medium text-mute px-3 py-2.5 border-b border-line whitespace-nowrap; }
+  .grid-table td { @apply px-3 py-2.5 border-b border-line align-top; }
+  .grid-table tbody tr:last-child td { @apply border-b-0; }
+  .grid-table .end { @apply text-end whitespace-nowrap; }
+}
+@media print {
+  .no-print { display: none !important; }
+  body { background: #fff; color: #000; }
+  .card { border: 0; }
+}

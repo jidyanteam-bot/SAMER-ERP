@@ -1,0 +1,76 @@
+import { existsSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import cookie from '@fastify/cookie'
+import rateLimit from '@fastify/rate-limit'
+import serveStatic from '@fastify/static'
+import swagger from '@fastify/swagger'
+import scalar from '@scalar/fastify-api-reference'
+import Fastify, { type FastifyInstance } from 'fastify'
+import { hasZodFastifySchemaValidationErrors, jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
+import { AppError } from './core.ts'
+import { db } from './db.ts'
+import { adminRoutes, authRoutes } from './modules/admin.ts'
+import { assetRoutes } from './modules/assets.ts'
+import { crmProjectRoutes } from './modules/crm-projects.ts'
+import { financeRoutes } from './modules/finance.ts'
+import { hrRoutes } from './modules/hr.ts'
+import { inventoryRoutes } from './modules/inventory.ts'
+import { manufacturingRoutes } from './modules/manufacturing.ts'
+import { masterRoutes } from './modules/master.ts'
+import { reportRoutes } from './modules/reports.ts'
+import { tradeRoutes } from './modules/trade.ts'
+
+const MESSAGES: [RegExp, string, string][] = [
+  [/ERP_PERIOD_CLOSED: (.*)/, 'الفترة المالية $1 مقفلة', 'Fiscal period $1 is closed'],
+  [/ERP_ACCOUNT_NOT_POSTABLE: (.*)/, 'الحساب $1 لا يقبل الترحيل', 'Account $1 cannot be posted to'],
+  [/ERP_IN_USE: (.*)/, 'لا يمكن تغيير الطبيعة بعد وجود حركات ($1)', 'Cannot change nature: $1'],
+  [/ERP_IMMUTABLE.*/, 'السجلات المرحّلة لا تُعدّل', 'Posted records cannot be changed'],
+  [/ERP_UNBALANCED.*/, 'القيد غير متوازن', 'Entry is out of balance'],
+]
+
+/** Database guard rails surface as readable messages; anything unexpected is logged and hidden. */
+function describe(e: any): [number, string, string] {
+  if (e instanceof AppError) return [e.status, e.ar, e.message]
+  if (hasZodFastifySchemaValidationErrors(e)) {
+    const d = e.validation.map((v) => `${v.instancePath.replace(/^\//, '').replaceAll('/', '.')}: ${v.message}`).join('; ')
+    return [400, `بيانات غير صالحة — ${d}`, `Invalid input — ${d}`]
+  }
+  if (e?.name === 'ZodError') return [400, 'بيانات غير صالحة', 'Invalid input']
+  if (e?.code === 'P0001') for (const [re, ar, en] of MESSAGES) { const m = re.exec(e.message); if (m) return [422, ar.replace('$1', m[1] ?? ''), en.replace('$1', m[1] ?? '')] }
+  if (e?.code === '23505') return [409, `القيمة مستخدمة مسبقاً (${e.constraint_name})`, `Already exists (${e.constraint_name})`]
+  if (e?.code === '23503') return [422, 'مرجع غير موجود', `Referenced record does not exist (${e.constraint_name})`]
+  if (e?.code === '23514') return [422, `قيمة مخالفة للقواعد (${e.constraint_name})`, `Rule violated (${e.constraint_name})`]
+  if (e?.code === '22003') return [422, 'رقم خارج النطاق', 'Number out of range']
+  if (e?.statusCode && e.statusCode < 500) return [e.statusCode, e.statusCode === 429 ? 'محاولات كثيرة، انتظر دقيقة' : 'طلب غير صالح', e.message]
+  return [500, 'خطأ داخلي في الخادم', 'Internal server error']
+}
+
+export async function buildApp(opts: { logger?: boolean } = {}): Promise<FastifyInstance> {
+  const app = Fastify({ logger: opts.logger ?? false, trustProxy: process.env.TRUST_PROXY === 'true', routerOptions: { ignoreTrailingSlash: true } })
+  app.setValidatorCompiler(validatorCompiler)
+  app.setSerializerCompiler(serializerCompiler)
+  app.setErrorHandler((e, req, reply) => {
+    const [status, ar, en] = describe(e)
+    if (status >= 500) req.log.error(e)
+    reply.status(status).send({ error: { ar, en } })
+  })
+  app.decorateRequest('user', null)
+  app.addHook('onSend', async (_req, reply) => {
+    reply.headers({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' })
+  })
+  await app.register(cookie)
+  await app.register(rateLimit, { global: false })
+  await app.register(swagger, { openapi: { info: { title: 'Nasaq ERP API', version: '0.1.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(scalar, { routePrefix: '/docs' })
+  await app.register(async (api) => {
+    for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, financeRoutes, inventoryRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes]) r(api)
+    api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
+  })
+  const web = process.env.WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url))
+  if (existsSync(web)) await app.register(serveStatic, { root: web })
+  app.setNotFoundHandler((req, reply) => {
+    if (existsSync(web) && req.method === 'GET' && !req.url.startsWith('/api')) return reply.sendFile('index.html') // SPA routes
+    reply.status(404).send({ error: { ar: 'المسار غير موجود', en: 'Not found' } })
+  })
+  return app
+}

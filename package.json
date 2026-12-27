@@ -1,0 +1,18 @@
+{
+  "name": "nasaq-erp",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "type": "module",
+  "workspaces": ["apps/*"],
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "dev": "npm run dev -w @nasaq/api & npm run dev -w @nasaq/web; wait",
+    "build": "npm run build -w @nasaq/web",
+    "start": "npm start -w @nasaq/api",
+    "db:migrate": "npm run migrate -w @nasaq/api",
+    "db:demo": "npm run demo -w @nasaq/api",
+    "typecheck": "npm run typecheck --workspaces",
+    "test": "npm test -w @nasaq/api"
+  }
+}

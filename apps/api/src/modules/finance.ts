@@ -1,0 +1,143 @@
+import type { FastifyInstance } from 'fastify'
+import { z } from 'zod'
+import { D, fail, list, monthEnd, need, nextNumber, one, r2, route, sum, today, zAmount, zDate, zId, zList, zMoney, zRate, type Ctx } from '../core.ts'
+import type { Row, Tx } from '../db.ts'
+import { assertBank, assertFreeAccounts, post, reverse, type Line } from '../ledger.ts'
+import { fxRate, settle } from './trade.ts'
+
+const zJournal = z.object({
+  date: zDate.default(today), memo: z.string().trim().min(1).max(500),
+  lines: z.array(z.object({ account_id: zId, debit: zMoney.default('0'), credit: zMoney.default('0'), partner_id: zId.nullish(), cost_center_id: zId.nullish(), project_id: zId.nullish(), memo: z.string().max(500).nullish() })).min(2).max(500),
+})
+const zPayment = z.object({
+  direction: z.enum(['in', 'out']), partner_id: zId, date: zDate.default(today), bank_account_id: zId, currency: z.string().length(3), rate: zRate.nullish(),
+  amount: zAmount, method: z.enum(['transfer', 'cash', 'cheque', 'card']).default('transfer'), reference: z.string().max(200).nullish(),
+  allocations: z.array(z.object({ invoice_id: zId, amount: zAmount })).optional(),
+})
+
+async function pay(ctx: Ctx, b: z.output<typeof zPayment>) {
+  const { sql, user } = ctx
+  await assertBank(sql, b.bank_account_id)
+  await sql`select 1 from partners where id = ${b.partner_id} for no key update`
+  // money in settles customer invoices and supplier credits; money out the opposite
+  const open = await sql`select * from invoices where partner_id = ${b.partner_id} and currency = ${b.currency} and settled < total
+    and (side, kind) in ${b.direction === 'in' ? sql`(('sale','invoice'),('purchase','credit'))` : sql`(('purchase','invoice'),('sale','credit'))`} order by due_date, id for no key update`
+  let allocations = b.allocations
+  if (!allocations) { // oldest first
+    let left = D(b.amount)
+    allocations = []
+    for (const i of open) {
+      if (left.lte(0)) break
+      const due = D(i.total).minus(i.settled), take = left.lt(due) ? left : due
+      allocations.push({ invoice_id: i.id, amount: take.toFixed(2) })
+      left = left.minus(take)
+    }
+    if (left.gt(0)) fail(`المبلغ يزيد عن المستحق بمقدار ${left}`, `Amount exceeds what is due by ${left}`)
+  }
+  if (!sum(allocations.map((a) => a.amount)).eq(b.amount)) fail('مجموع التوزيع لا يساوي مبلغ الدفعة', 'Allocations do not add up to the payment amount')
+  if (new Set(allocations.map((a) => a.invoice_id)).size !== allocations.length) fail('فاتورة مكررة في التوزيع', 'Duplicate invoice in allocations')
+
+  const rate = await fxRate(sql, b.currency, b.rate)
+  const cash = r2(D(b.amount).times(rate))
+  if (cash.lte(0)) fail('قيمة الدفعة بالعملة الأساسية صفر', 'Payment is worth nothing in base currency')
+  const [p] = await sql`insert into payments ${sql({ number: await nextNumber(sql, b.direction === 'in' ? 'RCT' : 'PAY', b.date), direction: b.direction, partner_id: b.partner_id, date: b.date, bank_account_id: b.bank_account_id, currency: b.currency, rate, amount: b.amount, base_amount: cash.toFixed(2), method: b.method, reference: b.reference ?? null, created_by: user.id })} returning *`
+  const s = b.direction === 'in' ? 1 : -1
+  const gl: Line[] = [{ account: b.bank_account_id, amount: cash.times(s) }]
+  let relieved = D(0)
+  for (const a of allocations) {
+    const i = open.find((x) => x.id === a.invoice_id) ?? fail('الفاتورة غير مفتوحة لهذا الطرف أو بعملة أخرى', 'Invoice is not open for this partner in this currency')
+    if (b.date < i.date) fail(`تاريخ الدفعة قبل تاريخ الفاتورة ${i.number}`, `Payment date is before invoice ${i.number}`)
+    const base = await settle(sql, i.id, a.amount)
+    await sql`insert into payment_allocations ${sql({ payment_id: p!.id, invoice_id: i.id, amount: a.amount, base_amount: base.toFixed(2) })}`
+    gl.push({ account: i.side === 'sale' ? 'receivable' : 'payable', amount: base.times(-s), partner: b.partner_id })
+    relieved = relieved.plus(base)
+  }
+  gl.push({ account: 'fx_difference', amount: relieved.minus(cash).times(s) })
+  await post(ctx, { date: b.date, memo: `${b.direction === 'in' ? 'سند قبض' : 'سند صرف'} ${p!.number}`, source: ['payment', p!.id], lines: gl })
+  return p!
+}
+
+export function financeRoutes(app: FastifyInstance) {
+  const tag = 'Finance'
+  // ── Journal ──
+  const entries = (sql: Tx) => sql`select e.*, u.name as creator, (select sum(debit) from journal_lines where entry_id = e.id) as total, r.number as reversed_by
+    from journal_entries e left join users u on u.id = e.created_by left join journal_entries r on r.reverses_id = e.id`
+  route(app, { method: 'GET', url: '/journal', perm: 'finance:read', tag, summary: 'Journal entries', query: zList }, ({ sql, query }) => list(sql, entries(sql), query, { search: ['number', 'memo'], filters: ['kind', 'source_type'], order: 'x.id desc' }))
+  route(app, { method: 'GET', url: '/journal/:id', perm: 'finance:read', tag, summary: 'Journal entry' }, async ({ sql, id }) => ({
+    ...(await one(sql, sql`select * from (${entries(sql)}) x where id = ${id}`)),
+    lines: await sql`select l.*, a.code, a.name as account, a.name_en as account_en, p.name as partner, c.name as cost_center, j.name as project from journal_lines l join accounts a on a.id = l.account_id
+      left join partners p on p.id = l.partner_id left join cost_centers c on c.id = l.cost_center_id left join projects j on j.id = l.project_id where entry_id = ${id} order by l.id`,
+  }))
+  route(app, { method: 'POST', url: '/journal', perm: 'finance:write', tag, summary: 'Post a manual entry', body: zJournal }, async (c) => {
+    const { body: b } = c
+    for (const l of b.lines) if (D(l.debit).isZero() === D(l.credit).isZero()) fail('كل سطر يجب أن يكون مديناً أو دائناً فقط', 'Each line must be either a debit or a credit')
+    await assertFreeAccounts(c.sql, b.lines.map((l) => l.account_id))
+    return post(c, { date: b.date, memo: b.memo, kind: 'manual', lines: b.lines.map((l) => ({ account: l.account_id, amount: D(l.debit).minus(l.credit), partner: l.partner_id, cc: l.cost_center_id, project: l.project_id, memo: l.memo })) })
+  })
+  route(app, { method: 'POST', url: '/journal/:id/reverse', perm: 'finance:approve', tag, summary: 'Reverse a manual entry', body: z.object({ date: zDate.default(today) }) }, async (c) => {
+    const e = await one(c.sql, c.sql`select * from (${entries(c.sql)}) x where id = ${c.id}`)
+    if (e.kind !== 'manual') fail('القيود الآلية تُعكس من مستندها الأصلي', 'Automatic entries are reversed from their source document')
+    if (e.reversed_by) fail(`سبق عكس القيد بالقيد ${e.reversed_by}`, `Already reversed by ${e.reversed_by}`)
+    return reverse(c, c.id, c.body.date, `عكس ${e.number}: ${e.memo}`)
+  })
+
+  // ── Payments ──
+  const payments = (sql: Tx) => sql`select p.*, x.name as partner, a.name as bank from payments p join partners x on x.id = p.partner_id join accounts a on a.id = p.bank_account_id`
+  route(app, { method: 'GET', url: '/payments', perm: 'finance:read', tag, summary: 'Receipts and payments', query: zList }, ({ sql, query }) => list(sql, payments(sql), query, { search: ['number', 'partner', 'reference'], filters: ['direction', 'status', 'partner_id'] }))
+  route(app, { method: 'GET', url: '/payments/:id', perm: 'finance:read', tag, summary: 'Payment details' }, async ({ sql, id }) => ({
+    ...(await one(sql, sql`select * from (${payments(sql)}) x where id = ${id}`)),
+    allocations: await sql`select a.*, i.number from payment_allocations a join invoices i on i.id = a.invoice_id where payment_id = ${id}`,
+  }))
+  route(app, { method: 'GET', url: '/open-items', perm: 'finance:read', tag, summary: 'Open invoices of a partner', query: z.object({ partner_id: zId }) }, ({ sql, query }) =>
+    sql`select id, number, side, kind, date, due_date, currency, total, total - settled as open, case when (side = 'sale') = (kind = 'invoice') then 'in' else 'out' end as direction from invoices where partner_id = ${query.partner_id} and settled < total order by due_date, id`)
+  route(app, { method: 'POST', url: '/payments', perm: 'finance:write', tag, summary: 'Record a receipt or payment', body: zPayment }, (c) => pay(c, c.body))
+  route(app, { method: 'POST', url: '/payments/:id/void', perm: 'finance:approve', tag, summary: 'Void a payment', body: z.object({ date: zDate.default(today) }) }, async (c) => {
+    const { sql, id } = c
+    const p = await one(sql, sql`select * from payments where id = ${id} for no key update`)
+    if (p.status !== 'posted') fail('الدفعة ملغاة مسبقاً', 'Payment is already void')
+    if (c.body.date < p.date) fail('تاريخ الإلغاء قبل تاريخ الدفعة', 'Void date is before the payment date')
+    await sql`update invoices i set settled = settled - a.amount, settled_base = settled_base - a.base_amount from payment_allocations a where a.payment_id = ${id} and i.id = a.invoice_id`
+    const e = await one(sql, sql`select id from journal_entries where source_type = 'payment' and source_id = ${id} and kind = 'auto'`)
+    await reverse(c, e.id, c.body.date, `إلغاء ${p.number}`)
+    return (await sql`update payments set status = 'void' where id = ${id} returning *`)[0]
+  })
+
+  // ── Periods ──
+  route(app, { method: 'GET', url: '/periods', perm: 'finance:read', tag, summary: 'Fiscal periods of a year', query: z.object({ year: z.coerce.number().int().min(2000).max(2100) }) }, ({ sql, query }) =>
+    sql`select ${query.year}::int as year, m as month, p.closed_at, u.name as closed_by, (select count(*)::int from journal_entries where extract(year from date) = ${query.year} and extract(month from date) = m) as entries
+      from generate_series(1, 12) m left join periods p on p.year = ${query.year} and p.month = m left join users u on u.id = p.closed_by order by m`)
+  const zPeriod = z.object({ year: z.coerce.number().int().min(2000).max(2100), month: z.coerce.number().int().min(1).max(12) })
+  route(app, { method: 'POST', url: '/periods/close', perm: 'finance:approve', tag, summary: 'Close a month', body: zPeriod }, async (c) => closeMonth(c, c.body.year, c.body.month))
+  route(app, { method: 'POST', url: '/periods/reopen', perm: 'finance:approve', tag, summary: 'Reopen a month', body: zPeriod }, async ({ sql, body, user }) => {
+    need(user, 'admin:write')
+    await sql`delete from periods where year = ${body.year} and month = ${body.month}`
+  })
+  route(app, { method: 'POST', url: '/periods/close-year', perm: 'finance:approve', tag, summary: 'Year-end: move profit to retained earnings and lock the year', body: z.object({ year: z.coerce.number().int().min(2000).max(2100) }) }, async (c) => {
+    const { sql, body: { year } } = c
+    const end = monthEnd(year, 12)
+    if (end > today()) fail('لم تنتهِ السنة بعد', 'The year is not over yet')
+    for (let m = 1; m <= 12; m++) await sql`select pg_advisory_xact_lock(4711, ${year * 100 + m}::int)`
+    // balances since inception net of earlier closings: a re-run after reopening only moves the difference
+    const rows = await sql`select l.account_id, sum(l.debit - l.credit) as bal from journal_lines l join journal_entries e on e.id = l.entry_id join accounts a on a.id = l.account_id
+      where a.type in ('income','expense') and e.date <= ${end} group by l.account_id having sum(l.debit - l.credit) <> 0`
+    const entry = rows.length ? await post(c, { date: end, memo: `إقفال سنة ${year}`, kind: 'closing', lines: [...rows.map((r) => ({ account: r.account_id as number, amount: D(r.bal).neg() })), { account: 'retained_earnings', amount: sum(rows.map((r) => r.bal)) }] }) : null
+    for (let m = 1; m <= 12; m++) await sql`insert into periods (year, month, closed_by) values (${year}, ${m}, ${c.user.id}) on conflict do nothing`
+    return entry
+  })
+
+  // ── Account determination ──
+  route(app, { method: 'GET', url: '/account-map', perm: 'finance:read', tag, summary: 'Which account each business event posts to' }, ({ sql }) => sql`select m.*, a.code, a.name as account from account_map m join accounts a on a.id = m.account_id order by a.code`)
+  route(app, { method: 'PUT', url: '/account-map/:key', perm: 'admin:write', tag, summary: 'Change account determination', body: z.object({ account_id: zId }) }, async ({ sql, params, body }) => {
+    const m = await one(sql, sql`select m.*, a.type, a.is_control from account_map m join accounts a on a.id = m.account_id where key = ${params.key} for no key update of m`)
+    const n = await one(sql, sql`select * from accounts where id = ${body.account_id}`)
+    if (n.is_group || !n.active || n.type !== m.type || n.is_control !== m.is_control) fail('الحساب البديل يجب أن يكون من نفس الطبيعة', 'The replacement account must be of the same nature')
+    const [b] = await sql`select coalesce(sum(debit - credit), 0) as b from journal_lines where account_id = ${m.account_id}`
+    if (m.is_control && !D(b!.b).isZero()) fail('للحساب الحالي رصيد؛ لا يمكن تغييره', 'The current account carries a balance and cannot be replaced')
+    return (await sql`update account_map set account_id = ${body.account_id} where key = ${params.key} returning *`)[0]
+  })
+}
+
+async function closeMonth({ sql, user }: Ctx, year: number, month: number): Promise<Row | undefined> {
+  await sql`select pg_advisory_xact_lock(4711, ${year * 100 + month}::int)`
+  return (await sql`insert into periods (year, month, closed_by) values (${year}, ${month}, ${user.id}) on conflict do nothing returning *`)[0]
+}
