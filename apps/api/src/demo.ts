@@ -37,7 +37,7 @@ const months = [5, 4, 3, 2, 1, 0].map((k) => { const d = new Date(Date.UTC(Y, M 
 const start = monthStart(...months[0]!)
 const cap = (d: string) => (d > today() ? today() : d)
 
-await a('PUT', '/settings', { company: { name: 'شركة نسق للأثاث (بيانات تجريبية)', tax_number: '300000000000003', address: 'الرياض', phone: '0110000000' } })
+await a('PUT', '/settings', { company: { name: 'شركة الأثاث الحديث (بيانات تجريبية)', tax_number: '300000000000003', address: 'الرياض', phone: '0110000000' } })
 await a('POST', '/currencies', { code: 'USD', name: 'دولار أمريكي', rate: 3.75 })
 await a('POST', '/currencies', { code: 'EUR', name: 'يورو', rate: 4.1 })
 const cc: number[] = []

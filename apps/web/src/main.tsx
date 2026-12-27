@@ -39,7 +39,7 @@ function Login() {
         const f = new FormData(e.currentTarget)
         try { await api('/auth/login', 'POST', { email: f.get('email'), password: f.get('password') }); queryClient.clear(); await queryClient.invalidateQueries(); location.reload() } catch (x) { setError(x) } finally { setBusy(false) }
       }}>
-        <div className="flex items-center gap-3"><img src="/icon.svg" alt="" className="size-10" /><h1 className="text-xl font-semibold">{t(['نسق ERP', 'Nasaq ERP'])}</h1></div>
+        <div className="flex items-center gap-3"><img src="/icon.svg" alt="" className="size-10" /><h1 className="text-xl font-semibold">{t(['SS ERP', 'SS ERP'])}</h1></div>
         <label className="block"><span className="text-mute">{t(['البريد الإلكتروني', 'E-mail'])}</span><input name="email" type="email" dir="ltr" required autoFocus autoComplete="username" className="field mt-1" /></label>
         <label className="block"><span className="text-mute">{t(['كلمة المرور', 'Password'])}</span><input name="password" type="password" dir="ltr" required autoComplete="current-password" className="field mt-1" /></label>
         <Alert error={error} />
@@ -56,9 +56,9 @@ function Shell({ user }: { user: User }) {
   const link = ({ isActive }: { isActive: boolean }) => `block rounded-md px-3 py-1.5 ${isActive ? 'bg-white/15 text-white font-medium' : 'hover:bg-white/8'}`
   return (
     <div className="min-h-dvh lg:flex print:block">
-      <header className="no-print lg:hidden sticky top-0 z-30 flex items-center gap-3 bg-side text-white px-4 h-13"><button aria-label={t(['القائمة', 'Menu'])} aria-expanded={open} onClick={() => setOpen(!open)}><Menu /></button><span className="font-semibold">{t(['نسق ERP', 'Nasaq ERP'])}</span></header>
+      <header className="no-print lg:hidden sticky top-0 z-30 flex items-center gap-3 bg-side text-white px-4 h-13"><button aria-label={t(['القائمة', 'Menu'])} aria-expanded={open} onClick={() => setOpen(!open)}><Menu /></button><span className="font-semibold">{t(['SS ERP', 'SS ERP'])}</span></header>
       <nav aria-label={t(['القائمة الرئيسية', 'Main menu'])} className={`no-print ${open ? 'flex' : 'hidden'} lg:flex flex-col fixed lg:sticky top-13 lg:top-0 z-30 w-full lg:w-60 shrink-0 h-[calc(100dvh-3.25rem)] lg:h-dvh overflow-y-auto bg-side text-side-ink p-3`}>
-        <div className="hidden lg:flex items-center gap-2.5 px-2 pt-1 pb-4 text-white"><img src="/icon.svg" alt="" className="size-8" /><span className="text-base font-semibold">{t(['نسق ERP', 'Nasaq ERP'])}</span></div>
+        <div className="hidden lg:flex items-center gap-2.5 px-2 pt-1 pb-4 text-white"><img src="/icon.svg" alt="" className="size-8" /><span className="text-base font-semibold">{t(['SS ERP', 'SS ERP'])}</span></div>
         <NavLink to="/" end className={link}><span className="flex items-center gap-2"><LayoutDashboard size={17} />{t(['لوحة المتابعة', 'Dashboard'])}</span></NavLink>
         {NAV.map(([label, Icon, items]) => {
           const seen = items.filter(([, p]) => can(p))

@@ -1,4 +1,4 @@
--- Nasaq ERP schema.
+-- SS ERP schema.
 -- Conventions: money = numeric(18,2) in company currency unless noted; quantities = numeric(18,4).
 -- Rules that must never be broken (balanced entries, closed periods, immutability, no negative
 -- stock) live in the database so that no application bug can bypass them.
