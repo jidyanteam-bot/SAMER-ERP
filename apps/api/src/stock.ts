@@ -1,6 +1,8 @@
-import { D, fail, prorate, r2, type Ctx, type Num } from './core.ts'
+import { D, fail, prorate, r2, sum, type Ctx, type Num } from './core.ts'
+import type { Row, Tx } from './db.ts'
 import type { Decimal } from 'decimal.js'
 
+export type LotQty = { lot_id: number; qty: Num }
 type Move = { product: number; warehouse: number; date: string; source: [string, number] }
 
 /** Lock balance rows in a fixed order so that concurrent documents queue up instead of deadlocking. */
@@ -11,24 +13,107 @@ export async function lockStock({ sql }: Ctx, products: number[], warehouses: nu
   for (const p of pairs) await sql`select 1 from stock_balances where product_id = ${p.product_id} and warehouse_id = ${p.warehouse_id} for no key update`
 }
 
-async function record({ sql, user }: Ctx, m: Move, qty: Decimal, value: Decimal) {
+async function record({ sql, user }: Ctx, m: Move, qty: Decimal, value: Decimal, lots: LotQty[]) {
   await sql`update stock_balances set qty = qty + ${qty.toString()}, value = value + ${value.toString()} where product_id = ${m.product} and warehouse_id = ${m.warehouse}`
-  await sql`insert into stock_moves ${sql({ date: m.date, product_id: m.product, warehouse_id: m.warehouse, qty: qty.toString(), value: value.toString(), source_type: m.source[0], source_id: m.source[1], created_by: user.id })}`
+  const [move] = await sql`insert into stock_moves ${sql({ date: m.date, product_id: m.product, warehouse_id: m.warehouse, qty: qty.toString(), value: value.toString(), source_type: m.source[0], source_id: m.source[1], created_by: user.id })} returning id`
+  // lot rows are protected by the balance row of the same product and site, which the caller has locked
+  for (const l of lots) {
+    const q = D(l.qty).times(qty.s).toString()
+    await sql`insert into lot_balances (lot_id, warehouse_id) values (${l.lot_id}, ${m.warehouse}) on conflict do nothing`
+    await sql`update lot_balances set qty = qty + ${q} where lot_id = ${l.lot_id} and warehouse_id = ${m.warehouse}`
+    await sql`insert into lot_moves (move_id, lot_id, qty) values (${move!.id}, ${l.lot_id}, ${q})`
+  }
 }
 
-export async function stockIn(ctx: Ctx, m: Move & { qty: Num; value: Num }) {
-  await record(ctx, m, D(m.qty), r2(m.value))
+/** Finds or creates a batch. The same batch number can never carry two expiry dates. */
+export async function lotFor(sql: Tx, product: number, code: string, expiry?: string | null): Promise<Row> {
+  await sql`insert into lots (product_id, code, expiry_date) values (${product}, ${code}, ${expiry ?? null}) on conflict (product_id, code) do nothing`
+  const [l] = await sql`select * from lots where product_id = ${product} and code = ${code}`
+  if (expiry && l!.expiry_date !== expiry) fail(`التشغيلة ${code} مسجلة بتاريخ صلاحية آخر: ${l!.expiry_date ?? '—'}`, `Batch ${code} is already recorded with expiry ${l!.expiry_date ?? '—'}`)
+  return l!
 }
 
-/** Issues at moving-average cost and returns the exact value taken out. Emptying a bin takes its whole value. */
-export async function stockOut(ctx: Ctx, m: Move & { qty: Num }): Promise<Decimal> {
-  const [b] = await ctx.sql`select b.qty, b.value, p.name, p.sku, w.name as warehouse from stock_balances b join products p on p.id = b.product_id join warehouses w on w.id = b.warehouse_id
+export async function stockIn(ctx: Ctx, m: Move & { qty: Num; value: Num; lots?: LotQty[] }) {
+  const [p] = await ctx.sql`select sku, name, track_lots from products where id = ${m.product}`
+  if (p!.track_lots && !sum((m.lots ?? []).map((l) => l.qty)).eq(m.qty)) fail(`${p!.sku} ${p!.name}: حدّد تشغيلات تساوي الكمية ${D(m.qty)}`, `${p!.sku}: batches must add up to the quantity ${D(m.qty)}`)
+  await record(ctx, m, D(m.qty), r2(m.value), p!.track_lots ? m.lots! : [])
+}
+
+type Out = Move & {
+  qty: Num
+  own?: Num // part of the stock already allocated to the demand being served
+  wave?: number // the wave whose picks are being shipped
+  lots?: LotQty[] // exact batches; otherwise first-expired-first-out
+  prefer?: number[] // batches to take first when available
+  expired?: boolean // write-offs and moves may take expired batches, sales and production may not
+}
+
+/** Issues at moving-average cost. Emptying a site takes its whole value, so no cent is ever stranded. */
+export async function issue(ctx: Ctx, m: Out): Promise<{ value: Decimal; lots: LotQty[] }> {
+  const { sql } = ctx
+  const [b] = await sql`select b.qty, b.value, p.name, p.sku, p.track_lots, w.name as warehouse,
+    coalesce((select sum(qty) from allocations a where a.product_id = b.product_id and a.warehouse_id = b.warehouse_id), 0) as allocated
+    from stock_balances b join products p on p.id = b.product_id join warehouses w on w.id = b.warehouse_id
     where b.product_id = ${m.product} and b.warehouse_id = ${m.warehouse}`
   if (!b || D(b.qty).lt(m.qty)) {
-    const [p] = b ? [b] : await ctx.sql`select sku, name from products where id = ${m.product}`
+    const [p] = b ? [b] : await sql`select sku, name from products where id = ${m.product}`
     fail(`الرصيد غير كافٍ: ${p?.sku} ${p?.name} — المتاح ${D(b?.qty)}، المطلوب ${D(m.qty)}`, `Insufficient stock: ${p?.sku} — available ${D(b?.qty)}, required ${D(m.qty)}`)
   }
+  const others = D(b!.allocated).minus(m.own ?? 0), free = D(b!.qty).minus(others)
+  if (free.lt(m.qty)) fail(`${b!.sku} ${b!.name}: ‏${others} مخصصة لطلبات أخرى، والمتاح ${free}. ألغِ التخصيص أولاً`, `${b!.sku}: ${others} is allocated to other demand, only ${free} is free. Release the allocation first`)
+  const lots = b!.track_lots ? await pickLots(ctx, m, b!) : []
   const value = prorate(b!.value, m.qty, b!.qty)
-  await record(ctx, m, D(m.qty).neg(), value.neg())
-  return value
+  await record(ctx, m, D(m.qty).neg(), value.neg(), lots)
+  return { value, lots }
+}
+export const stockOut = async (ctx: Ctx, m: Out) => (await issue(ctx, m)).value
+
+/** Batches with free quantity at a site, first to expire first. Quantities held by open waves are not free. */
+export const freeLots = (sql: Tx, product: number, warehouse: number, o: { date?: string; wave?: number } = {}) => sql`
+  select l.id, l.code, l.expiry_date, b.qty - coalesce((select sum(wl.qty) from wave_lines wl join waves w on w.id = wl.wave_id
+    where wl.lot_id = l.id and w.warehouse_id = b.warehouse_id and w.status = 'open' and w.id <> ${o.wave ?? 0}), 0) as qty
+  from lot_balances b join lots l on l.id = b.lot_id where l.product_id = ${product} and b.warehouse_id = ${warehouse} and b.qty > 0
+  ${o.date ? sql`and (l.expiry_date is null or l.expiry_date >= ${o.date})` : sql``} order by l.expiry_date nulls last, l.id`
+
+async function pickLots({ sql }: Ctx, m: Out, p: Row): Promise<LotQty[]> {
+  const rows = await freeLots(sql, m.product, m.warehouse, { date: m.expired ? undefined : m.date, wave: m.wave })
+  if (m.lots) {
+    if (!sum(m.lots.map((l) => l.qty)).eq(m.qty)) fail(`${p.sku}: مجموع التشغيلات لا يساوي الكمية`, `${p.sku}: batches do not add up to the quantity`)
+    for (const l of m.lots) {
+      const r = rows.find((x) => x.id === l.lot_id)
+      if (!r || D(r.qty).lt(l.qty)) fail(`${p.sku} ${p.name}: التشغيلة المحددة غير متاحة بهذه الكمية أو منتهية الصلاحية`, `${p.sku}: the chosen batch is expired or lacks free quantity`)
+    }
+    return m.lots
+  }
+  if (m.prefer) rows.sort((a, b) => Number(m.prefer!.includes(b.id)) - Number(m.prefer!.includes(a.id)))
+  const out = takeLots(rows, m.qty)
+  return out ?? fail(`${p.sku} ${p.name}: الكمية الصالحة وغير المحجوزة ${sum(rows.map((r) => r.qty))} فقط`, `${p.sku}: only ${sum(rows.map((r) => r.qty))} is unexpired and free`)
+}
+export function takeLots(rows: readonly Row[], qty: Num): LotQty[] | null {
+  let need = D(qty)
+  const out: LotQty[] = []
+  for (const r of rows) {
+    const q = need.lt(r.qty) ? need : D(r.qty)
+    if (q.lte(0)) continue
+    out.push({ lot_id: r.lot_id ?? r.id, qty: q.toString() })
+    need = need.minus(q)
+  }
+  return need.isZero() ? out : null
+}
+
+/** Moves goods between sites with their cost and batches; same GL account on both ends. */
+export async function relocate(ctx: Ctx, m: Out & { to: number }) {
+  const r = await issue(ctx, m)
+  await stockIn(ctx, { product: m.product, warehouse: m.to, date: m.date, source: m.source, qty: m.qty, value: r.value, lots: r.lots })
+  return r
+}
+
+// ── System sites, created when first needed ──
+export async function transitSite(sql: Tx): Promise<number> {
+  await sql`insert into warehouses (code, name, kind) values ('SYS-TRANSIT', 'بضاعة بالطريق', 'transit') on conflict (kind) where kind = 'transit' do nothing`
+  return (await sql`select id from warehouses where kind = 'transit'`)[0]!.id
+}
+export async function blockedSite(sql: Tx, site: number): Promise<number> {
+  await sql`insert into warehouses (code, name, kind, parent_id) select code || '-BLK', name || ' – محجوز (تالف/منتهي)', 'blocked', id from warehouses where id = ${site} on conflict (parent_id) where kind = 'blocked' do nothing`
+  return (await sql`select id from warehouses where parent_id = ${site} and kind = 'blocked'`)[0]!.id
 }

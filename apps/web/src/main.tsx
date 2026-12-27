@@ -3,13 +3,14 @@ import '@fontsource/ibm-plex-sans-arabic/500.css'
 import '@fontsource/ibm-plex-sans-arabic/600.css'
 import './style.css'
 import { QueryClientProvider } from '@tanstack/react-query'
-import { Boxes, Building2, Factory, Handshake, Languages, LayoutDashboard, LogOut, Menu, Settings as Cog, ShoppingBag, ShoppingCart, Users as People, Wallet, Wrench, type LucideIcon } from 'lucide-react'
+import { Boxes, Building2, Factory, Handshake, Languages, LayoutDashboard, LogOut, Menu, Settings as Cog, ShoppingBag, ShoppingCart, Truck, Users as People, Wallet, Wrench, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router'
 import { ApiError, UserContext, android, api, lang, nameOf, queryClient, setLang, t, useApi, useCan, type Label, type User } from './lib.tsx'
 import { Invoice, Journal, Mrp, Order, Payments, Payroll, Production, Settings, Users } from './pages/documents.tsx'
 import { Dashboard, Integrity, Periods, REPORTS, ReportPage } from './pages/reports.tsx'
+import { Allocation, Analysis, Distribution, Lot, Planning, Requisition, Scan, Transfer, Wave } from './pages/supply.tsx'
 import { resources } from './resources.tsx'
 import { Alert, Loading, ResourcePage } from './ui.tsx'
 
@@ -20,8 +21,9 @@ type Item = [path: string, perm: string, label?: Label]
 const NAV: [Label, LucideIcon, Item[]][] = [
   [['المبيعات', 'Sales'], ShoppingBag, [['sales/orders', 'sales:read'], ['sales/invoices', 'sales:read'], ['customers', 'partners:read']]],
   [['علاقات العملاء', 'CRM'], Handshake, [['opportunities', 'crm:read']]],
-  [['المشتريات', 'Purchasing'], ShoppingCart, [['purchases/orders', 'purchase:read'], ['purchases/invoices', 'purchase:read'], ['suppliers', 'partners:read']]],
-  [['المخزون', 'Inventory'], Boxes, [['products', 'inventory:read'], ['stock', 'inventory:read'], ['moves', 'inventory:read'], ['stock-docs', 'inventory:read'], ['warehouses', 'inventory:read']]],
+  [['المشتريات', 'Purchasing'], ShoppingCart, [['requisitions', 'purchase:read'], ['purchases/orders', 'purchase:read'], ['purchases/invoices', 'purchase:read'], ['suppliers', 'partners:read'], ['analysis/suppliers', 'purchase:read', ['تقييم الموردين', 'Supplier scorecard']]]],
+  [['المخزون', 'Inventory'], Boxes, [['products', 'inventory:read'], ['stock', 'inventory:read'], ['moves', 'inventory:read'], ['stock-docs', 'inventory:read'], ['lots', 'inventory:read'], ['kd', 'inventory:read'], ['barcodes', 'inventory:read'], ['site-products', 'inventory:read'], ['analysis/abc', 'inventory:read', ['تصنيف ABC / XYZ', 'ABC / XYZ analysis']]]],
+  [['سلسلة الإمداد', 'Supply chain'], Truck, [['planning', 'inventory:read', ['تخطيط التجديد', 'Replenishment planning']], ['transfers', 'inventory:read'], ['allocation', 'inventory:read', ['تخصيص المخزون', 'Stock allocation']], ['waves', 'inventory:read'], ['distribution', 'inventory:read', ['توزيع على الفروع', 'Store distribution']], ['scan', 'inventory:read', ['إدخال بالباركود', 'Barcode entry']], ['warehouses', 'inventory:read']]],
   [['التصنيع', 'Manufacturing'], Factory, [['production', 'manufacturing:read'], ['mrp', 'manufacturing:read', ['تخطيط الاحتياجات', 'Planning (MRP)']], ['boms', 'manufacturing:read'], ['work-centers', 'manufacturing:read']]],
   [['المالية', 'Finance'], Wallet, [['journal', 'finance:read'], ['payments', 'finance:read', ['المقبوضات والمدفوعات', 'Receipts and payments']], ['accounts', 'finance:read'], ['cost-centers', 'finance:read'], ['budgets', 'finance:read'], ['periods', 'finance:read', ['الفترات المالية', 'Fiscal periods']], ['integrity', 'finance:read', ['مطابقة الإدارات', 'Reconciliation']], ...Object.entries(REPORTS).map(([k, r]): Item => [`reports/${k}`, 'finance:read', r.title]), ['currencies', 'finance:read'], ['taxes', 'finance:read']]],
   [['الأصول الثابتة', 'Fixed assets'], Building2, [['assets', 'assets:read']]],
@@ -77,6 +79,8 @@ function Shell({ user }: { user: User }) {
           <Route path="/sales/orders/:id" element={<Order side="sale" />} /><Route path="/purchases/orders/:id" element={<Order side="purchase" />} />
           <Route path="/sales/invoices/:id" element={<Invoice side="sale" />} /><Route path="/purchases/invoices/:id" element={<Invoice side="purchase" />} />
           <Route path="/journal/:id" element={<Journal />} /><Route path="/payroll/:id" element={<Payroll />} /><Route path="/production/:id" element={<Production />} />
+          <Route path="/requisitions/:id" element={<Requisition />} /><Route path="/transfers/:id" element={<Transfer />} /><Route path="/waves/:id" element={<Wave />} /><Route path="/lots/:id" element={<Lot />} />
+          <Route path="/planning" element={<Planning />} /><Route path="/allocation" element={<Allocation />} /><Route path="/distribution" element={<Distribution />} /><Route path="/scan" element={<Scan />} /><Route path="/analysis/suppliers" element={<Analysis id="suppliers" />} /><Route path="/analysis/abc" element={<Analysis id="abc" />} />
           <Route path="/payments" element={<Payments />} /><Route path="/mrp" element={<Mrp />} /><Route path="/integrity" element={<Integrity />} /><Route path="/periods" element={<Periods />} /><Route path="/users" element={<Users />} /><Route path="/settings" element={<Settings />} />
           <Route path="*" element={<p>{t(['الصفحة غير موجودة', 'Page not found'])}</p>} />
         </Routes>

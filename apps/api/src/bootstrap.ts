@@ -40,6 +40,9 @@ const CHART: [string, string, string, T, string?][] = [
   ['5103', 'فروق وتسويات المخزون', 'Inventory adjustments', 'expense'],
   ['5104', 'تكاليف صناعية محمّلة', 'Manufacturing cost absorbed', 'expense'],
   ['5105', 'خدمات مشتراة', 'Purchased services', 'expense'],
+  ['5106', 'خسائر بضاعة تالفة', 'Damaged goods', 'expense'],
+  ['5107', 'خسائر بضاعة منتهية الصلاحية', 'Expired goods', 'expense'],
+  ['5108', 'عجز بضاعة بالطريق', 'Goods lost in transit', 'expense'],
   ['5201', 'رواتب وأجور', 'Salaries and wages', 'expense'],
   ['5202', 'تأمينات اجتماعية', 'Social insurance', 'expense'],
   ['5203', 'عمالة المشاريع', 'Project labour', 'expense'],
@@ -55,14 +58,14 @@ const CHART: [string, string, string, T, string?][] = [
 const MAP: Record<string, string> = {
   receivable: '1110', payable: '2110', tax_input: '1120', tax_output: '2120', inventory_goods: '1130', inventory_raw: '1131', inventory_finished: '1132', wip: '1140', grni: '2115',
   asset_cost: '1201', asset_accumulated: '1209', depreciation_expense: '5401', asset_disposal: '5402', salaries: '5201', social_expense: '5202', salaries_payable: '2130', social_payable: '2140',
-  revenue_goods: '4101', revenue_services: '4102', sales_returns: '4109', cogs: '5101', price_variance: '5102', inventory_adjustment: '5103', manufacturing_absorbed: '5104', service_expense: '5105',
+  revenue_goods: '4101', revenue_services: '4102', sales_returns: '4109', cogs: '5101', price_variance: '5102', inventory_adjustment: '5103', damage_loss: '5106', expired_loss: '5107', transit_loss: '5108', manufacturing_absorbed: '5104', service_expense: '5105',
   project_labour: '5203', labour_absorbed: '5204', fx_difference: '5501', retained_earnings: '3201', opening_equity: '3301',
 }
 const all = (...m: string[]) => m.flatMap((x) => [`${x}:read`, `${x}:write`, `${x}:approve`])
 const read = (...m: string[]) => m.map((x) => `${x}:read`)
 const ROLES: [string, string, string[]][] = [
   ['مدير النظام', 'Administrator', ['*']],
-  ['مدير مالي', 'Finance manager', [...all('finance', 'assets'), 'partners:write', 'purchase:approve', 'purchase:write', 'sales:approve', 'hr:approve', ...read('partners', 'sales', 'purchase', 'inventory', 'manufacturing', 'hr', 'projects')]],
+  ['مدير مالي', 'Finance manager', [...all('finance', 'assets'), 'partners:write', 'purchase:approve', 'purchase:write', 'sales:approve', 'hr:approve', 'inventory:approve', ...read('partners', 'sales', 'purchase', 'inventory', 'manufacturing', 'hr', 'projects')]],
   ['محاسب', 'Accountant', ['finance:read', 'finance:write', 'assets:read', 'assets:write', 'partners:read', 'partners:write', 'sales:read', 'purchase:read', 'purchase:write', 'inventory:read']],
   ['مندوب مبيعات', 'Sales representative', ['sales:read', 'sales:write', 'crm:read', 'crm:write', 'partners:read', 'partners:write', 'inventory:read']],
   ['مسؤول مشتريات', 'Buyer', ['purchase:read', 'purchase:write', 'partners:read', 'partners:write', 'inventory:read', 'manufacturing:read']],

@@ -3,18 +3,18 @@ import { z } from 'zod'
 import { D, addDays, fail, list, need, nextNumber, one, r2, route, today, zDate, zId, zList, zMoney, zPct, zQty, type Ctx } from '../core.ts'
 import type { Row, Tx } from '../db.ts'
 import { inventoryAccount, post, type Line } from '../ledger.ts'
-import { lockStock, stockIn, stockOut } from '../stock.ts'
+import { lockStock, lotFor, stockIn, stockOut } from '../stock.ts'
 import { saveOrder } from './trade.ts'
 
 const zBom = z.object({
-  product_id: zId, output_qty: zQty.default('1'),
+  product_id: zId, output_qty: zQty.default('1'), kind: z.enum(['make', 'kit']).default('make'),
   lines: z.array(z.object({ product_id: zId, qty: zQty, scrap_pct: zPct.default('0') })).min(1),
   operations: z.array(z.object({ work_center_id: zId, name: z.string().min(1).max(200), minutes: zMoney })).default([]),
 })
 const zProduction = z.object({ product_id: zId, warehouse_id: zId, qty: zQty, date: zDate.default(today), due_date: zDate.nullish() })
 
-async function createProduction({ sql, user }: Ctx, b: z.output<typeof zProduction>) {
-  const [bom] = await sql`select * from boms where product_id = ${b.product_id} and active`
+export async function createProduction({ sql, user }: Ctx, b: z.output<typeof zProduction>) {
+  const [bom] = await sql`select * from boms where product_id = ${b.product_id} and active and kind = 'make'`
   if (!bom) fail('لا توجد قائمة مواد نشطة لهذا المنتج', 'No active bill of materials for this product')
   const [m] = await sql`insert into production_orders ${sql({ number: await nextNumber(sql, 'MO', b.date), product_id: b.product_id, bom_id: bom!.id, warehouse_id: b.warehouse_id, qty: b.qty, date: b.date, due_date: b.due_date ?? null, created_by: user.id })} returning *`
   // freeze the recipe on the order: later BOM changes must not rewrite history
@@ -25,7 +25,7 @@ async function createProduction({ sql, user }: Ctx, b: z.output<typeof zProducti
 /** Net requirements across the whole company, exploding finished goods into their components. */
 async function mrp(sql: Tx): Promise<Row[]> {
   const products = await sql`select p.id, p.sku, p.name, p.uom, p.reorder_point, p.reorder_qty, p.supplier_id, v.name as supplier, s.on_hand, s.reserved, s.incoming, b.id as bom_id, b.output_qty
-    from products p join stock_position s on s.product_id = p.id left join boms b on b.product_id = p.id and b.active left join partners v on v.id = p.supplier_id where p.active`
+    from products p join stock_position s on s.product_id = p.id left join boms b on b.product_id = p.id and b.active and b.kind = 'make' left join partners v on v.id = p.supplier_id where p.active`
   const lines = await sql`select * from bom_lines where bom_id in (select id from boms where active)`
   const byId = new Map(products.map((p) => [p.id, p]))
   const depth = new Map<number, number>()
@@ -57,14 +57,14 @@ export function manufacturingRoutes(app: FastifyInstance) {
   route(app, { method: 'GET', url: '/boms', perm: read, tag, summary: 'Bills of materials', query: zList }, ({ sql, query }) =>
     list(sql, sql`select b.*, p.sku, p.name as product, p.uom, (select json_agg(json_build_object('product_id', l.product_id, 'product', c.name, 'uom', c.uom, 'qty', l.qty::text, 'scrap_pct', l.scrap_pct::text) order by l.id) from bom_lines l join products c on c.id = l.product_id where bom_id = b.id) as lines,
       (select coalesce(json_agg(json_build_object('work_center_id', o.work_center_id, 'work_center', w.name, 'name', o.name, 'minutes', o.minutes::text) order by o.id), '[]') from bom_operations o join work_centers w on w.id = o.work_center_id where bom_id = b.id) as operations
-      from boms b join products p on p.id = b.product_id where b.active`, query, { search: ['sku', 'product'] }))
+      from boms b join products p on p.id = b.product_id where b.active`, query, { search: ['sku', 'product'], filters: ['kind'] }))
   route(app, { method: 'POST', url: '/boms', perm: write, tag, summary: 'Create BOM (replaces the active version)', body: zBom }, async ({ sql, body: b }) => {
     const p = await one(sql, sql`select * from products where id = ${b.product_id}`)
-    if (p.type !== 'finished') fail('قائمة المواد تُنشأ للمنتجات المصنّعة فقط', 'Only finished products can have a BOM')
+    if (b.kind === 'make' ? p.type !== 'finished' : p.type === 'service') fail('قائمة التصنيع للمنتجات المصنّعة فقط، وقائمة الأطقم لأي صنف مخزني', 'Manufacturing BOMs are for finished products only; kit BOMs for any stocked item')
     const svc = await sql`select 1 from products where id = any(${b.lines.map((l) => l.product_id)}) and type = 'service'`
     if (svc.length) fail('لا يمكن أن تكون الخدمة مكوّناً مخزنياً', 'A service cannot be a stock component')
     await sql`update boms set active = false where product_id = ${b.product_id} and active`
-    const [bom] = await sql`insert into boms ${sql({ product_id: b.product_id, output_qty: b.output_qty })} returning *`
+    const [bom] = await sql`insert into boms ${sql({ product_id: b.product_id, output_qty: b.output_qty, kind: b.kind })} returning *`
     await sql`insert into bom_lines ${sql(b.lines.map((l) => ({ ...l, bom_id: bom!.id })))}`
     if (b.operations.length) await sql`insert into bom_operations ${sql(b.operations.map((o) => ({ ...o, bom_id: bom!.id })))}`
     const [loop] = await sql`with recursive t(id) as (select product_id from bom_lines where bom_id = ${bom!.id} union select l.product_id from t join boms b on b.product_id = t.id and b.active join bom_lines l on l.bom_id = b.id) select 1 from t where id = ${b.product_id}`
@@ -102,14 +102,16 @@ export function manufacturingRoutes(app: FastifyInstance) {
   })
   route(app, { method: 'POST', url: '/production/:id/complete', perm: write, tag, summary: 'Receive finished goods at full cost', body: z.object({ date: zDate.default(today), qty: zQty.nullish() }) }, async (c) => {
     const { sql, id, body } = c
-    const m = await one(sql, sql`select m.*, p.type from production_orders m join products p on p.id = m.product_id where m.id = ${id} for no key update of m`)
+    const m = await one(sql, sql`select m.*, p.type, p.track_lots, p.shelf_life_days from production_orders m join products p on p.id = m.product_id where m.id = ${id} for no key update of m`)
     if (m.status !== 'issued') fail('اصرف المواد أولاً', 'Issue materials first')
     const qty = body.qty ?? m.qty
     if (D(qty).gt(m.qty)) fail('الكمية المنتجة أكبر من المخططة', 'Produced quantity exceeds the planned quantity')
     const [op] = await sql`select coalesce(sum(o.minutes / 60 * w.hourly_rate), 0) * ${m.qty}::numeric / b.output_qty as cost from boms b left join bom_operations o on o.bom_id = b.id left join work_centers w on w.id = o.work_center_id where b.id = ${m.bom_id} group by b.output_qty`
     const operation = r2(op!.cost), total = D(m.wip_value).plus(operation)
     await lockStock(c, [m.product_id], [m.warehouse_id])
-    await stockIn(c, { product: m.product_id, warehouse: m.warehouse_id, qty, value: total, date: body.date, source: ['production', id] })
+    // the production order number is the batch number, so finished goods trace back to their materials
+    const lots = m.track_lots ? [{ lot_id: (await lotFor(sql, m.product_id, m.number, m.shelf_life_days ? addDays(body.date, m.shelf_life_days) : null)).id as number, qty }] : []
+    await stockIn(c, { lots, product: m.product_id, warehouse: m.warehouse_id, qty, value: total, date: body.date, source: ['production', id] })
     await post(c, { date: body.date, memo: `إتمام إنتاج ${m.number}`, source: ['production', id], lines: [{ account: inventoryAccount(m.type), amount: total }, { account: 'wip', amount: D(m.wip_value).neg() }, { account: 'manufacturing_absorbed', amount: operation.neg() }] })
     return (await sql`update production_orders set status = 'done', produced_qty = ${qty}, operation_cost = ${operation.toFixed(2)}, wip_value = 0 where id = ${id} returning *`)[0]
   })

@@ -108,6 +108,7 @@ export function Dashboard() {
   const todo: [any, Label, string][] = [
     [d.sales?.pending, ['أوامر بيع بانتظار الاعتماد', 'Sales orders awaiting approval'], '/sales/orders'], [d.purchase?.pending, ['أوامر شراء بانتظار الاعتماد', 'Purchase orders awaiting approval'], '/purchases/orders'],
     [d.sales?.open, ['أوامر بيع قيد التنفيذ', 'Sales orders in progress'], '/sales/orders'], [d.purchase?.open, ['أوامر شراء بانتظار الاستلام أو الفوترة', 'Purchase orders to receive or invoice'], '/purchases/orders'], [d.sales?.overdue, ['فواتير عملاء متأخرة', 'Overdue customer invoices'], '/sales/invoices'],
+    [d.inventory?.supply.requisitions, ['طلبات شراء بانتظار الاعتماد', 'Requisitions awaiting approval'], '/requisitions'], [d.inventory?.supply.waves, ['موجات صرف مفتوحة', 'Open picking waves'], '/waves'], [d.inventory?.supply.in_transit, ['أوامر نقل بالطريق', 'Transfers on the road'], '/transfers'], [d.inventory?.supply.expired, ['تشغيلات منتهية لم تُعزل', 'Expired batches not set aside'], '/lots'], [d.inventory?.supply.near, ['تشغيلات تنتهي خلال 30 يوماً', 'Batches expiring within 30 days'], '/lots'],
     [d.manufacturing?.draft, ['أوامر إنتاج لم تبدأ', 'Production orders not started'], '/production'], [d.manufacturing?.running, ['أوامر إنتاج تحت التشغيل', 'Production in progress'], '/production'], [d.hr?.pending_leaves, ['طلبات إجازة', 'Leave requests'], '/leaves'], [d.crm?.open, ['فرص بيعية مفتوحة', 'Open opportunities'], '/opportunities'],
   ]
   return (

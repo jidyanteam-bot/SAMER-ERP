@@ -57,7 +57,8 @@ const desk = await product('FG-DESK', 'مكتب تنفيذي', 'finished', 'قط
 const table = await product('FG-TABLE', 'طاولة اجتماعات', 'finished', 'قطعة', 0, 2900, { reorder_point: 2, reorder_qty: 6 })
 const chair = await product('TR-CHAIR', 'كرسي مكتبي', 'goods', 'قطعة', 95, 690, { supplier_id: world, reorder_point: 25, reorder_qty: 60 })
 const install = await product('SV-INST', 'خدمة التركيب', 'service', 'زيارة', 0, 350)
-await add('/warehouses', { code: 'SHOW', name: 'معرض البيع' })
+await a('PUT', '/warehouses/1', { ...(await a('GET', '/warehouses?q=MAIN')).rows[0], kind: 'depot' })
+await add('/warehouses', { code: 'SHOW', name: 'معرض البيع', kind: 'store', source_id: 1, address: 'الرياض' })
 const cut = await add('/work-centers', { code: 'WC-CUT', name: 'القص', hourly_rate: 55 }), asm = await add('/work-centers', { code: 'WC-ASM', name: 'التجميع', hourly_rate: 45 })
 await a('POST', '/boms', { product_id: desk, lines: [{ product_id: plank, qty: 3, scrap_pct: 5 }, { product_id: leg, qty: 1 }, { product_id: varnish, qty: 0.8 }], operations: [{ work_center_id: cut, name: 'قص الألواح', minutes: 40 }, { work_center_id: asm, name: 'تجميع وتشطيب', minutes: 75 }] })
 await a('POST', '/boms', { product_id: table, lines: [{ product_id: plank, qty: 7, scrap_pct: 5 }, { product_id: leg, qty: 2 }, { product_id: varnish, qty: 2 }], operations: [{ work_center_id: cut, name: 'قص الألواح', minutes: 70 }, { work_center_id: asm, name: 'تجميع وتشطيب', minutes: 120 }] })
@@ -119,6 +120,35 @@ await a('POST', `/projects/${project}/bill`, { date: today(), tax_id: 1 })
 const inv = (await a('GET', `/sales/invoices?partner_id=${customers[2]}&status=open`)).rows[0]
 if (inv) await a('POST', `/sales/invoices/${inv.id}/return`, { date: today(), reason: 'قطعة بها خدش', lines: [{ invoice_line_id: (await a('GET', `/sales/invoices/${inv.id}`)).lines[0].id, qty: 1 }] })
 await a('POST', '/inventory/docs', { kind: 'transfer', date: today(), warehouse_id: 1, to_warehouse_id: 2, reason: 'عرض في الصالة', lines: [{ product_id: desk, qty: 3 }, { product_id: chair, qty: 6 }] })
+// supply chain: batches with expiry, damage, a store replenished by transfer orders, a kit, a requisition and an open wave
+const jeddah = await add('/warehouses', { code: 'JED', name: 'فرع جدة', kind: 'store', source_id: 1, address: 'جدة' })
+const polish = await product('TR-POLISH', 'ملمّع خشب 500 مل', 'goods', 'عبوة', 14, 39, { supplier_id: world, track_lots: true, shelf_life_days: 540, pack_qty: 12, lead_time_days: 14, barcode: '6281000000014' })
+await a('POST', '/barcodes', { product_id: polish, code: '16281000000011', uom: 'كرتون', factor: 12 })
+const receive = async (lots: any[], date: string, ref: string) => {
+  const o = await a('POST', '/purchases/orders', { partner_id: wood, warehouse_id: 1, date, expected_date: cap(addDays(date, 6)), lines: [{ product_id: polish, qty: lots.reduce((s, l) => s + l.qty, 0), price: 14 }] })
+  await a('POST', `/purchases/orders/${o.id}/confirm`)
+  const { lines } = await a('GET', `/purchases/orders/${o.id}`)
+  await a('POST', `/purchases/orders/${o.id}/ship`, { date: cap(addDays(date, 5)), delivery_note: ref, lines: [{ order_line_id: lines[0].id, qty: lines[0].qty, lots }] })
+  await a('POST', `/purchases/orders/${o.id}/invoice`, { date: cap(addDays(date, 5)), external_ref: ref })
+}
+await receive([{ code: 'PL-2401', expiry_date: addDays(today(), -4), qty: 72 }, { code: 'PL-2402', expiry_date: addDays(today(), 18), qty: 96 }], addDays(today(), -70), 'DN-501')
+await receive([{ code: 'PL-2403', expiry_date: addDays(today(), 400), qty: 240, damaged: 6 }], addDays(today(), -20), 'DN-544')
+for (const w of [2, 7, 13, 21, 30]) await sell(customers[w % 3]!, addDays(today(), -w), [{ product_id: polish, qty: 9 + (w % 4) }])
+for (const [warehouse_id, product_id, bin, min_qty, max_qty] of [[1, polish, 'A-01-2', 48, 240], [1, chair, 'B-02-1', 25, 90], [1, desk, 'C-01-1', 5, 15], [2, polish, 'S-1', 12, 36], [2, chair, 'S-2', 6, 12], [jeddah, polish, 'S-1', 12, 36], [jeddah, chair, 'S-2', 6, 12]] as const) await add('/site-products', { warehouse_id, product_id, bin, min_qty, max_qty })
+const sto = async (to_id: number, lines: any[]) => { const x = await add('/transfers', { from_id: 1, to_id, date: today(), expected_date: addDays(today(), 2), lines }); await a('POST', `/transfers/${x}/confirm`); return x }
+const arrived = await sto(2, [{ product_id: polish, qty: 24 }]), moving = await sto(jeddah, [{ product_id: polish, qty: 24 }, { product_id: chair, qty: 4 }])
+await a('POST', `/transfers/${arrived}/ship`, {}); await a('POST', `/transfers/${moving}/ship`, {})
+const [arrival] = (await a('GET', `/transfers/${arrived}`)).lines
+await a('POST', `/transfers/${arrived}/receive`, { lines: [{ line_id: arrival.id, qty: 23, damaged_qty: 1 }] })
+const kit = await product('KD-SHELF', 'خزانة كتب مفككة (CKD)', 'goods', 'طقم', 210, 480, { supplier_id: world }), [panel, screws] = [await product('KD-PANEL', 'ألواح خزانة', 'raw', 'مجموعة', 180, 0), await product('KD-SCREW', 'طقم براغي', 'raw', 'كيس', 30, 0)]
+await a('POST', '/boms', { product_id: kit, kind: 'kit', lines: [{ product_id: panel, qty: 1 }, { product_id: screws, qty: 2 }] })
+await a('POST', '/inventory/docs', { kind: 'opening', date: today(), warehouse_id: 1, lines: [{ product_id: kit, qty: 12, unit_cost: 210 }] })
+await a('POST', '/kd', { direction: 'disassemble', product_id: kit, warehouse_id: 1, qty: 4, date: today() })
+await a('POST', '/kd', { direction: 'assemble', product_id: kit, warehouse_id: 1, qty: 1, date: today() })
+const pr = await add('/requisitions', { warehouse_id: 1, date: today(), required_date: addDays(today(), 12), reason: 'تجهيز موسم المعارض', lines: [{ product_id: varnish, qty: 40, supplier_id: wood }, { product_id: leg, qty: 25, supplier_id: metal }] })
+await a('POST', `/requisitions/${pr}/submit`)
+for (const [c, priority, qty] of [[0, 2, 30], [2, 5, 18]] as const) { const o = await a('POST', '/sales/orders', { partner_id: customers[c], warehouse_id: 1, date: today(), priority, lines: [{ product_id: polish, qty }] }); if ((await a('POST', `/sales/orders/${o.id}/confirm`)).status === 'pending') await cfo('POST', `/sales/orders/${o.id}/approve`) }
+await a('POST', '/waves', { warehouse_id: 1, date: today() })
 // work left open on purpose so that every department has something to do
 const big = await a('POST', '/sales/orders', { partner_id: customers[1], warehouse_id: 1, date: today(), expected_date: addDays(today(), 14), lines: [{ product_id: desk, qty: 120 }, { product_id: table, qty: 40 }] })
 await a('POST', `/sales/orders/${big.id}/confirm`)

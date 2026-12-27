@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ENUM, money, printPage, qty, t, useApi, useCan, useLookups, useSend, type Label, type Row } from '../lib.tsx'
 import { bankField, orderFields } from '../resources.tsx'
+import { Receive } from './supply.tsx'
 import { Action, Alert, Badge, Form, List, Loading, Modal, Stat, Table, Title, type Field } from '../ui.tsx'
 
 const date: Field = { key: 'date', label: ['التاريخ', 'Date'], type: 'date', required: true }
@@ -35,22 +36,24 @@ export function Order({ side }: { side: 'sale' | 'purchase' }) {
   if (!o) return error ? <Alert error={error} /> : <Loading />
   const live = o.status === 'confirmed' || o.status === 'done'
   const flow: [Label, Row[], (r: Row) => ReactNode][] = [
-    [side === 'sale' ? ['التسليم', 'Deliveries'] : ['الاستلام', 'Receipts'], o.flow.shipments, (r) => <>{r.number} · {t(ENUM[r.kind]!)} · <span className="num">{money(r.value)}</span></>],
+    [side === 'sale' ? ['التسليم', 'Deliveries'] : ['الاستلام', 'Receipts'], o.flow.shipments, (r) => <>{r.number} · {t(ENUM[r.kind]!)} · <span className="num">{money(r.value)}</span>{Number(r.damaged) > 0 && <span className="text-bad"> · {t(['تالف', 'damaged'])} <span className="num">{qty(r.damaged)}</span></span>}{r.delivery_note && ` · ${r.delivery_note}`}{r.lots && <div className="text-mute">{t(['تشغيلات', 'Batches'])}: {r.lots}</div>}</>],
     [['الفواتير', 'Invoices'], o.flow.invoices, (r) => <Link className="text-brand underline" to={`${inv}/${r.id}`}>{r.number} · <span className="num">{money(r.total)}</span></Link>],
     [['المدفوعات', 'Payments'], o.flow.payments, (r) => <>{r.number} · <span className="num">{money(r.amount)}</span> <Badge s={r.status} /></>],
     [['القيود المحاسبية', 'Journal entries'], o.flow.entries, (r) => can('finance:read') ? <Link className="text-brand underline" to={`/journal/${r.id}`}>{r.number} · <span className="num">{money(r.total)}</span></Link> : r.number],
   ]
   return (
     <>
-      <Title sub={<>{o.partner} · <span className="num">{o.date}</span> · <Badge s={o.status} />{o.status === 'pending' && ` — ${o.pending_reason}`}</>} actions={<>
+      <Title sub={<>{o.partner} · <span className="num">{o.date}</span> · <Badge s={o.status} />{o.status === 'pending' && ` — ${o.pending_reason}`}{o.requisition && <> · <Link className="text-brand underline" to={`/requisitions/${o.requisition_id}`}>{o.requisition}</Link></>}</>} actions={<>
         {o.status === 'draft' && can(`${mod}:write`) && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><Action main label={['تأكيد', 'Confirm']} path={`${path}/${o.id}/confirm`} /></>}
         {o.status === 'pending' && can(`${mod}:approve`) && <Action main label={['اعتماد', 'Approve']} path={`${path}/${o.id}/approve`} />}
-        {o.status === 'confirmed' && can('inventory:write') && <Quantities main label={side === 'sale' ? ['تسليم', 'Deliver'] : ['استلام', 'Receive']} path={`${path}/${o.id}/ship`} lines={o.lines} open={(l) => +(l.qty - l.moved_qty).toFixed(4)} idKey="order_line_id" />}
+        {o.status === 'confirmed' && side === 'sale' && can('inventory:write') && o.lines.some((l: Row) => l.type !== 'service' && Number(l.moved_qty) < Number(l.qty)) && (o.lines.some((l: Row) => Number(l.allocated) > 0) ? <Action label={['تحرير التخصيص', 'Release stock']} path="/allocations/release" body={{ order_id: o.id }} /> : <Action label={['تخصيص المخزون', 'Allocate stock']} path="/allocations/run" body={{ warehouse_id: o.warehouse_id, order_id: o.id }} />)}
+        {o.status === 'confirmed' && side === 'purchase' && can('inventory:write') && <Receive path={`${path}/${o.id}/ship`} lines={o.lines} />}
+        {o.status === 'confirmed' && side === 'sale' && can('inventory:write') && <Quantities main label={['تسليم', 'Deliver']} path={`${path}/${o.id}/ship`} lines={o.lines} open={(l) => +(l.qty - l.moved_qty).toFixed(4)} idKey="order_line_id" />}
         {live && can(`${mod}:write`) && <Quantities main label={['إصدار فاتورة', 'Invoice']} path={`${path}/${o.id}/invoice`} lines={o.lines} open={(l) => +(l.moved_qty - l.invoiced_qty).toFixed(4)} idKey="order_line_id" price={side === 'purchase'} extra={side === 'purchase' ? [{ key: 'external_ref', label: ['رقم فاتورة المورد', 'Supplier invoice no.'], required: true }] : []} />}
         {['draft', 'pending', 'confirmed'].includes(o.status) && can(`${mod}:write`) && <Action bad label={['إلغاء', 'Cancel']} path={`${path}/${o.id}/cancel`} confirm={['سيُلغى الأمر، أو يُغلق المتبقي منه إذا نُفذ جزء منه.', 'The order is cancelled, or its remainder closed if part of it was already processed.']} />}
       </>}>{o.number}</Title>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label={['قبل الضريبة', 'Subtotal']} value={money(o.subtotal)} /><Stat label={['الضريبة', 'Tax']} value={money(o.tax_total)} /><Stat label={['الإجمالي', 'Total']} value={`${money(o.total)} ${o.currency}`} /><Stat label={['أنشأه', 'Created by']} value={o.creator ?? '—'} /></div>
-      <Section title={['البنود', 'Lines']}><Table rows={o.lines} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['المنتج', 'Product'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, { key: 'price', label: ['السعر', 'Price'], type: 'qty' }, { key: 'discount', label: ['خصم', 'Discount'], type: 'pct' }, { key: 'net', label: ['الصافي', 'Net'], type: 'money' }, { key: 'moved_qty', label: side === 'sale' ? ['المسلَّم', 'Delivered'] : ['المستلم', 'Received'], type: 'qty' }, { key: 'invoiced_qty', label: ['المفوتر', 'Invoiced'], type: 'qty' }, { key: 'returned_qty', label: ['المرتجع', 'Returned'], type: 'qty' }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty', render: (l) => l.type === 'service' ? '—' : <span className="num">{qty(l.on_hand)}</span> }]} /></Section>
+      <Section title={['البنود', 'Lines']}><Table rows={o.lines} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['المنتج', 'Product'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, { key: 'price', label: ['السعر', 'Price'], type: 'qty' }, { key: 'discount', label: ['خصم', 'Discount'], type: 'pct' }, { key: 'net', label: ['الصافي', 'Net'], type: 'money' }, { key: 'moved_qty', label: side === 'sale' ? ['المسلَّم', 'Delivered'] : ['المستلم', 'Received'], type: 'qty' }, { key: 'invoiced_qty', label: ['المفوتر', 'Invoiced'], type: 'qty' }, { key: 'returned_qty', label: ['المرتجع', 'Returned'], type: 'qty' }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty', render: (l) => l.type === 'service' ? '—' : <span className="num">{qty(l.on_hand)}</span> }, ...(side === 'sale' ? [{ key: 'allocated', label: ['مخصص', 'Allocated'] as Label, type: 'qty' as const }] : [])]} /></Section>
       <Section title={['مسار المستند عبر الإدارات', 'Document flow across departments']}>
         <div className="grid sm:grid-cols-2 xl:grid-cols-4 gap-4 p-4">{flow.map(([label, rows, show]) => <div key={label[1]}><h3 className="text-mute mb-1.5">{t(label)}</h3>{rows.length ? <ul className="space-y-1">{rows.map((r, i) => <li key={i}>{show(r)}</li>)}</ul> : '—'}</div>)}</div>
       </Section>
@@ -69,7 +72,7 @@ export function Invoice({ side }: { side: 'sale' | 'purchase' }) {
     <>
       <div className="no-print"><Title sub={<Badge s={i.status} />} actions={<>
         <button className="btn" onClick={printPage}><Printer size={16} />{t(['طباعة', 'Print'])}</button>
-        {i.kind === 'invoice' && i.origin !== 'asset' && can(`${side === 'sale' ? 'sales' : 'purchase'}:write`) && can('inventory:write') && <Quantities label={['مرتجع', 'Return']} path={`${path}/${i.id}/return`} lines={i.lines} open={(l) => +(l.qty - l.returned_qty).toFixed(4)} idKey="invoice_line_id" extra={[{ key: 'reason', label: ['السبب', 'Reason'] }]} />}
+        {i.kind === 'invoice' && i.origin !== 'asset' && can(`${side === 'sale' ? 'sales' : 'purchase'}:write`) && can('inventory:write') && <Quantities label={['مرتجع', 'Return']} path={`${path}/${i.id}/return`} lines={i.lines} open={(l) => +(l.qty - l.returned_qty).toFixed(4)} idKey="invoice_line_id" extra={[{ key: 'reason', label: ['السبب', 'Reason'] }, { key: 'blocked', type: 'bool', label: side === 'sale' ? ['بضاعة تالفة: تُعزل ولا تعود للبيع', 'Damaged: set aside, not back to sale'] : ['من البضاعة التالفة المعزولة', 'Take from set-aside damaged goods'] }]} />}
         {can('finance:write') && Number(i.open) > 0 && <Link className="btn btn-main" to={`/payments?partner=${i.partner_id}`}>{t(['تسجيل دفعة', 'Record payment'])}</Link>}
       </>}>{i.number}</Title></div>
       <article className="card p-6 space-y-6">

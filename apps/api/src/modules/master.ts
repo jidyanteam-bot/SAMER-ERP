@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { list, route, zDate, zId, zList, zMoney, zPrice, zQty, zRate, zPct, type Ctx } from '../core.ts'
 import type { Row, Tx } from '../db.ts'
 import { fail } from '../core.ts'
+import { validGtin } from '../barcode.ts'
 
 const name = z.string().trim().min(1).max(200)
 const code = z.string().trim().min(1).max(40)
@@ -19,10 +20,16 @@ const resources: Resource[] = [
     view: (sql) => sql`select p.*, coalesce((select sum((base_total - settled_base) * case kind when 'credit' then -1 else 1 end) from invoices where partner_id = p.id and side = 'sale'), 0) as receivable,
       coalesce((select sum((base_total - settled_base) * case kind when 'credit' then -1 else 1 end) from invoices where partner_id = p.id and side = 'purchase'), 0) as payable from partners p` },
   { url: '/products', table: 'products', mod: 'inventory', tag: 'Master data', search: ['sku', 'name', 'name_en', 'barcode'], filters: ['type'],
-    schema: z.object({ sku: code, name, name_en: text, type: z.enum(['goods', 'raw', 'finished', 'service']), uom: z.string().min(1).max(30).default('قطعة'), barcode: z.string().trim().min(1).max(60).nullish(), sale_price: zPrice.default('0'), purchase_price: zPrice.default('0'), tax_id: zId.nullish(), supplier_id: zId.nullish(), reorder_point: oq, reorder_qty: oq, active }),
-    view: (sql) => sql`select p.*, s.on_hand, s.value, s.reserved, s.incoming, s.on_hand - s.reserved as available from products p left join stock_position s on s.product_id = p.id` },
-  { url: '/warehouses', table: 'warehouses', mod: 'inventory', tag: 'Master data', search: ['code', 'name'], schema: z.object({ code, name, active }),
-    view: (sql) => sql`select w.*, coalesce((select sum(value) from stock_balances where warehouse_id = w.id), 0) as value from warehouses w` },
+    schema: z.object({ sku: code, name, name_en: text, type: z.enum(['goods', 'raw', 'finished', 'service']), uom: z.string().min(1).max(30).default('قطعة'), barcode: z.string().trim().min(1).max(60).nullish(), sale_price: zPrice.default('0'), purchase_price: zPrice.default('0'), tax_id: zId.nullish(), supplier_id: zId.nullish(), reorder_point: oq, reorder_qty: oq, track_lots: z.boolean().default(false), shelf_life_days: z.coerce.number().int().min(1).max(36500).nullish(), lead_time_days: z.coerce.number().int().min(0).max(730).default(7), pack_qty: zQty.default('1'), active }),
+    view: (sql) => sql`select p.*, s.on_hand, s.value, s.reserved, s.incoming, s.blocked, s.on_hand - s.reserved as available from products p left join stock_position s on s.product_id = p.id` },
+  { url: '/warehouses', table: 'warehouses', mod: 'inventory', tag: 'Master data', search: ['code', 'name'], filters: ['kind'],
+    schema: z.object({ code, name, kind: z.enum(['depot', 'warehouse', 'store']).default('warehouse'), source_id: zId.nullish(), address: text, active }),
+    view: (sql) => sql`select w.*, coalesce((select sum(value) from stock_balances where warehouse_id = w.id), 0) as value, s.name as source from warehouses w left join warehouses s on s.id = w.source_id where w.kind in ('depot', 'warehouse', 'store')` },
+  { url: '/barcodes', table: 'product_barcodes', mod: 'inventory', tag: 'Master data', search: ['code', 'sku', 'product'], filters: ['product_id'], schema: z.object({ code: z.string().trim().min(3).max(60), product_id: zId, uom: z.string().trim().min(1).max(30).default('كرتون'), factor: zQty.default('1') }),
+    before: async (_c, b) => { if (!validGtin(b.code)) fail(`رقم التحقق في الباركود ${b.code} خاطئ؛ أعد مسحه`, `Barcode ${b.code} has a wrong check digit; scan it again`) },
+    view: (sql) => sql`select b.*, p.sku, p.name as product from product_barcodes b join products p on p.id = b.product_id` },
+  { url: '/site-products', table: 'site_products', mod: 'inventory', tag: 'Master data', search: ['sku', 'product', 'warehouse', 'bin'], filters: ['warehouse_id', 'product_id'], schema: z.object({ warehouse_id: zId, product_id: zId, bin: z.string().trim().max(40).nullish(), min_qty: oq, max_qty: oq }),
+    view: (sql) => sql`select s.*, p.sku, p.name as product, w.name as warehouse, coalesce(b.qty, 0) as on_hand from site_products s join products p on p.id = s.product_id join warehouses w on w.id = s.warehouse_id left join stock_balances b on b.product_id = s.product_id and b.warehouse_id = s.warehouse_id` },
   { url: '/currencies', table: 'currencies', mod: 'finance', tag: 'Finance', search: ['code', 'name'], order: 'x.code', schema: z.object({ code: z.string().regex(/^[A-Z]{3}$/), name, rate: zRate }) },
   { url: '/taxes', table: 'taxes', mod: 'finance', tag: 'Finance', search: ['name'], schema: z.object({ name, rate: zPct, active }) },
   { url: '/accounts', table: 'accounts', mod: 'finance', tag: 'Finance', search: ['code', 'name', 'name_en'], filters: ['type'], order: 'x.code',
@@ -83,8 +90,8 @@ export function masterRoutes(app: FastifyInstance) {
   route(app, { method: 'GET', url: '/lookups', perm: null, tag: 'Master data', summary: 'Reference lists for forms' }, async ({ sql }) => {
     const q = {
       partners: sql`select id, code, name, is_customer, is_supplier, currency from partners where active order by name`,
-      products: sql`select id, sku, name, type, uom, sale_price, purchase_price, tax_id from products where active order by sku`,
-      warehouses: sql`select id, code, name from warehouses where active order by id`,
+      products: sql`select id, sku, name, type, uom, sale_price, purchase_price, tax_id, track_lots, shelf_life_days, barcode from products where active order by sku`,
+      warehouses: sql`select id, code, name, kind, source_id from warehouses where active and kind in ('depot', 'warehouse', 'store') order by id`,
       currencies: sql`select code, name, rate from currencies order by code`,
       taxes: sql`select id, name, rate from taxes where active order by rate desc`,
       accounts: sql`select id, code, name, name_en, type, is_group, is_bank, is_control from accounts where active order by code`,

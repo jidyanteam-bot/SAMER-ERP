@@ -9,7 +9,8 @@ apps/api/migrations   schema, constraints and guard-rail triggers
 apps/api/src
   core.ts             request pipeline: permission → validation → one transaction; money helpers; numbering
   ledger.ts           post(): the only way into the general ledger
-  stock.ts            stockIn()/stockOut(): the only way to change stock
+  stock.ts            stockIn()/issue()/relocate(): the only way to change stock and batches
+  barcode.ts          UPC/EAN/GTIN check digits and GS1 parsing
   modules/            one file per department
 apps/web/src
   resources.tsx       screens described as data (columns, fields, actions)
@@ -26,7 +27,15 @@ packaging/android     WebView client for a running server
 3. **Money is `Decimal`/`NUMERIC`, never a float.** Use `prorate()` for partial quantities: taking the last part returns the exact remainder, so no cents are stranded.
 4. **Lock order:** partner → order → invoice → stock (sorted) → number sequence. Use `FOR NO KEY UPDATE`; plain `FOR UPDATE` conflicts with foreign-key checks and causes deadlocks.
 5. **Corrections are new documents** (return, void, reversal). Posted rows are immutable.
-6. **Migrations are append-only:** add `002_*.sql`; never edit one that has been released.
+6. **Migrations are append-only:** add `003_*.sql`; never edit one that has been released.
+7. **Issue through `issue()`**, passing `own` when serving an allocated line. It enforces allocations, open waves, expiry and first-expired-first-out in one place.
+
+## Supply chain
+
+- **System sites.** Goods on the road and goods set aside are ordinary stock in warehouses of kind `transit` and `blocked` (one per physical site, created on demand). Value and GL rules therefore apply unchanged. A trigger rejects any order or document raised against them directly.
+- **Allocation** promises quantity to one order or transfer line. A **wave** freezes allocations, assigns batches and posts every shipment in one transaction; short picks return to free stock.
+- **Requisition progress is derived** from live purchase orders (`requisition_progress`), so cancelling an order reopens the requisition.
+- **Planning** walks sites from stores up to depots, so a depot sees the demand its sites are about to place. It shares an advisory lock with MRP.
 
 ## Automatic postings
 
@@ -38,6 +47,9 @@ packaging/android     WebView client for a running server
 | Customer invoice | Receivables | Revenue, output VAT |
 | Receipt / payment | Bank / payables (± exchange difference) | Receivables / bank |
 | Material issue | WIP | Inventory |
+| Scrap | Damaged goods / expired goods | Inventory |
+| Transfer shortage written off | Goods lost in transit | Inventory |
+| Kit assembled / opened | Inventory of the result | Inventory of the source |
 | Production completed | Finished goods | WIP, absorbed manufacturing cost |
 | Payroll | Salaries, employer insurance (by cost center) | Net pay, insurance payable |
 | Asset purchase | Fixed assets, input VAT | Payables |

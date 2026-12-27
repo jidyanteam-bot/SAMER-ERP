@@ -24,6 +24,9 @@ export async function integrity(sql: Tx): Promise<Row[]> {
     row('payroll', 'الرواتب: مسيّرات غير مصروفة = رواتب مستحقة', 'Unpaid payroll = salaries payable account', await val(sql`select coalesce(sum(net), 0) as v from payroll_runs where status = 'posted'`), D(await gl('salaries_payable')).neg()),
     row('moves', 'المخزون: مجموع الحركات = الأرصدة (قيمة)', 'Sum of stock moves = balances (value)', await val(sql`select coalesce(sum(value), 0) as v from stock_moves`), await val(sql`select coalesce(sum(value), 0) as v from stock_balances`)),
     row('quantities', 'المخزون: أصناف تختلف كمياتها عن حركاتها', 'Products whose quantity differs from their moves', await val(sql`select count(*) as v from (select product_id, warehouse_id, sum(qty) as q from stock_moves group by 1, 2) m full join stock_balances b using (product_id, warehouse_id) where coalesce(m.q, 0) <> coalesce(b.qty, 0)`), 0),
+    row('lots', 'المخزون: أصناف تختلف تشغيلاتها عن رصيدها', 'Products whose batches differ from their balance', await val(sql`select count(*) as v from stock_balances b join products p on p.id = b.product_id where p.track_lots and b.qty <> coalesce((select sum(x.qty) from lot_balances x join lots l on l.id = x.lot_id where l.product_id = b.product_id and x.warehouse_id = b.warehouse_id), 0)`), 0),
+    row('transit', 'النقل: أصناف تختلف كميتها بالطريق عن أوامر النقل', 'Products whose stock on the road differs from open transfers', await val(sql`select count(*) as v from (select product_id, sum(shipped_qty - received_qty - damaged_qty - lost_qty) as q from transfer_lines group by 1) t full join (select b.product_id, b.qty from stock_balances b join warehouses w on w.id = b.warehouse_id where w.kind = 'transit') s using (product_id) where coalesce(t.q, 0) <> coalesce(s.qty, 0)`), 0),
+    row('allocated', 'التخصيص: أصناف خُصص منها أكثر من الرصيد', 'Products allocated beyond their stock', await val(sql`select count(*) as v from (select product_id, warehouse_id, sum(qty) as q from allocations group by 1, 2) a left join stock_balances b using (product_id, warehouse_id) where a.q > coalesce(b.qty, 0)`), 0),
     row('trial', 'الأستاذ العام: إجمالي المدين = إجمالي الدائن', 'General ledger: total debit = total credit', await val(sql`select coalesce(sum(debit), 0) as v from journal_lines`), await val(sql`select coalesce(sum(credit), 0) as v from journal_lines`)),
   ]
 }
@@ -109,6 +112,11 @@ export function reportRoutes(app: FastifyInstance) {
     if (r('inventory')) out.inventory = {
       value: (await sql`select coalesce(sum(value), 0) as v from stock_balances`)[0]!.v,
       low: await sql`select p.id, p.sku, p.name, s.on_hand, s.reserved, p.reorder_point from products p join stock_position s on s.product_id = p.id where p.active and s.on_hand - s.reserved < p.reorder_point order by p.sku limit 8`,
+      supply: await one(sql, sql`select (select count(*)::int from requisitions where status = 'pending') as requisitions, (select count(*)::int from waves where status = 'open') as waves,
+        (select count(distinct transfer_id)::int from transfer_lines where shipped_qty > received_qty + damaged_qty + lost_qty) as in_transit,
+        (select count(distinct l.id)::int from lot_balances b join lots l on l.id = b.lot_id join warehouses w on w.id = b.warehouse_id where b.qty > 0 and w.kind <> 'blocked' and l.expiry_date < ${today()}) as expired,
+        (select count(distinct l.id)::int from lot_balances b join lots l on l.id = b.lot_id join warehouses w on w.id = b.warehouse_id where b.qty > 0 and w.kind <> 'blocked' and l.expiry_date between ${today()} and ${today()}::date + 30) as near,
+        (select coalesce(sum(b.value), 0) from stock_balances b join warehouses w on w.id = b.warehouse_id where w.kind = 'blocked') as blocked`),
     }
     if (r('manufacturing')) out.manufacturing = await one(sql, sql`select count(*) filter (where status = 'draft')::int as draft, count(*) filter (where status = 'issued')::int as running from production_orders`)
     if (r('hr')) out.hr = await one(sql, sql`select (select count(*)::int from employees where status = 'active') as employees, (select count(*)::int from leaves where status = 'pending') as pending_leaves`)

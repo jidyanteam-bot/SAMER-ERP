@@ -48,7 +48,7 @@ export const cell = (c: Col, r: Row): ReactNode => {
     case 'status': return <Badge s={v} />
     case 'enum': return ENUM[v] ? t(ENUM[v]!) : v
     case 'bool': return v ? t(['نعم', 'Yes']) : t(['لا', 'No'])
-    default: return nameOf(r, c.key) || '—'
+    default: { const s = nameOf(r, c.key) || '—'; return /^[\w./-]{1,24}$/.test(s) ? <span className="whitespace-nowrap">{s}</span> : s } // codes and dates stay on one line
   }
 }
 export function Table({ cols, rows, onRow, foot, actions }: { cols: Col[]; rows: readonly Row[]; onRow?: (r: Row) => void; foot?: Row; actions?: (r: Row) => ReactNode }) {
@@ -238,12 +238,12 @@ export function Action({ label, path, body, fields, main, bad, confirm, onDone, 
   )
 }
 
-export type Resource = { title: Label; add?: Label; url: string; cols: Col[]; fields?: Field[]; write?: string; edit?: boolean; filters?: Filter[]; to?: (r: Row) => string; wide?: boolean; idKey?: string; actions?: (r: Row) => ReactNode; extra?: ReactNode; note?: Label }
+export type Resource = { title: Label; add?: Label; url: string; cols: Col[]; fields?: Field[]; write?: string | string[]; edit?: boolean; filters?: Filter[]; to?: (r: Row) => string; wide?: boolean; idKey?: string; actions?: (r: Row) => ReactNode; extra?: ReactNode; note?: Label }
 /** List + create/edit form for one kind of record, described by data. */
 export function ResourcePage({ r, can }: { r: Resource; can: (p?: string) => boolean }) {
   const [edit, setEdit] = useState<Row | null>(null)
   const go = useNavigate()
-  const writable = r.fields && can(r.write)
+  const writable = r.fields && [r.write].flat().some((p) => can(p))
   const editable = writable && r.edit !== false
   const id = r.idKey ?? 'id'
   return (

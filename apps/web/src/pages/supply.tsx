@@ -1,0 +1,285 @@
+import { Printer, ScanBarcode } from 'lucide-react'
+import { useRef, useState, type ReactNode } from 'react'
+import { Link, useNavigate, useParams } from 'react-router'
+import { ENUM, api, printPage, qty, query, t, today, useApi, useCan, useLookups, useSend, type Label, type Row } from '../lib.tsx'
+import { requisitionFields, transferFields } from '../resources.tsx'
+import { Action, Alert, Badge, Form, Loading, Modal, Stat, Table, Title, downloadCsv, type Col, type Field } from '../ui.tsx'
+
+const date: Field = { key: 'date', label: ['التاريخ', 'Date'], type: 'date', required: true }
+const n = (v: any) => <span className="num">{qty(v)}</span>
+const useDoc = (path: string) => { const { id } = useParams(); return useApi(`${path}/${id}`) }
+const Wait = ({ error }: { error: unknown }) => (error ? <Alert error={error} /> : <Loading />)
+const Card = ({ title, children, side }: { title?: Label; children: ReactNode; side?: ReactNode }) => <section className="card mt-4">{title && <div className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-line"><h2 className="font-semibold me-auto">{t(title)}</h2>{side}</div>}{children}</section>
+const NumBox = ({ label, value, onChange, max, wide }: { label: string; value: any; onChange: (v: string) => void; max?: number; wide?: boolean }) => <input aria-label={label} className={`field num text-end ${wide ? 'w-28' : 'w-24'}`} type="number" step="any" min={0} max={max} value={value ?? ''} onChange={(e) => onChange(e.target.value)} />
+const SitePicker = ({ value, onChange, label = ['الموقع', 'Site'] }: { value: any; onChange: (v: number) => void; label?: Label }) => {
+  const sites = useLookups()?.warehouses ?? []
+  return <label className="block"><span className="text-mute">{t(label)}</span><select className="field mt-1" value={value ?? ''} onChange={(e) => onChange(Number(e.target.value))}>{sites.map((w) => <option key={w.id} value={w.id}>{w.code} · {w.name}</option>)}</select></label>
+}
+const useSite = () => { const [site, set] = useState<number>(), first = useLookups()?.warehouses?.[0]?.id as number | undefined; return [site ?? first, set] as const }
+
+/** Works with any USB/Bluetooth scanner that types the code and presses Enter, and by hand. */
+export function ScanBox({ onScan, note }: { onScan: (r: Row) => string | void; note?: Label }) {
+  const [msg, setMsg] = useState<{ text: string; bad?: boolean }>(), ref = useRef<HTMLInputElement>(null)
+  const read = async (code: string) => {
+    if (!code.trim()) return
+    if (ref.current) ref.current.value = '' // ready for the next scan at once
+    try { const r = await api(`/scan${query({ code })}`), bad = onScan(r); setMsg(bad ? { text: bad, bad: true } : { text: `${r.sku} · ${r.name} × ${qty(r.qty)}${r.lot ? ` · ${r.lot}` : ''}` }) } catch (e) { setMsg({ text: (e as Error).message, bad: true }) }
+  }
+  return (
+    <div className="mb-3">
+      <label className="relative block max-w-md"><ScanBarcode size={18} className="absolute start-2.5 top-2 text-mute" />
+        <input ref={ref} className="field ps-9" autoComplete="off" aria-label={t(['مسح الباركود', 'Scan barcode'])} placeholder={t(note ?? ['امسح الباركود أو اكتبه', 'Scan or type a barcode'])} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void read(e.currentTarget.value) } }} /></label>
+      {msg && <p role="status" className={`mt-1 ${msg.bad ? 'text-bad' : 'text-good'}`}>{msg.text}</p>}
+    </div>
+  )
+}
+
+// ───────────── Goods receipt (GRN) ─────────────
+type RLine = { key: number; line: Row; qty: string; damaged: string; code: string; expiry: string }
+export function Receive({ path, lines }: { path: string; lines: Row[] }) {
+  const [rows, setRows] = useState<RLine[] | null>(null), next = useRef(0)
+  const open = (l: Row) => +(l.qty - l.moved_qty).toFixed(4), todo = lines.filter((l) => open(l) > 0)
+  const fresh = (line: Row, q = '', more: Partial<RLine> = {}): RLine => ({ key: next.current++, line, qty: q, damaged: '', code: '', expiry: '', ...more })
+  const patch = (key: number, p: Partial<RLine>) => setRows((s) => s!.map((r) => (r.key === key ? { ...r, ...p } : r)))
+  const scan = (r: Row) => {
+    const line = todo.find((l) => l.product_id === r.id)
+    if (!line) return t([`${r.name}: ليس ضمن المتبقي في هذا الأمر`, `${r.name}: not open on this order`])
+    setRows((s) => {
+      const same = s!.find((x) => x.line.id === line.id && (!line.track_lots || !r.lot || x.code === r.lot || !x.code))
+      if (!same) return [...s!, fresh(line, r.qty, { code: r.lot ?? '', expiry: r.expiry_date ?? '' })]
+      return s!.map((x) => (x === same ? { ...x, qty: String(+(Number(x.qty || 0) + Number(r.qty)).toFixed(4)), code: x.code || (r.lot ?? ''), expiry: x.expiry || (r.expiry_date ?? '') } : x))
+    })
+  }
+  if (!todo.length) return null
+  const received = (id: number) => rows!.filter((r) => r.line.id === id).reduce((s, r) => s + Number(r.qty || 0), 0)
+  return (
+    <>
+      <button className="btn btn-main" onClick={() => setRows(todo.map((l) => fresh(l, String(open(l)))))}>{t(['استلام', 'Receive'])}</button>
+      {rows && <Modal wide title={t(['إذن استلام بضاعة (GRN)', 'Goods receipt (GRN)'])} onClose={() => setRows(null)}>
+        <div className="flex flex-wrap items-start gap-3"><div className="grow"><ScanBox onScan={scan} /></div><button type="button" className="btn" onClick={() => setRows(todo.map((l) => fresh(l)))}>{t(['تصفير للعدّ بالمسح', 'Clear to count by scanning'])}</button></div>
+        <div className="overflow-x-auto mb-4"><table className="grid-table"><thead><tr><th>{t(['الصنف', 'Item'])}</th><th>{t(['المستلم', 'Received'])}</th><th>{t(['منه تالف', 'Of which damaged'])}</th><th>{t(['رقم التشغيلة', 'Batch'])}</th><th>{t(['الصلاحية', 'Expiry'])}</th><th /></tr></thead>
+          <tbody>{rows.map((r) => <tr key={r.key}><td>{r.line.product}<div className={received(r.line.id) > open(r.line) ? 'text-bad' : 'text-mute'}>{t(['المتبقي', 'Open'])} {n(open(r.line))}</div></td>
+            <td><NumBox label={`${t(['المستلم', 'Received'])} ${r.line.product}`} value={r.qty} onChange={(v) => patch(r.key, { qty: v })} /></td><td><NumBox label={`${t(['تالف', 'Damaged'])} ${r.line.product}`} value={r.damaged} max={Number(r.qty)} onChange={(v) => patch(r.key, { damaged: v })} /></td>
+            {r.line.track_lots ? <><td><input className="field w-32" dir="ltr" aria-label={`${t(['رقم التشغيلة', 'Batch'])} ${r.line.product}`} value={r.code} onChange={(e) => patch(r.key, { code: e.target.value })} /></td><td><input className="field" type="date" aria-label={`${t(['الصلاحية', 'Expiry'])} ${r.line.product}`} value={r.expiry} onChange={(e) => patch(r.key, { expiry: e.target.value })} />{r.line.shelf_life_days && !r.expiry && <div className="text-mute text-xs">{t([`تُحسب تلقائياً: ${r.line.shelf_life_days} يوماً`, `automatic: ${r.line.shelf_life_days} days`])}</div>}</td>
+              <td><button type="button" className="btn" onClick={() => setRows([...rows, fresh(r.line)])}>{t(['تشغيلة أخرى', 'Another batch'])}</button></td></> : <><td className="text-mute">—</td><td className="text-mute">—</td><td /></>}</tr>)}</tbody></table></div>
+        <p className="text-mute mb-3">{t(['التالف يدخل المخزن في موقع محجوز ولا يُباع، ويمكن إرجاعه للمورد من فاتورته.', 'Damaged goods go to a blocked location, cannot be sold, and can be returned to the supplier from the bill.'])}</p>
+        <Form action={path} submit={['ترحيل الاستلام', 'Post receipt']} fields={[date, { key: 'delivery_note', label: ['رقم سند التسليم من المورد', "Supplier's delivery note"] }]} onDone={() => setRows(null)} transform={(b) => ({ ...b, lines: [...new Set(rows.filter((r) => Number(r.qty) > 0).map((r) => r.line))].map((line) => {
+          const g = rows.filter((r) => r.line.id === line.id && Number(r.qty) > 0), add = (k: 'qty' | 'damaged') => String(+g.reduce((s, r) => s + Number(r[k] || 0), 0).toFixed(4))
+          return { order_line_id: line.id, qty: add('qty'), damaged_qty: add('damaged'), ...(line.track_lots && { lots: g.map((r) => ({ code: r.code, expiry_date: r.expiry || null, qty: r.qty, damaged: r.damaged || '0' })) }) }
+        }) })} />
+      </Modal>}
+    </>
+  )
+}
+
+// ───────────── Purchase requisition ─────────────
+export function Requisition() {
+  const { data: r, error } = useDoc('/requisitions'), can = useCan(), [edit, setEdit] = useState(false), [order, setOrder] = useState<Row | null>(null), suppliers = (useLookups()?.partners ?? []).filter((p) => p.is_supplier)
+  const send = useSend(() => setOrder(null))
+  if (!r) return <Wait error={error} />
+  const path = `/requisitions/${r.id}`, ask = can('purchase:write') || can('inventory:write'), left = (l: Row) => +(l.qty - l.ordered_qty).toFixed(4), todo = r.lines.filter((l: Row) => left(l) > 0)
+  return (
+    <>
+      <Title sub={<><span className="num">{r.date}</span> · {r.warehouse} · <Badge s={r.status} />{r.approver && ` · ${r.approver}`}</>} actions={<>
+        {r.status === 'draft' && ask && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><Action main label={['إرسال للاعتماد', 'Submit']} path={`${path}/submit`} /></>}
+        {r.status === 'pending' && can('purchase:approve') && <><Action main label={['اعتماد', 'Approve']} path={`${path}/approve`} /><Action bad label={['رفض', 'Reject']} path={`${path}/reject`} confirm={['رفض هذا الطلب؟', 'Reject this requisition?']} /></>}
+        {r.status === 'approved' && can('purchase:write') && <button className="btn btn-main" onClick={() => { send.reset(); setOrder(Object.fromEntries(todo.map((l: Row) => [l.id, { qty: left(l), supplier: l.supplier_id ?? '' }]))) }}>{t(['تحويل إلى أوامر شراء', 'Convert to purchase orders'])}</button>}
+        {['draft', 'pending', 'approved'].includes(r.status) && can('purchase:write') && <Action bad label={['إلغاء', 'Cancel']} path={`${path}/cancel`} confirm={['يُلغى ما لم يُطلب بعد. أوامر الشراء الصادرة لا تتأثر.', 'What is not ordered yet is cancelled. Existing purchase orders stay.']} />}
+      </>}>{r.number}</Title>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label={['مقدم الطلب', 'Requested by']} value={r.creator ?? '—'} /><Stat label={['القسم', 'Department']} value={r.department ?? '—'} /><Stat label={['مطلوب قبل', 'Needed by']} value={r.required_date ?? '—'} /><Stat label={['نسبة ما طُلب', 'Ordered']} value={`${r.ordered_pct}%`} /></div>
+      {r.reason && <p className="mt-3">{r.reason}</p>}
+      <Card title={['الأصناف', 'Items']}><Table rows={r.lines} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['الصنف', 'Item'] }, { key: 'qty', label: ['المطلوب', 'Requested'], type: 'qty' }, { key: 'ordered_qty', label: ['صدر به أمر شراء', 'Ordered'], type: 'qty' }, { key: 'uom', label: ['الوحدة', 'Unit'] }, { key: 'supplier', label: ['المورد', 'Supplier'] }]} /></Card>
+      <Card title={['أوامر الشراء الناتجة', 'Resulting purchase orders']}><Table rows={r.orders} cols={[{ key: 'number', label: ['الرقم', 'Number'], render: (o) => <Link className="text-brand underline" to={`/purchases/orders/${o.id}`}>{o.number}</Link> }, { key: 'partner', label: ['المورد', 'Supplier'] }, { key: 'status', label: ['الحالة', 'Status'], type: 'status' }, { key: 'total', label: ['الإجمالي', 'Total'], type: 'money' }, { key: 'currency', label: ['العملة', 'Currency'] }]} /></Card>
+      {edit && <Modal wide title={r.number} onClose={() => setEdit(false)}><Form fields={requisitionFields} initial={{ ...r, lines: r.lines.map((l: Row) => ({ product_id: l.product_id, qty: Number(l.qty), supplier_id: l.supplier_id, price: l.price })) }} action={path} method="PUT" onDone={() => setEdit(false)} /></Modal>}
+      {order && <Modal wide title={t(['تحويل إلى أوامر شراء', 'Convert to purchase orders'])} onClose={() => setOrder(null)}>
+        <p className="text-mute mb-3">{t(['يصدر أمر شراء مسودة لكل مورد.', 'One draft purchase order is created per supplier.'])}</p>
+        <div className="overflow-x-auto mb-4"><table className="grid-table"><thead><tr><th>{t(['الصنف', 'Item'])}</th><th>{t(['الكمية', 'Quantity'])}</th><th>{t(['المورد', 'Supplier'])}</th></tr></thead><tbody>{todo.map((l: Row) => { const v = order[l.id]; return <tr key={l.id}><td>{l.product}</td><td><NumBox label={`${t(['الكمية', 'Quantity'])} ${l.product}`} value={v.qty} max={left(l)} onChange={(x) => setOrder({ ...order, [l.id]: { ...v, qty: x } })} /></td><td><select className="field" aria-label={`${t(['المورد', 'Supplier'])} ${l.product}`} value={v.supplier} onChange={(e) => setOrder({ ...order, [l.id]: { ...v, supplier: e.target.value } })}><option value="">{t(['اختر…', 'Choose…'])}</option>{suppliers.map((s) => <option key={s.id} value={s.id}>{s.code} · {s.name}</option>)}</select></td></tr> })}</tbody></table></div>
+        <Alert error={send.error} /><button className="btn btn-main mt-2" disabled={send.isPending} onClick={() => send.mutate({ path: `${path}/order`, body: { lines: todo.filter((l: Row) => Number(order[l.id].qty) > 0).map((l: Row) => ({ line_id: l.id, qty: String(order[l.id].qty), supplier_id: Number(order[l.id].supplier) || null })) } })}>{t(['إنشاء الأوامر', 'Create orders'])}</button>
+      </Modal>}
+    </>
+  )
+}
+
+// ───────────── Stock transfer order (STO) ─────────────
+export function Transfer() {
+  const { data: s, error } = useDoc('/transfers'), can = useCan(), [edit, setEdit] = useState(false), [mode, setMode] = useState<'ship' | 'receive' | null>(null), [v, setV] = useState<Record<number, Row>>({})
+  if (!s) return <Wait error={error} />
+  const w = can('inventory:write'), path = `/transfers/${s.id}`
+  const toShip = (l: Row) => +(l.qty - l.shipped_qty).toFixed(4), road = (l: Row) => +(l.shipped_qty - l.received_qty - l.damaged_qty - l.lost_qty).toFixed(4)
+  const open = mode === 'ship' ? toShip : road, todo: Row[] = s.lines.filter((l: Row) => open(l) > 0)
+  const start = (m: 'ship' | 'receive') => { const f = m === 'ship' ? toShip : road; setV(Object.fromEntries(s.lines.map((l: Row) => [l.id, { qty: f(l) }]))); setMode(m) }
+  const put = (id: number, p: Row) => setV((x) => ({ ...x, [id]: { ...x[id], ...p } }))
+  return (
+    <>
+      <Title sub={<>{s.from_site} {t(['←', '→'])} {s.to_site} · <span className="num">{s.date}</span> · <Badge s={s.state} /></>} actions={<>
+        {s.status === 'draft' && w && <><button className="btn" onClick={() => setEdit(true)}>{t(['تعديل', 'Edit'])}</button><Action main label={['تأكيد', 'Confirm']} path={`${path}/confirm`} /></>}
+        {s.status === 'confirmed' && w && s.lines.some((l: Row) => toShip(l) > 0) && <><Action label={['تخصيص المخزون', 'Allocate stock']} path="/allocations/run" body={{ warehouse_id: s.from_id, transfer_id: s.id }} /><button className="btn btn-main" onClick={() => start('ship')}>{t(['شحن', 'Ship'])}</button></>}
+        {w && Number(s.in_transit) > 0 && <button className="btn btn-main" onClick={() => start('receive')}>{t(['استلام', 'Receive'])}</button>}
+        {['draft', 'confirmed'].includes(s.status) && w && <Action bad label={['إلغاء', 'Cancel']} path={`${path}/cancel`} confirm={['يُلغى الأمر، أو يُغلق ما لم يُشحن منه.', 'The transfer is cancelled, or its unshipped remainder closed.']} />}
+      </>}>{s.number}</Title>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label={['الكمية', 'Quantity']} value={qty(s.qty)} /><Stat label={['شُحن', 'Shipped']} value={qty(s.shipped)} /><Stat label={['بالطريق الآن', 'On the road']} value={qty(s.in_transit)} /><Stat label={['موعد الوصول', 'Expected']} value={s.expected_date ?? '—'} /></div>
+      <Card title={['الأصناف', 'Items']}><Table rows={s.lines} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['الصنف', 'Item'] }, { key: 'qty', label: ['المطلوب', 'Requested'], type: 'qty' }, { key: 'on_hand', label: ['رصيد المصدر', 'Source stock'], type: 'qty' }, { key: 'allocated', label: ['مخصص', 'Allocated'], type: 'qty' }, { key: 'shipped_qty', label: ['شُحن', 'Shipped'], type: 'qty' }, { key: 'received_qty', label: ['استُلم سليماً', 'Received'], type: 'qty' }, { key: 'damaged_qty', label: ['تالف', 'Damaged'], type: 'qty' }, { key: 'lost_qty', label: ['ناقص', 'Missing'], type: 'qty' }, { key: 'lots', label: ['تشغيلات بالطريق', 'Batches on the road'] }]} /></Card>
+      <Card title={['حركة المخزون', 'Stock movements']}><Table rows={s.moves} cols={[{ key: 'date', label: ['التاريخ', 'Date'] }, { key: 'product', label: ['الصنف', 'Item'] }, { key: 'warehouse', label: ['الموقع', 'Site'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, { key: 'value', label: ['القيمة', 'Value'], type: 'money' }]} /></Card>
+      {edit && <Modal wide title={s.number} onClose={() => setEdit(false)}><Form fields={transferFields} initial={{ ...s, lines: s.lines.map((l: Row) => ({ product_id: l.product_id, qty: Number(l.qty) })) }} action={path} method="PUT" onDone={() => setEdit(false)} /></Modal>}
+      {mode && <Modal wide title={t(mode === 'ship' ? ['شحن من المصدر', 'Ship from source'] : ['استلام في الوجهة', 'Receive at destination'])} onClose={() => setMode(null)}>
+        <ScanBox onScan={(r) => { const l = todo.find((x) => x.product_id === r.id); if (!l) return t(['الصنف ليس ضمن المتبقي', 'Item is not open here']); put(l.id, { qty: +((v[l.id]?.scanned ? Number(v[l.id]!.qty) : 0) + Number(r.qty)).toFixed(4), scanned: true }) }} />
+        <div className="overflow-x-auto mb-4"><table className="grid-table"><thead><tr><th>{t(['الصنف', 'Item'])}</th><th>{t(['المتبقي', 'Open'])}</th><th>{t(mode === 'ship' ? ['الكمية', 'Quantity'] : ['سليم', 'Good'])}</th>{mode === 'receive' && <><th>{t(['تالف', 'Damaged'])}</th>{can('inventory:approve') && <th>{t(['ناقص (شطب)', 'Missing (write off)'])}</th>}</>}</tr></thead>
+          <tbody>{todo.map((l) => <tr key={l.id}><td>{l.product}</td><td>{n(open(l))}</td><td><NumBox label={`${t(['الكمية', 'Quantity'])} ${l.product}`} value={v[l.id]?.qty} max={open(l)} onChange={(x) => put(l.id, { qty: x })} /></td>{mode === 'receive' && <><td><NumBox label={`${t(['تالف', 'Damaged'])} ${l.product}`} value={v[l.id]?.damaged} onChange={(x) => put(l.id, { damaged: x })} /></td>{can('inventory:approve') && <td><NumBox label={`${t(['ناقص', 'Missing'])} ${l.product}`} value={v[l.id]?.lost} onChange={(x) => put(l.id, { lost: x })} /></td>}</>}</tr>)}</tbody></table></div>
+        {mode === 'receive' && <p className="text-mute mb-3">{t(['ما لا تسجله يبقى «بالطريق» حتى يصل أو يُشطب بصلاحية اعتماد المخزون.', 'Anything you leave out stays on the road until it arrives or is written off by someone with inventory approval.'])}</p>}
+        <Form action={`${path}/${mode}`} submit={mode === 'ship' ? ['ترحيل الشحن', 'Post shipment'] : ['ترحيل الاستلام', 'Post receipt']} fields={[date]} onDone={() => setMode(null)} transform={(b) => ({ ...b, lines: todo.map((l) => ({ line_id: l.id, qty: String(v[l.id]?.qty || 0), ...(mode === 'receive' && { damaged_qty: String(v[l.id]?.damaged || 0), lost_qty: String(v[l.id]?.lost || 0) }) })).filter((l: Row) => Number(l.qty) + Number(l.damaged_qty ?? 0) + Number(l.lost_qty ?? 0) > 0) })} />
+      </Modal>}
+    </>
+  )
+}
+
+// ───────────── Allocation ─────────────
+const waveFields: Field[] = [date, { key: 'type', label: ['الطلبات', 'Demand'], type: 'select', required: true, options: ['all', 'sale_only', 'transfer_only'] }, { key: 'strategy', label: ['عند نقص الرصيد', 'When stock is short'], type: 'select', required: true, options: ['priority', 'fair'] }, { key: 'until', label: ['المطلوب حتى تاريخ', 'Due until'], type: 'date' }, { key: 'max_documents', label: ['أقصى عدد مستندات', 'Maximum documents'], type: 'number', def: 50 }]
+const toWave = (site?: number) => (b: Row) => ({ ...b, type: b.type.replace('_only', ''), warehouse_id: b.warehouse_id ?? site })
+export function Allocation() {
+  const [site, setSite] = useSite(), { data, error } = useApi<Row[]>(site ? `/allocations?warehouse_id=${site}` : null), can = useCan(), go = useNavigate(), w = can('inventory:write')
+  return (
+    <>
+      <Title sub={t(['يحجز الرصيد المتاح لأوامر البيع وأوامر النقل المؤكدة، فلا يأخذه غيرها، ثم يُصرف في موجات.', 'Promises free stock to confirmed sales orders and transfers so nobody else can take it, then releases it in waves.'])} actions={w && site && <>
+        <Action label={['تخصيص بالأولوية', 'Allocate by priority']} path="/allocations/run" body={{ warehouse_id: site }} /><Action label={['تخصيص بالتناسب', 'Fair share']} path="/allocations/run" body={{ warehouse_id: site, strategy: 'fair' }} />
+        <Action main label={['إطلاق موجة صرف', 'Release a wave']} path="/waves" fields={waveFields} transform={toWave(site)} onDone={(r) => go(`/waves/${r.id}`)} /></>}>{t(['تخصيص المخزون', 'Stock allocation'])}</Title>
+      <div className="max-w-xs"><SitePicker value={site} onChange={setSite} /></div>
+      <Alert error={error} />
+      <Card title={['الطلب المفتوح', 'Open demand']}>{data ? <Table rows={data} cols={[{ key: 'number', label: ['المستند', 'Document'], render: (r) => <Link className="text-brand underline" to={`/${r.type === 'sale' ? 'sales/orders' : 'transfers'}/${r.doc_id}`}>{r.number}</Link> }, { key: 'party', label: ['العميل / الموقع', 'Customer / site'] }, { key: 'priority', label: ['الأولوية', 'Priority'], type: 'int' }, { key: 'expected_date', label: ['الموعد', 'Due'] }, { key: 'product', label: ['الصنف', 'Item'] }, { key: 'open', label: ['المطلوب', 'Open'], type: 'qty' }, { key: 'allocated', label: ['المخصص', 'Allocated'], render: (r) => <span className={`num ${Number(r.allocated) >= Number(r.open) ? 'text-good' : Number(r.allocated) > 0 ? 'text-warn' : 'text-mute'}`}>{qty(r.allocated)}</span> }, { key: 'free', label: ['المتاح للتخصيص', 'Free'], type: 'qty' }, { key: 'wave', label: ['الموجة', 'Wave'] }]}
+        actions={(r) => w && Number(r.allocated) > 0 && !r.wave && <Action label={['تحرير', 'Release']} path="/allocations/release" body={r.type === 'sale' ? { order_id: r.doc_id } : { transfer_id: r.doc_id }} />} /> : !error && <Loading />}</Card>
+    </>
+  )
+}
+
+export function Distribution() {
+  const [site, setSite] = useSite(), look = useLookups(), can = useCan(), [f, setF] = useState<Row>({ method: 'need', qty: '' }), [rows, setRows] = useState<Row[] | null>(null), [err, setErr] = useState<unknown>(), [done, setDone] = useState<string[]>()
+  const send = useSend((r) => { setDone(r.created); setRows(null) })
+  const show = async () => { setErr(undefined); setDone(undefined); try { setRows(await api(`/distribution${query({ warehouse_id: site, product_id: f.product, qty: f.qty, method: f.method })}`)) } catch (e) { setErr(e); setRows(null) } }
+  const picked = (rows ?? []).filter((r) => Number(r.qty) > 0)
+  return (
+    <>
+      <Title sub={t(['يقسم كمية من المستودع الرئيسي على الفروع التي يغذيها، ويصدر أمر نقل مسودة لكل فرع.', 'Splits a depot quantity across the sites it supplies and drafts one transfer per site.'])}>{t(['توزيع على الفروع', 'Store distribution'])}</Title>
+      <form className="card p-4 grid sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end" onSubmit={(e) => { e.preventDefault(); void show() }}>
+        <SitePicker label={['من', 'From']} value={site} onChange={(x) => { setSite(x); setRows(null) }} />
+        <label className="block"><span className="text-mute">{t(['الصنف', 'Item'])}</span><select required className="field mt-1" value={f.product ?? ''} onChange={(e) => { setF({ ...f, product: e.target.value }); setRows(null) }}><option value="">{t(['اختر…', 'Choose…'])}</option>{(look?.products ?? []).filter((p) => p.type !== 'service').map((p) => <option key={p.id} value={p.id}>{p.sku} · {p.name}</option>)}</select></label>
+        <label className="block"><span className="text-mute">{t(['الكمية', 'Quantity'])}</span><input required className="field num text-end mt-1" type="number" step="any" min={0} value={f.qty} onChange={(e) => { setF({ ...f, qty: e.target.value }); setRows(null) }} /></label>
+        <label className="block"><span className="text-mute">{t(['طريقة التوزيع', 'Method'])}</span><select className="field mt-1" value={f.method} onChange={(e) => { setF({ ...f, method: e.target.value }); setRows(null) }}>{['need', 'by_sales', 'equal'].map((x) => <option key={x} value={x.replace('by_', '')}>{t(ENUM[x]!)}</option>)}</select></label>
+        <button className="btn btn-main justify-center">{t(['احسب', 'Calculate'])}</button>
+      </form>
+      <div className="mt-3"><Alert error={err ?? send.error} /></div>
+      {done && <p role="status" className="card p-3">{t(['أُنشئت أوامر النقل', 'Transfers created'])}: {done.join('، ')}</p>}
+      {rows && <Card title={['النتيجة، ويمكن تعديلها', 'Result, editable']} side={can('inventory:write') && picked.length > 0 && <button className="btn btn-main" disabled={send.isPending} onClick={() => send.mutate({ path: '/distribution', body: { warehouse_id: site, product_id: Number(f.product), sites: picked.map((r) => ({ id: r.id, qty: String(r.qty) })) } })}>{t(['إنشاء أوامر النقل', 'Create transfers'])}</button>}>
+        <Table rows={rows} cols={[{ key: 'site', label: ['الموقع', 'Site'] }, { key: 'on_hand', label: ['رصيده', 'Its stock'], type: 'qty' }, { key: 'basis', label: ['أساس التوزيع', 'Basis'], type: 'qty' }, { key: 'qty', label: ['الحصة', 'Share'], render: (r) => <NumBox label={r.site} value={r.qty} onChange={(x) => setRows(rows.map((y) => (y === r ? { ...y, qty: x } : y)))} /> }]} /></Card>}
+    </>
+  )
+}
+
+// ───────────── Wave picking ─────────────
+export function Wave() {
+  const { data: w, error } = useDoc('/waves'), can = useCan(), [v, setV] = useState<Record<number, string>>({}), send = useSend(() => setV({}))
+  if (!w) return <Wait error={error} />
+  const live = w.status === 'open' && can('inventory:write'), lines: Row[] = w.lines, shown = (l: Row) => v[l.id] ?? (l.picked_qty === null ? '' : String(+l.picked_qty))
+  const left = lines.filter((l) => l.picked_qty === null).length, changed = Object.keys(v).length > 0
+  const scan = (r: Row) => {
+    const l = lines.find((x) => x.product_id === r.id && (!r.lot || !x.lot || x.lot === r.lot) && Number(shown(x) || 0) + Number(r.qty) <= Number(x.qty))
+    if (!l) return lines.some((x) => x.product_id === r.id) ? t(['الكمية المطلوبة اكتملت أو التشغيلة مختلفة', 'Already complete, or a different batch']) : t([`${r.name}: ليس في هذه الموجة`, `${r.name}: not in this wave`])
+    setV((s) => ({ ...s, [l.id]: String(+(Number(shown(l) || 0) + Number(r.qty)).toFixed(4)) }))
+  }
+  return (
+    <>
+      <Title sub={<>{w.warehouse} · <span className="num">{w.date}</span> · <Badge s={w.status} /></>} actions={<span className="no-print flex flex-wrap gap-2">
+        <button className="btn" onClick={printPage}><Printer size={16} />{t(['طباعة قائمة الالتقاط', 'Print pick list'])}</button>
+        {live && <><button className="btn" disabled={send.isPending} onClick={() => setV(Object.fromEntries(lines.map((l) => [l.id, String(+l.qty)])))}>{t(['التُقط كله كما هو', 'All picked as listed'])}</button>
+          <button className={`btn ${changed ? 'btn-main' : ''}`} disabled={!changed || send.isPending} onClick={() => send.mutate({ path: `/waves/${w.id}/pick`, body: { lines: Object.entries(v).filter(([, q]) => q !== '').map(([id, q]) => ({ id: Number(id), qty: q })) } })}>{t(['حفظ الالتقاط', 'Save picks'])}</button>
+          {!changed && left === 0 && <Action main label={['ترحيل التسليم والنقل', 'Post shipments']} path={`/waves/${w.id}/ship`} fields={[date]} />}
+          <Action bad label={['إلغاء الموجة', 'Cancel wave']} path={`/waves/${w.id}/cancel`} confirm={['تُلغى الموجة ويبقى المخزون مخصصاً لأوامره.', 'The wave is cancelled; stock stays allocated to its orders.']} /></>}
+      </span>}>{w.number}</Title>
+      <Alert error={send.error} />
+      {live && <div className="no-print mt-2"><ScanBox onScan={scan} /><p className="text-mute">{left ? t([`بقي ${left} سطراً للالتقاط. إن لم تجد الكمية كاملة فاكتب ما وجدته، ولو صفراً.`, `${left} lines left to pick. If you find less, enter what you found, even zero.`]) : t(['كل الأسطر ملتقطة.', 'All lines are picked.'])}</p></div>}
+      <Card><Table rows={lines} cols={[{ key: 'bin', label: ['الرف', 'Bin'] }, { key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['الصنف', 'Item'] }, { key: 'lot', label: ['التشغيلة', 'Batch'] }, { key: 'expiry_date', label: ['الصلاحية', 'Expiry'] }, { key: 'document', label: ['المستند', 'Document'] }, { key: 'party', label: ['إلى', 'To'] }, { key: 'qty', label: ['المطلوب', 'Required'], type: 'qty' }, { key: 'picked_qty', label: ['الملتقط', 'Picked'], render: (l) => (live ? <NumBox label={`${t(['الملتقط', 'Picked'])} ${l.product} ${l.document}`} max={Number(l.qty)} value={shown(l)} onChange={(x) => setV({ ...v, [l.id]: x })} /> : n(l.picked_qty)) }, { key: 'picker', label: ['التقطه', 'Picked by'] }]} /></Card>
+      {w.shipments.length > 0 && <Card title={['إذون التسليم الناتجة', 'Resulting deliveries']}><ul className="p-4 flex flex-wrap gap-x-6 gap-y-1">{w.shipments.map((s: Row) => <li key={s.number}><Link className="text-brand underline" to={`/sales/orders/${s.order_id}`}>{s.number}</Link></li>)}</ul></Card>}
+    </>
+  )
+}
+
+// ───────────── Planning ─────────────
+export function Planning() {
+  const [p, setP] = useState({ cover_days: '14', safety_days: '3' }), valid = Number(p.cover_days) >= 1 && p.safety_days !== '', { data, error } = useApi<Row[]>(valid ? `/planning${query(p)}` : null, { placeholderData: (x: any) => x }), can = useCan(), [done, setDone] = useState<Row | null>(null)
+  const groups = [...Map.groupBy(data ?? [], (r) => r.warehouse as string)]
+  const box = (k: keyof typeof p, l: Label) => <label className="flex items-center gap-2"><span className="text-mute">{t(l)}</span><NumBox label={t(l)} value={p[k]} onChange={(x) => setP({ ...p, [k]: x })} /></label>
+  return (
+    <>
+      <Title sub={t(['يتوقع البيع من آخر 13 أسبوعاً لكل موقع، ويقترح النقل من المستودع المغذي أو الشراء أو التصنيع مع مدة التوريد.', 'Forecasts each site from the last 13 weeks and proposes transfers, purchases or production within lead time.'])} actions={can('inventory:write') && !!data?.length && <Action main label={['إنشاء المستندات المقترحة', 'Create proposed documents']} path="/planning/run" body={{ cover_days: p.cover_days, safety_days: p.safety_days }} onDone={setDone} />}>{t(['تخطيط التجديد', 'Replenishment planning'])}</Title>
+      <div className="card p-3 flex flex-wrap gap-5">{box('cover_days', ['أيام التغطية', 'Days of cover'])}{box('safety_days', ['أيام الأمان', 'Safety days'])}</div>
+      <div className="mt-3"><Alert error={error} /></div>
+      {done && <p role="status" className="card p-3">{t(['أُنشئت', 'Created'])}: {done.created.join('، ') || '—'}{done.skipped.length > 0 && ` · ${t(['يحتاج صلاحية التصنيع', 'needs manufacturing permission'])}: ${done.skipped.join('، ')}`}</p>}
+      {data && !data.length && <p className="card p-6 text-mute text-center">{t(['كل المواقع مغطاة، لا يلزم تجديد.', 'Every site is covered; nothing to replenish.'])}</p>}
+      {groups.map(([site, rows]) => <Card key={site} title={[site, site]}><Table rows={rows} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['الصنف', 'Item'] }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty' }, { key: 'reserved', label: ['محجوز', 'Reserved'], type: 'qty' }, { key: 'incoming', label: ['قادم', 'Incoming'], type: 'qty' }, { key: 'dependent', label: ['طلب الفروع', 'Site demand'], type: 'qty' }, { key: 'forecast_week', label: ['توقع الأسبوع', 'Weekly forecast'], type: 'qty' }, { key: 'reorder', label: ['حد الطلب', 'Reorder at'], type: 'qty' }, { key: 'target', label: ['المستهدف', 'Target'], type: 'qty' }, { key: 'action', label: ['الإجراء', 'Action'], type: 'enum' }, { key: 'source', label: ['من', 'From'] }, { key: 'qty', label: ['المقترح', 'Proposed'], render: (r) => <span className="num font-semibold">{qty(r.qty)}</span> }]} /></Card>)}
+      {!data && !error && <Loading />}
+    </>
+  )
+}
+
+// ───────────── Scan and count ─────────────
+type Item = { id: number; sku: string; name: string; uom: string; track_lots: boolean; lot: string; expiry: string; qty: string }
+const TASKS: [string, Label][] = [['count', ['جرد', 'Stock count']], ['damage', ['تسجيل تالف', 'Report damage']], ['transfer', ['أمر نقل', 'Transfer order']], ['requisition', ['طلب شراء', 'Purchase requisition']]]
+export function Scan() {
+  const [last, setLast] = useState<Row | null>(null), [items, setItems] = useState<Item[]>([]), [task, setTask] = useState('count'), [site, setSite] = useSite(), [to, setTo] = useState<number>(), [made, setMade] = useState<Row>()
+  const can = useCan(), look = useLookups(), send = useSend((r) => { setMade({ ...r, to: { transfer: `/transfers/${r.id}`, requisition: `/requisitions/${r.id}` }[task] }); setItems([]) })
+  const dest = to ?? look?.warehouses?.find((x) => x.id !== site)?.id
+  const patch = (i: number, p: Partial<Item>) => setItems((s) => s.map((x, j) => (j === i ? { ...x, ...p } : x)))
+  const add = (r: Row) => {
+    setLast(r); setMade(undefined)
+    if (r.type === 'service') return t(['هذا الصنف خدمة وليس مخزنياً', 'This is a service, not a stocked item'])
+    setItems((s) => {
+      const i = s.findIndex((x) => x.id === r.id && (!r.lot || x.lot === r.lot))
+      if (i >= 0) return s.map((x, j) => (j === i ? { ...x, qty: String(+(Number(x.qty) + Number(r.qty)).toFixed(4)) } : x))
+      return [...s, { id: r.id, sku: r.sku, name: r.name, uom: r.uom, track_lots: r.track_lots, lot: r.lot ?? '', expiry: r.expiry_date ?? '', qty: r.qty }]
+    })
+  }
+  const post = () => {
+    const perProduct = [...Map.groupBy(items, (x) => x.id)].map(([product_id, g]) => ({ product_id, qty: String(+g.reduce((s, x) => s + Number(x.qty), 0).toFixed(4)) }))
+    if (task === 'transfer') return send.mutate({ path: '/transfers', body: { date: today(), from_id: site, to_id: dest, lines: perProduct } })
+    if (task === 'requisition') return send.mutate({ path: '/requisitions', body: { date: today(), warehouse_id: site, lines: perProduct } })
+    send.mutate({ path: '/inventory/docs', body: { kind: task, date: today(), warehouse_id: site, lines: items.map((x) => ({ product_id: x.id, qty: x.qty, lot: x.lot || null, expiry_date: task === 'count' ? x.expiry || null : null })) } })
+  }
+  const lots = task === 'count' || task === 'damage'
+  return (
+    <>
+      <Title sub={t(['UPC وEAN وGTIN وGS1-128. يعمل مع أي قارئ يكتب كلوحة مفاتيح.', 'UPC, EAN, GTIN and GS1-128. Works with any keyboard-type scanner.'])}>{t(['إدخال بالباركود', 'Barcode entry'])}</Title>
+      <ScanBox onScan={add} />
+      {last && <Card title={[`${last.sku} · ${last.name}`, `${last.sku} · ${last.name}`]}><div className="p-4 grid sm:grid-cols-2 lg:grid-cols-4 gap-3"><div><div className="text-mute">{t(['الكود', 'Code'])}</div><span className="num">{last.code}</span></div><div><div className="text-mute">{t(['لكل مسحة', 'Per scan'])}</div>{n(last.qty)} {last.uom}</div><div><div className="text-mute">{t(['التشغيلة والصلاحية', 'Batch and expiry'])}</div>{last.lot ?? '—'} · <span className="num">{last.expiry_date ?? '—'}</span></div><div><div className="text-mute">{t(['الرصيد', 'Stock'])}</div>{last.stock.length ? <ul>{last.stock.map((s: Row) => <li key={s.id}>{s.warehouse}: {n(s.qty)}{s.bin && ` · ${s.bin}`}</li>)}</ul> : '—'}</div></div></Card>}
+      {made && <p role="status" className="card p-3 mt-4 text-good">{t(['تم إنشاء', 'Created'])} {made.to ? <Link className="underline" to={made.to}>{made.number}</Link> : made.number}</p>}
+      {items.length > 0 && <Card title={['الأصناف الممسوحة', 'Scanned items']} side={<button className="btn btn-bad" onClick={() => setItems([])}>{t(['مسح القائمة', 'Clear list'])}</button>}>
+        <Table rows={items.map((x, i) => ({ ...x, i }))} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'name', label: ['الصنف', 'Item'] }, { key: 'qty', label: ['الكمية', 'Quantity'], render: (r) => <NumBox label={`${t(['الكمية', 'Quantity'])} ${r.name}`} value={r.qty} onChange={(x) => patch(r.i, { qty: x })} /> },
+          ...(lots && items.some((x) => x.track_lots) ? [{ key: 'lot', label: ['التشغيلة', 'Batch'] as Label, render: (r: Row) => r.track_lots ? <input className="field w-32" dir="ltr" aria-label={`${t(['التشغيلة', 'Batch'])} ${r.name}`} value={r.lot} onChange={(e) => patch(r.i, { lot: e.target.value })} /> : '—' }, { key: 'expiry', label: ['الصلاحية', 'Expiry'] as Label, render: (r: Row) => r.track_lots && task === 'count' ? <input type="date" className="field" aria-label={`${t(['الصلاحية', 'Expiry'])} ${r.name}`} value={r.expiry} onChange={(e) => patch(r.i, { expiry: e.target.value })} /> : '—' }] : [])]} />
+        <div className="p-4 border-t border-line grid sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
+          <label className="block"><span className="text-mute">{t(['حوّلها إلى', 'Turn into'])}</span><select className="field mt-1" value={task} onChange={(e) => { send.reset(); setTask(e.target.value) }}>{TASKS.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</select></label>
+          <SitePicker value={site} onChange={setSite} />{task === 'transfer' && <SitePicker label={['إلى', 'To']} value={dest} onChange={setTo} />}
+          {can('inventory:write') && <button className="btn btn-main justify-center" disabled={send.isPending} onClick={post}>{t(['إنشاء', 'Create'])}</button>}</div>
+        <div className="px-4 pb-4"><Alert error={send.error} /></div></Card>}
+    </>
+  )
+}
+
+// ───────────── Batches, scorecards ─────────────
+export function Lot() {
+  const { id } = useParams(), { data: l, error } = useApi(`/inventory/lots/${id}/trace`)
+  return l ? <LotView l={l} /> : <Wait error={error} />
+}
+const LotView = ({ l }: { l: Row }) => (
+  <>
+    <Title sub={<>{l.sku} · {l.product} · {t(['الصلاحية', 'Expiry'])} <span className="num">{l.expiry_date ?? '—'}</span></>} actions={<button className="btn no-print" onClick={printPage}><Printer size={16} />{t(['طباعة', 'Print'])}</button>}>{t(['تتبع التشغيلة', 'Batch trace'])} {l.code}</Title>
+    <Card title={['العملاء الذين استلموها (للاستدعاء)', 'Customers who received it (recall)']}><Table rows={l.customers} cols={[{ key: 'name', label: ['العميل', 'Customer'] }, { key: 'phone', label: ['الهاتف', 'Phone'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }]} /></Card>
+    <Card title={['الموجود منها الآن', 'In stock now']}><Table rows={l.stock} cols={[{ key: 'warehouse', label: ['الموقع', 'Site'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }]} /></Card>
+    <Card title={['كل الحركات', 'All movements']}><Table rows={l.moves} cols={[{ key: 'date', label: ['التاريخ', 'Date'] }, { key: 'document', label: ['المستند', 'Document'] }, { key: 'partner', label: ['الطرف', 'Partner'] }, { key: 'warehouse', label: ['الموقع', 'Site'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }]} /></Card>
+  </>
+)
+const pct = (key: string, ar: string, en: string): Col => ({ key, label: [ar, en], render: (r) => (r[key] === null ? '—' : <span className="num">{Number(r[key])}%</span>) })
+const ANALYSIS: Record<string, { title: Label; note: Label; url: string; cols: Col[] }> = {
+  suppliers: { title: ['تقييم الموردين', 'Supplier scorecard'], note: ['آخر 12 شهراً، من أوامر الشراء والاستلام الفعلي.', 'Last 12 months, from purchase orders and actual receipts.'], url: '/supply/suppliers', cols: [{ key: 'code', label: ['الرمز', 'Code'] }, { key: 'name', label: ['المورد', 'Supplier'] }, { key: 'orders', label: ['الأوامر', 'Orders'], type: 'int' }, { key: 'lead_days', label: ['متوسط أيام التوريد', 'Average lead days'], type: 'qty' }, pct('on_time_pct', 'في الموعد', 'On time'), pct('fill_pct', 'نسبة التوريد', 'Fill rate'), pct('damage_pct', 'تالف عند الاستلام', 'Damaged on receipt'), pct('return_pct', 'مرتجع', 'Returned')] },
+  abc: { title: ['تصنيف الأصناف ABC / XYZ', 'ABC / XYZ analysis'], note: ['آخر 6 أشهر. A أعلى 80% من المبيعات، ثم B حتى 95%، ثم C. وX طلب مستقر وZ متقلب.', 'Last 6 months. A: top 80% of sales, B: up to 95%, C: the rest. X: steady demand, Z: erratic.'], url: '/supply/abc', cols: [{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'name', label: ['الصنف', 'Item'] }, { key: 'value', label: ['المبيعات', 'Sales'], type: 'money' }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, pct('share', 'الحصة', 'Share'), pct('cumulative', 'التراكمي', 'Cumulative'), { key: 'abc', label: ['القيمة', 'Value class'], render: (r) => <b>{r.abc}</b> }, { key: 'xyz', label: ['الثبات', 'Stability'], render: (r) => <b>{r.xyz}</b> }] },
+}
+export function Analysis({ id }: { id: string }) {
+  const a = ANALYSIS[id]!, { data, error } = useApi<Row[]>(a.url)
+  return <><Title sub={t(a.note)} actions={<button className="btn" disabled={!data?.length} onClick={() => downloadCsv(id, a.cols, data!)}>CSV</button>}>{t(a.title)}</Title><Alert error={error} /><section className="card">{data ? <Table rows={data} cols={a.cols} /> : !error && <Loading />}</section></>
+}

@@ -18,12 +18,17 @@ import { inventoryRoutes } from './modules/inventory.ts'
 import { manufacturingRoutes } from './modules/manufacturing.ts'
 import { masterRoutes } from './modules/master.ts'
 import { reportRoutes } from './modules/reports.ts'
+import { supplyRoutes } from './modules/supply.ts'
 import { tradeRoutes } from './modules/trade.ts'
 
 const MESSAGES: [RegExp, string, string][] = [
   [/ERP_PERIOD_CLOSED: (.*)/, 'الفترة المالية $1 مقفلة', 'Fiscal period $1 is closed'],
   [/ERP_ACCOUNT_NOT_POSTABLE: (.*)/, 'الحساب $1 لا يقبل الترحيل', 'Account $1 cannot be posted to'],
   [/ERP_IN_USE: (.*)/, 'لا يمكن تغيير الطبيعة بعد وجود حركات ($1)', 'Cannot change nature: $1'],
+  [/ERP_SYSTEM_SITE: (.*)/, 'الموقع $1 يديره النظام ولا يُستخدم مباشرة', 'Site $1 is managed by the system and cannot be used directly'],
+  [/ERP_SOURCE_LOOP: (.*)/, 'سلسلة التغذية تدور على نفسها عند $1', 'Supply chain loops back to $1'],
+  [/ERP_BARCODE_USED: (.*)/, 'الباركود $1 مستخدم لصنف آخر', 'Barcode $1 already belongs to another item'],
+  [/ERP_LOTS_IN_STOCK: (.*)/, 'لا يمكن تغيير تتبع التشغيلات والصنف $1 له رصيد', 'Batch tracking cannot change while $1 is in stock'],
   [/ERP_IMMUTABLE.*/, 'السجلات المرحّلة لا تُعدّل', 'Posted records cannot be changed'],
   [/ERP_UNBALANCED.*/, 'القيد غير متوازن', 'Entry is out of balance'],
 ]
@@ -60,10 +65,10 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SS ERP API', version: '0.1.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SS ERP API', version: '0.2.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
-    for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, financeRoutes, inventoryRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes]) r(api)
+    for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes]) r(api)
     api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
   })
   const web = process.env.WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url))

@@ -56,6 +56,7 @@ export const STATUS: Record<string, [...Label, 'good' | 'warn' | 'bad' | 'mute' 
   draft: ['مسودة', 'Draft', 'mute'], pending: ['بانتظار الاعتماد', 'Awaiting approval', 'warn'], confirmed: ['مؤكد', 'Confirmed', 'brand'], done: ['مكتمل', 'Done', 'good'], cancelled: ['ملغى', 'Cancelled', 'mute'],
   paid: ['مدفوع', 'Paid', 'good'], partial: ['مدفوع جزئياً', 'Partly paid', 'warn'], open: ['مفتوح', 'Open', 'brand'], overdue: ['متأخر', 'Overdue', 'bad'], posted: ['مرحّل', 'Posted', 'brand'], void: ['ملغى', 'Void', 'bad'],
   issued: ['تحت التشغيل', 'In progress', 'warn'], active: ['نشط', 'Active', 'good'], left: ['منتهية خدمته', 'Left', 'mute'], disposed: ['مستبعد', 'Disposed', 'mute'], approved: ['معتمد', 'Approved', 'good'], rejected: ['مرفوض', 'Rejected', 'bad'],
+  in_transit: ['بالطريق', 'In transit', 'warn'], ordered: ['صدر به أمر شراء', 'Ordered', 'good'], expired: ['منتهية', 'Expired', 'bad'], near: ['قاربت الانتهاء', 'Expiring soon', 'warn'], fresh: ['صالحة', 'Fresh', 'good'],
   planned: ['مخطط', 'Planned', 'mute'], todo: ['للتنفيذ', 'To do', 'mute'], doing: ['قيد التنفيذ', 'Doing', 'brand'], review: ['مراجعة', 'Review', 'warn'],
   new: ['جديدة', 'New', 'mute'], qualified: ['مؤهلة', 'Qualified', 'brand'], proposal: ['عرض سعر', 'Proposal', 'brand'], negotiation: ['تفاوض', 'Negotiation', 'warn'], won: ['مكسوبة', 'Won', 'good'], lost: ['خاسرة', 'Lost', 'bad'],
 }
@@ -66,5 +67,8 @@ export const ENUM: Record<string, Label> = {
   adjustment: ['تسوية', 'Adjustment'], count: ['جرد', 'Stock count'], opening: ['رصيد افتتاحي', 'Opening stock'], in: ['قبض', 'Receipt'], out: ['صرف', 'Payment'],
   manual: ['يدوي', 'Manual'], auto: ['آلي', 'Automatic'], reversal: ['عكسي', 'Reversal'], closing: ['إقفال', 'Closing'], invoice: ['فاتورة', 'Invoice'], credit: ['إشعار', 'Credit note'],
   buy: ['شراء', 'Buy'], make: ['تصنيع', 'Make'], insert: ['إضافة', 'Create'], update: ['تعديل', 'Update'], delete: ['حذف', 'Delete'],
-  payment: ['مقبوضات ومدفوعات', 'Receipts and payments'], payroll: ['رواتب', 'Payroll'], delivery: ['تسليم', 'Delivery'], receipt: ['استلام', 'Receipt'], sale_return: ['مرتجع مبيعات', 'Sales return'], purchase_return: ['مرتجع مشتريات', 'Purchase return'],
+  payment: ['مقبوضات ومدفوعات', 'Receipts and payments'], payroll: ['رواتب', 'Payroll'], delivery: ['تسليم', 'Delivery'], receipt: ['استلام', 'Receipt'], sale_return: ['مرتجع مبيعات', 'Sales return'], purchase_return: ['مرتجع للمورد (RTV)', 'Return to vendor (RTV)'],
+  move: ['نقل', 'Transfer'], damage: ['تسجيل تالف', 'Report damage'], restore: ['إعادة للبيع', 'Restore to stock'], scrap: ['إتلاف', 'Scrap'], depot: ['مستودع رئيسي (Depot)', 'Depot'], warehouse: ['مستودع', 'Warehouse'], store: ['فرع / معرض', 'Store'], transit: ['بالطريق', 'In transit'], blocked: ['محجوز', 'Blocked'],
+  planning: ['التخطيط', 'Planning'], allocation: ['التوزيع', 'Distribution'], assemble: ['تجميع طقم', 'Assemble'], disassemble: ['تفكيك طقم', 'Disassemble'], kit: ['طقم (KD)', 'Kit (KD)'],
+  all: ['الكل', 'All'], sale_only: ['أوامر البيع', 'Sales orders'], transfer_only: ['أوامر النقل', 'Transfers'], priority: ['الأولوية أولاً', 'Priority first'], fair: ['حصص متناسبة', 'Fair share'], need: ['حسب الاحتياج', 'By need'], by_sales: ['حسب المبيعات', 'By sales'], equal: ['بالتساوي', 'Equally'],
 }

@@ -20,6 +20,8 @@ export type Client = ReturnType<typeof client>
 export const T = '2026-03-10'
 
 export async function start() {
+  const [d] = await db`select current_database() as name`
+  assert.equal(d!.name, name, 'src modules were imported before helpers.ts chose the test database')
   await migrate()
   const app = await buildApp()
   return { app, admin: client(app, await login(app, 'admin@example.com', 'admin-password')), stop: async () => { await app.close(); await db.end(); await root.unsafe(`drop database ${name}`); await root.end() } }
