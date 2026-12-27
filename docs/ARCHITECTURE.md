@@ -65,7 +65,7 @@ Issued inside the invoice's transaction: UBL XML, TLV QR and a hash that include
 | Asset purchase | Fixed assets, input VAT | Payables |
 | Depreciation | Depreciation expense | Accumulated depreciation |
 | Landed cost | Inventory, or cost of sales for the part already sold | Import costs to distribute |
-| Advance received / paid | Bank / supplier advances | Customer advances / bank |
+| Advance received / paid | Bank / payables | Receivables / bank |
 | Currency revaluation | Unrealised loss, or the balance | The balance, or unrealised gain (reversed the next day) |
 | End-of-service provision | End-of-service expense | End-of-service provision |
 | Till closed | Cash over/short, or cash | Cash, or cash over/short |
