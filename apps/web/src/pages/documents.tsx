@@ -1,7 +1,7 @@
 import { Printer } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ENUM, money, qty, t, useApi, useCan, useLookups, useSend, type Label, type Row } from '../lib.tsx'
+import { ENUM, money, printPage, qty, t, useApi, useCan, useLookups, useSend, type Label, type Row } from '../lib.tsx'
 import { bankField, orderFields } from '../resources.tsx'
 import { Action, Alert, Badge, Form, List, Loading, Modal, Stat, Table, Title, type Field } from '../ui.tsx'
 
@@ -68,7 +68,7 @@ export function Invoice({ side }: { side: 'sale' | 'purchase' }) {
   return (
     <>
       <div className="no-print"><Title sub={<Badge s={i.status} />} actions={<>
-        <button className="btn" onClick={() => print()}><Printer size={16} />{t(['طباعة', 'Print'])}</button>
+        <button className="btn" onClick={printPage}><Printer size={16} />{t(['طباعة', 'Print'])}</button>
         {i.kind === 'invoice' && i.origin !== 'asset' && can(`${side === 'sale' ? 'sales' : 'purchase'}:write`) && can('inventory:write') && <Quantities label={['مرتجع', 'Return']} path={`${path}/${i.id}/return`} lines={i.lines} open={(l) => +(l.qty - l.returned_qty).toFixed(4)} idKey="invoice_line_id" extra={[{ key: 'reason', label: ['السبب', 'Reason'] }]} />}
         {can('finance:write') && Number(i.open) > 0 && <Link className="btn btn-main" to={`/payments?partner=${i.partner_id}`}>{t(['تسجيل دفعة', 'Record payment'])}</Link>}
       </>}>{i.number}</Title></div>
@@ -203,12 +203,14 @@ export function Settings() {
   const { data: s, error } = useApi('/settings'), can = useCan(), [saved, setSaved] = useState(false)
   if (!s) return error ? <Alert error={error} /> : <Loading />
   const company = ['name', 'tax_number', 'address', 'phone']
+  const lan: string[] = s.lan_addresses
   return (
     <>
       <Title sub={<>{t(['العملة الأساسية', 'Base currency'])}: {s.base_currency}</>}>{t(['إعدادات النظام', 'Settings'])}</Title>
       <section className="card p-5 max-w-2xl"><Form initial={{ ...s.company, ...s }} action="/settings" method="PUT" onDone={() => setSaved(true)} transform={(b) => ({ ...Object.fromEntries(Object.entries(b).filter(([k]) => !company.includes(k))), company: Object.fromEntries(company.map((k) => [k, b[k] ?? ''])) })}
         fields={[{ key: 'name', label: ['اسم الشركة', 'Company name'], required: true }, { key: 'tax_number', label: ['الرقم الضريبي', 'Tax number'] }, { key: 'address', label: ['العنوان', 'Address'] }, { key: 'phone', label: ['الهاتف', 'Phone'] }, { key: 'po_approval_limit', label: ['حد اعتماد أوامر الشراء', 'Purchase approval limit'], type: 'number', hint: ['0 يعني بلا اعتماد', '0 disables approval'] }, { key: 'price_tolerance_pct', label: ['التفاوت المسموح في سعر المورد %', 'Supplier price tolerance %'], type: 'number' }, { key: 'insurance_employee_pct', label: ['تأمينات الموظف %', 'Employee insurance %'], type: 'number' }, { key: 'insurance_employer_pct', label: ['تأمينات صاحب العمل %', 'Employer insurance %'], type: 'number' }, { key: 'overtime_factor', label: ['معامل العمل الإضافي', 'Overtime factor'], type: 'number' }, { key: 'four_eyes', label: ['الفصل بين المهام: المنشئ لا يعتمد', 'Segregation of duties: creator cannot approve'], type: 'bool' }]} />
         {saved && <p role="status" className="text-good mt-2">{t(['تم الحفظ', 'Saved'])}</p>}</section>
+      {lan.length > 0 && <section className="card p-5 max-w-2xl mt-6"><h2 className="font-semibold">{t(['الاتصال من الجوال والأجهزة الأخرى', 'Connect phones and other computers'])}</h2><p className="text-mute">{t(['اكتب أحد هذه العناوين في تطبيق أندرويد أو المتصفح، على الشبكة نفسها:', 'Enter one of these in the Android app or a browser on the same network:'])}</p><ul className="mt-2">{lan.map((x) => <li key={x}><span className="num select-all font-medium">{x}</span></li>)}</ul></section>}
       {can('finance:read') && <AccountMap can={can('admin:write')} />}
     </>
   )

@@ -33,6 +33,10 @@ export const useSend = (onDone?: (r: any) => void) =>
     onSuccess: (r) => { queryClient.invalidateQueries(); onDone?.(r) },
   })
 
+/** Present only inside the Android app, whose WebView can neither download blobs nor print by itself. */
+export const android = (window as any).SSERPAndroid as { saveFile(name: string, text: string): void; print(): void; changeServer(): void } | undefined
+export const printPage = () => (android ? android.print() : print())
+
 export type User = { id: number; name: string; email: string; role: string; permissions: string[] }
 export const UserContext = createContext<User>(null!)
 export function useCan() {

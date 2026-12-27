@@ -15,6 +15,8 @@ apps/web/src
   resources.tsx       screens described as data (columns, fields, actions)
   ui.tsx              table, form and action components that render them
   pages/              documents, reports and dashboard
+packaging/windows     installer with Node, PostgreSQL and a launcher that owns their lifetime
+packaging/android     WebView client for a running server
 ```
 
 ## Rules to keep when extending

@@ -1,7 +1,7 @@
 import { ArrowDownToLine, ChevronLeft, ChevronRight, Plus, Search, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { ENUM, STATUS, api, money, nameOf, qty, query, t, today, useApi, useLookups, useSend, whole, type Label, type Row } from './lib.tsx'
+import { ENUM, STATUS, android, api, money, nameOf, qty, query, t, today, useApi, useLookups, useSend, whole, type Label, type Row } from './lib.tsx'
 
 // ───────────── Small pieces ─────────────
 export const Badge = ({ s }: { s: string }) => {
@@ -75,6 +75,7 @@ export function downloadCsv(name: string, cols: Col[], rows: readonly Row[]) {
   // leading = + - @ would run as a formula in a spreadsheet
   const esc = (v: any) => { let s = String(v ?? ''); if (/^[=+\-@\t]/.test(s) && Number.isNaN(Number(s))) s = `'${s}`; return `"${s.replaceAll('"', '""')}"` }
   const text = '\ufeff' + [cols.map((c) => esc(t(c.label))), ...rows.map((r) => cols.map((c) => esc(c.type === 'enum' && ENUM[r[c.key]] ? t(ENUM[r[c.key]]!) : c.type === 'status' && STATUS[r[c.key]] ? cellText(r[c.key]) : nameOf(r, c.key))))].map((l) => l.join(',')).join('\r\n')
+  if (android) return android.saveFile(`${name}-${today()}.csv`, text)
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/csv' })), download: `${name}-${today()}.csv` })
   a.click(); URL.revokeObjectURL(a.href)
 }

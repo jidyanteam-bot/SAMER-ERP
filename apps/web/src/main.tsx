@@ -7,7 +7,7 @@ import { Boxes, Building2, Factory, Handshake, Languages, LayoutDashboard, LogOu
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, NavLink, Route, Routes, useLocation } from 'react-router'
-import { ApiError, UserContext, api, lang, nameOf, queryClient, setLang, t, useApi, useCan, type Label, type User } from './lib.tsx'
+import { ApiError, UserContext, android, api, lang, nameOf, queryClient, setLang, t, useApi, useCan, type Label, type User } from './lib.tsx'
 import { Invoice, Journal, Mrp, Order, Payments, Payroll, Production, Settings, Users } from './pages/documents.tsx'
 import { Dashboard, Integrity, Periods, REPORTS, ReportPage } from './pages/reports.tsx'
 import { resources } from './resources.tsx'
@@ -45,6 +45,7 @@ function Login() {
         <Alert error={error} />
         <button className="btn btn-main w-full justify-center" disabled={busy}>{t(['دخول', 'Sign in'])}</button>
         <button type="button" className="text-brand" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}>{lang === 'ar' ? 'English' : 'العربية'}</button>
+        {android && <button type="button" className="text-brand ms-6" onClick={() => android!.changeServer()}>{t(['تغيير الخادم', 'Change server'])}</button>}
       </form>
     </main>
   )

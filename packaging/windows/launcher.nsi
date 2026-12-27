@@ -1,0 +1,17 @@
+; "SS ERP.exe": runs launcher.mjs without a console window
+Unicode true
+Name "SS ERP"
+OutFile "${OUT}"
+Icon "${ICON}"
+RequestExecutionLevel user
+SilentInstall silent
+VIProductVersion "0.1.0.0"
+VIAddVersionKey ProductName "SS ERP"
+VIAddVersionKey FileDescription "SS ERP"
+VIAddVersionKey FileVersion "0.1.0"
+VIAddVersionKey LegalCopyright "Apache-2.0"
+Section
+  SetOutPath "$EXEDIR"
+  nsExec::Exec '"$EXEDIR\node\node.exe" "$EXEDIR\launcher.mjs"'
+  Pop $0
+SectionEnd

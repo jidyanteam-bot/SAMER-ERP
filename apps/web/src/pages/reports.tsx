@@ -1,7 +1,7 @@
 import { CircleAlert, CircleCheck, Lock, LockOpen } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { ENUM, money, nameOf, qty, query, t, today, useApi, useCan, useLookups, whole, type Label, type Row } from '../lib.tsx'
+import { ENUM, money, nameOf, printPage, qty, query, t, today, useApi, useCan, useLookups, whole, type Label, type Row } from '../lib.tsx'
 import { Action, Alert, Loading, Stat, Table, Title, downloadCsv, type Col } from '../ui.tsx'
 
 const yearStart = () => `${today().slice(0, 4)}-01-01`
@@ -39,7 +39,7 @@ export function ReportPage({ id }: { id: string }) {
     <>
       <Title actions={<div className="no-print flex flex-wrap gap-2 items-center">
         {r.params.map((k) => ({ from: () => input('from', ['من', 'From'], 'date'), to: () => input('to', ['إلى', 'To'], 'date'), year: () => input('year', ['السنة', 'Year'], 'number'), cc: () => select('cc', ['مركز التكلفة', 'Cost center'], look?.cost_centers), project: () => select('project', ['المشروع', 'Project'], look?.projects), account: () => select('account', ['الحساب', 'Account'], look?.accounts?.filter((a) => !a.is_group)), partner: () => select('partner', ['الطرف', 'Partner'], look?.partners), side: () => <select key="side" aria-label={t(['النوع', 'Type'])} className="field w-auto" value={p.side} onChange={set('side')}><option value="sale">{t(['العملاء', 'Customers'])}</option><option value="purchase">{t(['الموردون', 'Suppliers'])}</option></select> })[k]())}
-        <button className="btn" disabled={!rows.length} onClick={() => downloadCsv(id, csvCols, rows)}>CSV</button><button className="btn" onClick={() => print()}>{t(['طباعة', 'Print'])}</button>
+        <button className="btn" disabled={!rows.length} onClick={() => downloadCsv(id, csvCols, rows)}>CSV</button><button className="btn" onClick={printPage}>{t(['طباعة', 'Print'])}</button>
       </div>}>{t(r.title)}</Title>
       <Alert error={error} />
       {!url ? <p className="card p-6 text-mute">{t(['اختر حساباً أو طرفاً لعرض كشفه', 'Choose an account or a partner'])}</p> : data ? <section className="card">

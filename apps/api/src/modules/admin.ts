@@ -1,4 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { networkInterfaces } from 'node:os'
 import { promisify } from 'node:util'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
@@ -54,6 +55,9 @@ export function authRoutes(app: FastifyInstance) {
   })
 }
 
+/** Shown in Settings by the desktop edition when it is open to the local network. */
+const lanAddresses = () => process.env.SHOW_LAN !== 'true' ? [] : Object.values(networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => `http://${a!.address}:${process.env.PORT}`)
+
 export function adminRoutes(app: FastifyInstance) {
   const tag = 'Administration', read = 'admin:read', write = 'admin:write'
   route(app, { method: 'GET', url: '/users', perm: read, tag, summary: 'Users', query: zList }, ({ sql, query }) => list(sql, sql`select u.id, u.name, u.email, u.active, u.role_id, r.name as role from users u join roles r on r.id = u.role_id`, query, { search: ['name', 'email'] }))
@@ -95,7 +99,7 @@ export function adminRoutes(app: FastifyInstance) {
     company: z.object({ name: z.string().min(1).max(200), tax_number: z.string().max(50), address: z.string().max(500), phone: z.string().max(50) }),
     four_eyes: z.boolean(), po_approval_limit: z.coerce.number().min(0), price_tolerance_pct: pct, insurance_employee_pct: pct, insurance_employer_pct: pct, overtime_factor: z.coerce.number().min(1).max(5),
   }).partial().strict()
-  route(app, { method: 'GET', url: '/settings', perm: read, tag, summary: 'Settings' }, async ({ sql }) => Object.fromEntries((await sql`select * from settings`).map((r) => [r.key, r.value])))
+  route(app, { method: 'GET', url: '/settings', perm: read, tag, summary: 'Settings' }, async ({ sql }) => ({ ...Object.fromEntries((await sql`select * from settings`).map((r) => [r.key, r.value])), lan_addresses: lanAddresses() }))
   route(app, { method: 'PUT', url: '/settings', perm: write, tag, summary: 'Update settings', body: zSettings }, async ({ sql, body }) => {
     for (const [key, value] of Object.entries(body)) await sql`update settings set value = ${sql.json(value as any)} where key = ${key}`
   })
