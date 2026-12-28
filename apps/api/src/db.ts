@@ -3,6 +3,7 @@ import postgres from 'postgres'
 export const DATABASE_URL = process.env.DATABASE_URL ?? 'postgres://nasaq:nasaq@localhost:5432/nasaq'
 
 export const db = postgres(DATABASE_URL, {
+  ...(process.env.DB_SOCKET && { path: process.env.DB_SOCKET }), // the phone edition, see embedded.ts
   max: Number(process.env.DB_POOL ?? 10),
   onnotice: () => {},
   // Keep DATE as 'YYYY-MM-DD' (no timezone shifts). NUMERIC already arrives as string: never a float.

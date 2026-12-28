@@ -30,6 +30,7 @@ export async function integrity(sql: Tx): Promise<Row[]> {
     row('bins', 'الأرفف: أصناف في الأرفف أكثر من رصيدها', 'Products with more in bins than in stock', await val(sql`select count(*) as v from (select k.warehouse_id, b.product_id, b.lot_id, sum(b.qty) as q from bin_balances b join bins k on k.id = b.bin_id group by 1, 2, 3) x
       where x.q > coalesce(case when x.lot_id is null then (select qty from stock_balances s where s.product_id = x.product_id and s.warehouse_id = x.warehouse_id) else (select qty from lot_balances l where l.lot_id = x.lot_id and l.warehouse_id = x.warehouse_id) end, 0)`), 0),
     row('inspections', 'الجودة: كميات تحت الفحص غير موجودة في المحجوز', 'Quantities under inspection missing from blocked stock', await val(sql`select count(*) as v from (select product_id, warehouse_id, sum(qty) as q from inspections where status = 'open' group by 1, 2) i left join warehouses w on w.kind = 'blocked' and w.parent_id = i.warehouse_id left join stock_balances b on b.product_id = i.product_id and b.warehouse_id = w.id where i.q > coalesce(b.qty, 0)`), 0),
+    row('claims', 'المصروفات: مطالبات معتمدة غير مصروفة = مستحقات الموظفين', 'Unpaid expense claims = employee expenses payable', await val(sql`select coalesce(sum(total), 0) as v from claims where status = 'approved'`), D(await gl('staff_payable')).neg()),
     row('eos', 'نهاية الخدمة: مخصص الموظفين = حساب المخصص', 'End of service: provision per employee = provision account', await val(sql`select coalesce(sum(amount), 0) as v from eos_entries`), D(await gl('eos_provision')).neg()),
     row('einvoices', 'الفوترة الإلكترونية: فواتير انقطعت سلسلتها', 'E-invoices whose chain is broken', await val(sql`select count(*) as v from (select previous_hash, lag(hash) over (order by icv) as h, icv, lag(icv) over (order by icv) as p from einvoices) x where h is not null and (h <> previous_hash or icv <> p + 1)`), 0),
     row('trial', 'الأستاذ العام: إجمالي المدين = إجمالي الدائن', 'General ledger: total debit = total credit', await val(sql`select coalesce(sum(debit), 0) as v from journal_lines`), await val(sql`select coalesce(sum(credit), 0) as v from journal_lines`)),
@@ -98,7 +99,7 @@ export function reportRoutes(app: FastifyInstance) {
   // Each tile appears only when the user may read that department.
   route(app, { method: 'GET', url: '/dashboard', perm: null, tag, summary: 'Dashboard' }, async ({ sql, user }) => {
     const r = (m: string) => can(user, `${m}:read`)
-    const out: Row = {}
+    const out: Row = {}, due = async (kind: string) => (await sql`select count(*)::int as n from recurring where kind = ${kind} and status = 'active' and next_date <= ${today()}`)[0]!.n
     if (r('finance')) {
       out.finance = {
         ...(await profit(sql, { from: yearStart(), to: today() })), income: undefined, expenses: undefined,
@@ -106,9 +107,11 @@ export function reportRoutes(app: FastifyInstance) {
         months: await sql`select to_char(m, 'YYYY-MM') as month, coalesce(sum(l.credit - l.debit) filter (where a.type = 'income'), 0)::float as income, coalesce(sum(l.debit - l.credit) filter (where a.type = 'expense'), 0)::float as expense
           from generate_series(date_trunc('month', ${today()}::date) - interval '5 months', date_trunc('month', ${today()}::date), interval '1 month') m left join journal_entries e on date_trunc('month', e.date) = m and e.kind <> 'closing' left join journal_lines l on l.entry_id = e.id left join accounts a on a.id = l.account_id group by m order by m`,
         integrity: (await integrity(sql)).every((x) => x.ok),
+        recurring: await due('journal'),
       }
     }
     if (r('sales')) out.sales = {
+      subscriptions: await due('sale'),
       ...(await one(sql, sql`select count(*) filter (where status = 'pending')::int as pending, count(*) filter (where status = 'confirmed')::int as open from orders where side = 'sale'`)),
       overdue: (await sql`select count(*)::int as n from invoices where side = 'sale' and kind = 'invoice' and settled < total and due_date < ${today()}`)[0]!.n,
       top: await sql`select p.name, sum(l.net * i.rate * case i.kind when 'credit' then -1 else 1 end)::float as value from invoice_lines l join invoices i on i.id = l.invoice_id join products p on p.id = l.product_id where i.side = 'sale' and i.date >= ${yearStart()} group by p.id order by 2 desc limit 5`,
@@ -124,8 +127,9 @@ export function reportRoutes(app: FastifyInstance) {
         (select coalesce(sum(b.value), 0) from stock_balances b join warehouses w on w.id = b.warehouse_id where w.kind = 'blocked') as blocked`),
     }
     if (r('manufacturing')) out.manufacturing = await one(sql, sql`select count(*) filter (where status = 'draft')::int as draft, count(*) filter (where status = 'issued')::int as running from production_orders`)
-    if (r('hr')) out.hr = await one(sql, sql`select (select count(*)::int from employees where status = 'active') as employees, (select count(*)::int from leaves where status = 'pending') as pending_leaves`)
-    if (r('crm')) out.crm = await one(sql, sql`select count(*)::int as open, coalesce(sum(expected_value * probability / 100), 0)::numeric(18,2) as weighted from opportunities where stage not in ('won','lost')`)
+    if (r('hr')) out.hr = await one(sql, sql`select (select count(*)::int from employees where status = 'active') as employees, (select count(*)::int from leaves where status = 'pending') as pending_leaves, (select count(*)::int from claims where status = 'pending') as claims`)
+    if (r('assets')) out.assets = await one(sql, sql`select (select count(*)::int from equipment where active and next_service <= ${today()}) as service, (select count(*)::int from work_orders where status = 'open') as jobs`)
+    if (r('crm')) out.crm = await one(sql, sql`select count(*)::int as open, (select count(*)::int from tickets where status not in ('solved','closed')) as tickets, coalesce(sum(expected_value * probability / 100), 0)::numeric(18,2) as weighted from opportunities where stage not in ('won','lost')`)
     return out
   })
 }

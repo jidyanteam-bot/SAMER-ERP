@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+  <color name="navy">#12284c</color>
   <style name="App" parent="@android:style/Theme.Material.Light.NoActionBar">
-    <item name="android:colorPrimary">#0a2f6b</item><item name="android:colorAccent">#0a5fd6</item>
-    <item name="android:statusBarColor">#0a2f6b</item><item name="android:windowBackground">@android:color/white</item>
+    <item name="android:colorPrimary">#12284c</item><item name="android:colorAccent">#2b559c</item>
+    <item name="android:statusBarColor">#12284c</item><item name="android:windowBackground">@android:color/white</item>
   </style>
 </resources>

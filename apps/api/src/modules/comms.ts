@@ -76,10 +76,15 @@ async function invoiceMail({ sql }: Ctx, id: number) {
 // document type → [table, module whose permission applies]; the row must exist and the user must be able to see it
 const DOCS: Record<string, [string, string]> = {
   sale_order: ['orders', 'sales'], purchase_order: ['orders', 'purchase'], sale_invoice: ['invoices', 'sales'], purchase_invoice: ['invoices', 'purchase'], requisition: ['requisitions', 'purchase'], rfq: ['rfqs', 'purchase'], contract: ['contracts', 'purchase'],
-  delivery: ['deliveries', 'inventory'], transfer: ['transfers', 'inventory'], inspection: ['inspections', 'inventory'], product: ['products', 'inventory'], partner: ['partners', 'partners'], payment: ['payments', 'finance'], journal: ['journal_entries', 'finance'], employee: ['employees', 'hr'], asset: ['assets', 'assets'], project: ['projects', 'projects'],
+  delivery: ['deliveries', 'inventory'], transfer: ['transfers', 'inventory'], inspection: ['inspections', 'inventory'], product: ['products', 'inventory'], partner: ['partners', 'partners'], payment: ['payments', 'finance'], journal: ['journal_entries', 'finance'], employee: ['employees', 'hr'], asset: ['assets', 'assets'], project: ['projects', 'projects'], work_order: ['work_orders', 'assets'], equipment: ['equipment', 'assets'], ticket: ['tickets', 'crm'],
 }
 const MAX_FILE = 10 * 1024 * 1024
 async function docAccess(c: Ctx, type: string, id: number, write: boolean) {
+  if (type === 'claim') { // receipts: also open to the employee whose claim it is
+    const x = await one(c.sql, c.sql`select c.created_by, lower(e.email) = lower(${c.user.email}) as own from claims c join employees e on e.id = c.employee_id where c.id = ${id}`)
+    if (!x.own && x.created_by !== c.user.id && !(write ? can(c.user, 'hr:write') : can(c.user, 'hr:read') || can(c.user, 'finance:read'))) notFound()
+    return 'hr'
+  }
   const [table, mod] = Object.hasOwn(DOCS, type) ? DOCS[type]! : notFound()
   need(c.user, `${mod}:${write ? 'write' : 'read'}`)
   const side = ['orders', 'invoices'].includes(table) ? c.sql`and side = ${type.split('_')[0]!}` : c.sql``

@@ -5,7 +5,7 @@ import type { Row, Tx } from '../db.ts'
 import { assertBank, assertFreeAccounts, post, reverse, type Line } from '../ledger.ts'
 import { fxRate, settle } from './trade.ts'
 
-const zJournal = z.object({
+export const zJournal = z.object({
   date: zDate.default(today), memo: z.string().trim().min(1).max(500),
   lines: z.array(z.object({ account_id: zId, debit: zMoney.default('0'), credit: zMoney.default('0'), partner_id: zId.nullish(), cost_center_id: zId.nullish(), project_id: zId.nullish(), memo: z.string().max(500).nullish() })).min(2).max(500),
 })

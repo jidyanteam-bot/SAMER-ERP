@@ -14,6 +14,11 @@ import { PosSession, Till } from './pages/pos.tsx'
 import { LandedCosts, Rfq } from './pages/sourcing.tsx'
 import { Bank, Eos, Fx } from './pages/treasury.tsx'
 import { BinStock, Inspection, Putaway, Shipment } from './pages/warehouse.tsx'
+import { Advisor, CashForecast } from './pages/insights.tsx'
+import { Import } from './pages/import.tsx'
+import { Me, Zakat } from './pages/personal.tsx'
+import { ReportBuilder } from './pages/report-builder.tsx'
+import { Claim, Ticket, WorkOrder } from './pages/service.tsx'
 import { resources } from './resources.tsx'
 import { Delivery } from './pages/delivery.tsx'
 import { Codes, EasyAccess, Frame, Initial, Logon, Profile } from './shell.tsx'
@@ -38,6 +43,8 @@ function Shell({ user }: { user: User }) {
           <Route path="/rfqs/:id" element={<Rfq />} /><Route path="/landed-costs" element={<LandedCosts />} /><Route path="/putaway" element={<Putaway />} /><Route path="/bin-stock" element={<BinStock />} /><Route path="/deliveries/:id" element={<Delivery />} /><Route path="/shipments/:id" element={<Shipment />} /><Route path="/quality/inspections/:id" element={<Inspection />} />
           <Route path="/pos" element={<Till />} /><Route path="/pos/sessions/:id" element={<PosSession />} /><Route path="/bank" element={<Bank />} /><Route path="/fx" element={<Fx />} /><Route path="/eos" element={<Eos />} /><Route path="/companies" element={<Companies />} /><Route path="/emails" element={<Emails />} />
           <Route path="/payments" element={<Payments />} /><Route path="/mrp" element={<Mrp />} /><Route path="/integrity" element={<Integrity />} /><Route path="/periods" element={<Periods />} /><Route path="/users" element={<Users />} /><Route path="/settings" element={<Settings />} />
+          <Route path="/me" element={<Me />} /><Route path="/me/zakat" element={<Zakat />} /><Route path="/import" element={<Import />} /><Route path="/advisor" element={<Advisor />} /><Route path="/cash-forecast" element={<CashForecast />} /><Route path="/report-builder" element={<ReportBuilder />} />
+          <Route path="/work-orders/:id" element={<WorkOrder />} /><Route path="/tickets/:id" element={<Ticket />} /><Route path="/claims/:id" element={<Claim />} />
           <Route path="*" element={<p>{t(['الصفحة غير موجودة', 'Page not found'])}</p>} />
         </Routes>
     </Frame>

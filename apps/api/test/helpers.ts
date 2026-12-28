@@ -5,9 +5,11 @@ import postgres from 'postgres'
 // Every test file creates its own throw-away database, so files run in parallel and never touch real data.
 const server = process.env.TEST_DATABASE_URL ?? 'postgres://nasaq:nasaq@localhost:5432/postgres'
 const name = `nasaq_test_${process.pid}`
-const root = postgres(server, { max: 1, onnotice: () => {} })
-await root.unsafe(`create database ${name}`)
-process.env.DATABASE_URL = Object.assign(new URL(server), { pathname: `/${name}` }).href
+// EMBEDDED=1 runs the same tests on the database of the phone edition
+const phone = process.env.EMBEDDED ? await (await import('../src/embedded.ts')).startDatabase(`/tmp/${name}`, undefined) : null
+const root = phone ? null : postgres(server, { max: 1, onnotice: () => {} })
+await root?.unsafe(`create database ${name}`)
+if (!phone) process.env.DATABASE_URL = Object.assign(new URL(server), { pathname: `/${name}` }).href
 process.env.ADMIN_PASSWORD = 'admin-password'
 process.env.LOGIN_RATE_LIMIT = '1000'
 
@@ -21,10 +23,10 @@ export const T = '2026-03-10'
 
 export async function start() {
   const [d] = await db`select current_database() as name`
-  assert.equal(d!.name, name, 'src modules were imported before helpers.ts chose the test database')
+  if (!phone) assert.equal(d!.name, name, 'src modules were imported before helpers.ts chose the test database')
   await migrate()
   const app = await buildApp()
-  return { app, admin: client(app, await login(app, 'admin@example.com', 'admin-password')), stop: async () => { await app.close(); await db.end(); await root.unsafe(`drop database ${name}`); await root.end() } }
+  return { app, admin: client(app, await login(app, 'admin@example.com', 'admin-password')), stop: async () => { await app.close(); await db.end(); await phone?.stop(); await root?.unsafe(`drop database ${name}`); await root?.end() } }
 }
 export async function login(app: FastifyInstance, email: string, password: string) {
   const r = await app.inject({ method: 'POST', url: '/api/auth/login', payload: { email, password } })

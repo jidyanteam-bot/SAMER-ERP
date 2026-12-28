@@ -1,43 +1,58 @@
-import { ArrowLeft, Building2, ChartPie, Check, ChevronRight, CircleCheck, CircleHelp, CircleX, Factory, FileText, Folder, Gauge, House, KeyRound, Landmark, Languages, LayoutGrid, ListTree, LogOut, Monitor, Package, Printer, RefreshCw, Save, Search, Server, Settings, ShoppingCart, SquareKanban, SquarePlus, Star, TriangleAlert, Users, Warehouse, X, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, Building2, ChartPie, Check, ChevronRight, CircleCheck, CircleHelp, CircleX, Factory, FileText, Folder, Gauge, House, KeyRound, Landmark, Languages, LayoutGrid, ListTree, LogOut, Monitor, Package, Printer, RefreshCw, Save, Search, Server, Settings, ShoppingCart, SquareKanban, SquarePlus, Star, TriangleAlert, Users, Warehouse, Headset, Wallet, Wrench, X, type LucideIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { UserContext, android, api, hush, lang, nameOf, printPage, query, queryClient, say, setLang, t, unsaved, useApi, useCan, useMessage, type Label, type Row, type User } from './lib.tsx'
+import { ApiError, UserContext, android, api, hush, lang, nameOf, printPage, query, queryClient, say, saveFile, setLang, t, unsaved, useApi, useCan, useMessage, type Label, type Row, type User } from './lib.tsx'
 import { Bell } from './pages/platform.tsx'
+import { Qr } from './pages/pos.tsx'
 import { pending } from './pages/reports.tsx'
 import { resources } from './resources.tsx'
 import { ALL, MENU, TX, allowed, current, hrefOf, parse, type Tx } from './tx.ts'
-import { Alert, Form, List, Table, Title, downloadCsv, wasAnswered, type Col } from './ui.tsx'
+import { Action, Alert, Form, List, Table, Title, downloadCsv, wasAnswered, type Col, type Field } from './ui.tsx'
 
 const client = (id: number) => String(id).padStart(3, '0')
 const store = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: string) => localStorage.setItem(k, v) }
 export const logoff = () => void api('/auth/logout', 'POST').catch(() => {}).finally(() => location.assign('/'))
-const Logo = ({ size = 22 }: { size?: number }) => <img src="/icon.svg" alt="" width={size} height={size} />
+/** The SAM ERP mark, alone or with its name. `light` is the version for navy surfaces. */
+function Logo({ size = 22, name, light }: { size?: number; name?: boolean; light?: boolean }) {
+  const [leaf, stroke, dot, erp] = light ? ['#fff', '#0c1d3a', '#d98200', '#a9c1e8'] : ['var(--navy)', 'var(--card)', 'var(--amber)', 'var(--steel)'], word = light ? '#fff' : 'var(--navy)'
+  return (
+    <svg viewBox={name ? '0 0 718 140' : '0 0 140 140'} height={size} role={name ? 'img' : undefined} aria-label={name ? 'SAM ERP' : undefined} aria-hidden={name ? undefined : true} className="shrink-0" fill="none" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M52 0H122a18 18 0 0 1 18 18V88a52 52 0 0 1-52 52H18a18 18 0 0 1-18-18V52a52 52 0 0 1 52-52Z" fill={leaf} />
+      <g transform="translate(-9.2 -9.2) scale(1.32)"><path d="M66 34H50a13 13 0 0 0 0 26H70a13 13 0 0 1 0 26H54" stroke={stroke} strokeWidth={14} /><circle cx={88} cy={34} r={7.5} fill={dot} /><circle cx={32} cy={86} r={7.5} fill={dot} /></g>
+      {name && <><g transform="translate(176 20)" stroke={word} strokeWidth={18}><path d="M64 9H29.5a20.5 20.5 0 0 0 0 41H47.5a20.5 20.5 0 0 1 0 41H11" /><path transform="translate(92 0)" d="M9 91L45 9L81 91M22 64H68" /><path transform="translate(197 0)" d="M9 91V9L48 60L87 9V91" /></g>
+        <g transform="translate(506 20)" stroke={erp} strokeWidth={9}><path d="M50 4.5H5V95.5H50M5 50H44" /><path transform="translate(72 0)" d="M5 95.5V4.5H34a22.75 22.75 0 0 1 0 45.5H5M32 50L56 95.5" /><path transform="translate(148 0)" d="M5 95.5V4.5H34a22.75 22.75 0 0 1 0 45.5H5" /></g></>}
+    </svg>
+  )
+}
+/** The S of the mark as a large quiet drawing on navy panels. */
+const Path = () => <svg viewBox="22 20 76 80" aria-hidden className="brand-path" fill="none" strokeLinecap="round" strokeLinejoin="round"><path d="M66 34H50a13 13 0 0 0 0 26H70a13 13 0 0 1 0 26H54" stroke="#fff" strokeOpacity={0.09} strokeWidth={14} /><circle cx={88} cy={34} r={6} fill="#f5a524" /><circle cx={32} cy={86} r={6} fill="#f5a524" /></svg>
 
 // ───────────── Logon ─────────────
 /** The system on one side, who you are on the other. */
 export function Logon() {
-  const [error, setError] = useState<Error>(), [busy, setBusy] = useState(false)
+  const [error, setError] = useState<Error>(), [busy, setBusy] = useState(false), [second, setSecond] = useState(false)
   return (
     <main className="sap-desktop">
       <section className="logon">
         <aside className="logon-brand">
-          <div className="flex items-center gap-3"><Logo size={44} /><b className="text-2xl">SAM ERP</b></div>
+          <Path /><Logo size={44} name light />
           <div className="space-y-3"><p className="text-2xl font-semibold leading-snug text-balance">{t(['كل إدارات شركتك في نظام واحد', 'Every department of your company in one system'])}</p>
             <p className="opacity-85">{t(['اكتب كود العملية مثل VA01، أو ابحث باسمها.', 'Type a transaction code such as VA01, or search by name.'])}</p></div>
-          <div className="logon-system"><Monitor size={20} className="shrink-0" /><div className="min-w-0"><b>{t(['نظام SAM ERP', 'SAM ERP system'])}</b><div className="num truncate opacity-85">SAM · {location.host}</div></div>{android && <button type="button" className="ms-auto rounded-full p-2 hover:bg-white/15" aria-label={t(['تغيير الخادم', 'Change server'])} title={t(['تغيير الخادم', 'Change server'])} onClick={() => android!.changeServer()}><Server size={18} /></button>}</div>
+          <div className="logon-system"><Monitor size={20} className="shrink-0" /><div className="min-w-0"><b>{t(['نظام SAM ERP', 'SAM ERP system'])}</b><div className="num truncate opacity-85">SAM · {location.host}</div></div>{android && <button type="button" className="ms-auto rounded-full p-2 hover:bg-white/15" aria-label={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} title={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} onClick={() => android!.changeServer()}><Server size={18} /></button>}</div>
         </aside>
         <form id="logon" className="p-6 sm:p-10 space-y-4 self-center" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setError(undefined)
           const f = new FormData(e.currentTarget), id = Number(f.get('client'))
           try {
-            await api('/auth/login', 'POST', { email: f.get('email'), password: f.get('password') })
+            await api('/auth/login', 'POST', { email: f.get('email'), password: f.get('password'), ...(second && { code: f.get('code') }) })
             if (id !== 1) try { await api('/auth/company', 'POST', { id }) } catch (x) { await api('/auth/logout', 'POST'); throw x }
             store.set('client', client(id)); queryClient.clear(); location.reload()
-          } catch (x) { setError(x as Error); setBusy(false) }
+          } catch (x) { if ((x as ApiError).status === 428) setSecond(true); if ((x as ApiError).status !== 428 || second) setError(x as Error); setBusy(false) }
         }}>
           <div className="flex items-center justify-between gap-3"><h1 className="text-2xl font-semibold">{t(['تسجيل الدخول', 'Log on'])}</h1><button type="button" className="btn btn-quiet" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}><Languages size={16} />{lang === 'ar' ? 'English' : 'العربية'}</button></div>
           <label className="block"><span className="text-mute">{t(['البريد الإلكتروني', 'E-mail'])}</span><input name="email" type="email" dir="ltr" required autoFocus autoComplete="username" className="field field-lg mt-1" /></label>
           <label className="block"><span className="text-mute">{t(['كلمة المرور', 'Password'])}</span><input name="password" type="password" dir="ltr" required autoComplete="current-password" className="field field-lg mt-1" /></label>
+          {second && <label className="block"><span className="text-mute">{t(['رمز التحقق من تطبيق المصادقة، أو رمز احتياطي', 'Code from your authenticator app, or a recovery code'])}</span><input name="code" required autoFocus autoComplete="one-time-code" dir="ltr" maxLength={20} className="field field-lg num mt-1" /></label>}
           <label className="block"><span className="text-mute">{t(['رقم الشركة (Client)', 'Client'])}</span><input name="client" inputMode="numeric" pattern="0*[1-9][0-9]*" maxLength={6} required dir="ltr" defaultValue={store.get('client') ?? '001'} className="field field-lg mt-1" title={t(['001 للشركة الأولى', '001 is the first company'])} /></label>
           <Alert error={error} />
           <button className="btn btn-main field-lg w-full justify-center" disabled={busy}>{t(['دخول', 'Log on'])}</button>
@@ -92,13 +107,13 @@ function CommandField({ field, run }: { field: RefObject<HTMLInputElement | null
       <input ref={field} className="sap-command" dir={cmd ? 'auto' : undefined} role="combobox" aria-expanded={show && hits.length > 0} aria-controls="found" aria-label={t(['حقل الأوامر', 'Command field'])} placeholder={t(['كود العملية أو اسمها، مثل VA01', 'Code or name, such as VA01'])} autoComplete="off" spellCheck={false} value={cmd}
         onFocus={() => setOn(true)} onBlur={() => setOn(false)} onChange={(e) => { setCmd(e.target.value); setHi(0); setOn(true) }}
         onKeyDown={(e) => { if (e.key === 'ArrowDown') { e.preventDefault(); setHi(Math.min(hi + 1, hits.length - 1)) } else if (e.key === 'ArrowUp') { e.preventDefault(); setHi(Math.max(hi - 1, 0)) } else if (e.key === 'Escape') { setCmd(''); field.current?.blur() } }} />
-      <kbd className="hidden xl:block text-mute text-xs border border-line rounded px-1.5 num">Ctrl /</kbd>
+      <kbd className="hidden xl:block text-xs border border-current rounded px-1.5 num">Ctrl /</kbd>
       {show && hits.length > 0 && <ul id="found" role="listbox" className="popup inset-x-0 py-1">{hits.map((x, i) => <li key={x.code} role="option" aria-selected={i === hi} onMouseEnter={() => setHi(i)} onMouseDown={(e) => { e.preventDefault(); start(x.code) }} className={`flex items-center gap-3 px-4 py-2 cursor-pointer ${i === hi ? 'bg-hover' : ''}`}><span className="grow truncate">{t(x.title)}</span><span className="code">{x.code}</span></li>)}</ul>}
     </form>
   )
 }
 
-const ICONS: Record<string, LucideIcon> = { SD: ShoppingCart, MM: Package, LE: Warehouse, PP: Factory, FI: Landmark, CO: ChartPie, HR: Users, PS: SquareKanban, BC: Settings }
+const ICONS: Record<string, LucideIcon> = { SD: ShoppingCart, MM: Package, LE: Warehouse, PP: Factory, FI: Landmark, CO: ChartPie, HR: Users, PM: Wrench, CS: Headset, PS: SquareKanban, ME: Wallet, BC: Settings }
 /** The departments of the menu with their short key, such as SD. */
 const MODULES = MENU.map(([label, folders]) => { const key = /\((\w+)\)/.exec(label[1])![1]!; return { key, label, folders, name: label.map((l) => l.replace(/\s*\(\w+\)/, '')) as unknown as Label, icon: ICONS[key]! } })
 const useModules = () => { const can = useCan(); return MODULES.map((m) => ({ ...m, folders: m.folders.map(([f, list]) => [f, list.filter((x) => allowed(x, can))] as const).filter(([, l]) => l.length) })).filter((m) => m.folders.length) }
@@ -149,7 +164,7 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
   return (
     <div className="sap-frame">
       <header className="shell no-print">
-        <Link to="/" className="flex items-center gap-2 shrink-0 rounded-lg" aria-label={t(['الرئيسية', 'Home'])} onClick={(e) => { e.preventDefault(); home() }}><Logo size={30} /><b className="hidden lg:block text-base whitespace-nowrap">SAM ERP</b></Link>
+        <Link to="/" className="flex items-center gap-2 shrink-0 rounded-lg" aria-label={t(['الرئيسية', 'Home'])} onClick={(e) => { e.preventDefault(); home() }}><span className="lg:hidden"><Logo size={32} light /></span><span className="hidden lg:block"><Logo size={26} name light /></span></Link>
         <Tool icon={ArrowLeft} label={['رجوع', 'Back']} hint="F3" run={back} tone={`rtl:-scale-x-100 ${loc.pathname === '/' ? 'max-sm:hidden' : ''}`} />
         <CommandField field={field} run={run} />
         <div className="flex items-center gap-0.5 ms-auto" role="toolbar" aria-label={t(['شريط الأدوات', 'Toolbar'])}>
@@ -157,7 +172,7 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
           <Tool icon={CircleHelp} label={['الأكواد والاختصارات', 'Codes and shortcuts']} hint="F1" run={() => open('/codes')} tone="max-md:hidden" /><Bell />
         </div>
         <UserMenu user={user} items={[
-          [['لوحة المتابعة', 'Dashboard'], () => open('/dashboard'), 'ZDASH', Gauge], [['دليل الأكواد', 'Transaction codes'], () => open('/codes'), 'F1', CircleHelp], [['بياناتي وكلمة المرور', 'Own data'], () => open('/profile'), 'SU3', KeyRound], null,
+          [['لوحة المتابعة', 'Dashboard'], () => open('/dashboard'), 'ZDASH', Gauge], [['دليل الأكواد', 'Transaction codes'], () => open('/codes'), 'F1', CircleHelp], [['بياناتي وكلمة المرور', 'Own data'], () => open('/profile'), 'SU3', KeyRound], ...(android ? [[['الاتصال والنسخ الاحتياطي', 'Connection and backup'], () => android!.changeServer(), '', Server] as Entry] : []), null,
           [['بحث في الشاشة', 'Find on screen'], find, undefined, Search], [['طباعة', 'Print'], printPage, 'Ctrl+P', Printer], ...(android ? [] : [[['نافذة جديدة', 'New session'], () => window.open('/'), '/o', SquarePlus] as Entry]), [lang === 'ar' ? ['English', 'English'] : ['العربية', 'العربية'], () => keep() && setLang(lang === 'ar' ? 'en' : 'ar'), undefined, Languages],
           ...(user.companies.length > 1 ? [null, ...user.companies.map((c): Entry => [[c.name, c.name], () => company(c.id), client(c.id), c.id === user.company_id ? Check : Building2])] : []), null, [['تسجيل الخروج', 'Log off'], logoff, '/nex', LogOut]]} />
       </header>
@@ -177,7 +192,7 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
     </div>
   )
 }
-const SHORT: Record<string, Label> = { SD: ['المبيعات', 'Sales'], MM: ['المشتريات', 'Purchasing'], LE: ['المستودعات', 'Warehouse'], PP: ['الإنتاج', 'Production'], FI: ['المالية', 'Finance'], CO: ['التكاليف', 'Controlling'], HR: ['الموظفون', 'People'], PS: ['المشاريع', 'Projects'], BC: ['الإدارة', 'Admin'] }
+const SHORT: Record<string, Label> = { SD: ['المبيعات', 'Sales'], MM: ['المشتريات', 'Purchasing'], LE: ['المستودعات', 'Warehouse'], PP: ['الإنتاج', 'Production'], FI: ['المالية', 'Finance'], CO: ['التكاليف', 'Controlling'], HR: ['الموظفون', 'People'], PM: ['الصيانة', 'Maintenance'], CS: ['خدمة العملاء', 'Service'], PS: ['المشاريع', 'Projects'], ME: ['الشخصي', 'Personal'], BC: ['الإدارة', 'Admin'] }
 
 // ───────────── Home ─────────────
 const recentKey = (user: User) => `recent-${user.id}`
@@ -188,7 +203,7 @@ function useFavorites(user: User): [string[], (code: string) => void] {
   useEffect(() => { const f = () => set(codesIn(key)); addEventListener('favorites', f); return () => removeEventListener('favorites', f) }, [key])
   return [list, (code) => { const now = codesIn(key); store.set(key, JSON.stringify(now.includes(code) ? now.filter((c) => c !== code) : [...now, code])); dispatchEvent(new Event('favorites')) }]
 }
-const START = ['VA01', 'VL02N', 'VF01', 'ME21N', 'MIGO', 'MB52', 'F-28', 'FB50', 'CO01', 'MD40', 'ZPOS', 'ZDASH', 'PA40', 'CJ01']
+const START = ['VA01', 'VL02N', 'VF01', 'ME21N', 'MIGO', 'MB52', 'F-28', 'FB50', 'CO01', 'MD40', 'ZPOS', 'ZDASH', 'PA40', 'CJ01', 'IW51', 'ZME']
 const iconOf = (x: Tx) => MODULES.find((m) => m.folders.some(([, l]) => l.includes(x)))?.icon ?? FileText
 export function EasyAccess() {
   const user = useContext(UserContext), can = useCan(), go = useNavigate(), modules = useModules(), [favs, toggle] = useFavorites(user), [tree, setTree] = useState(store.get('menu') === 'tree'), { data: d } = useApi('/dashboard')
@@ -202,6 +217,7 @@ export function EasyAccess() {
   return (
     <div className="max-w-[90rem] mx-auto" id="home">
       <section className="sap-hero">
+        <Path />
         <div className="min-w-0"><h1 className="text-2xl font-semibold">{t(hour < 12 ? ['صباح الخير', 'Good morning'] : hour < 17 ? ['طاب يومك', 'Good afternoon'] : ['مساء الخير', 'Good evening'])}{t(['، ', ', '])}{user.name}</h1><div className="opacity-85">{new Intl.DateTimeFormat(lang === 'ar' ? 'ar-u-nu-latn-ca-gregory' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())} · {nameOf(user, 'role')}</div></div>
         <button className="hero-button" aria-pressed={tree} onClick={() => { store.set('menu', tree ? 'tiles' : 'tree'); setTree(!tree) }}>{tree ? <LayoutGrid size={17} /> : <ListTree size={17} />}{t(tree ? ['عرض البطاقات', 'Tiles'] : ['عرض الشجرة', 'Tree'])}</button>
       </section>
@@ -279,6 +295,22 @@ export function Profile() {
       <Title>{t(['بياناتي وكلمة المرور', 'Own data and password'])}</Title>
       <section className="card p-4 max-w-2xl mb-3"><dl className="space-y-1"><div className="sap-field"><dt>{t(['الاسم', 'Name'])}</dt><dd>{me.name}</dd></div><div className="sap-field"><dt>{t(['البريد', 'E-mail'])}</dt><dd className="num">{me.email}</dd></div><div className="sap-field"><dt>{t(['الدور', 'Role'])}</dt><dd>{nameOf(me, 'role')}</dd></div></dl></section>
       <section className="card max-w-2xl"><h2 className="sap-group">{t(['تغيير كلمة المرور', 'Change password'])}</h2><div className="p-4"><Form action="/auth/password" submit={['تغيير كلمة المرور', 'Change password']} fields={[{ key: 'current', label: ['الحالية', 'Current'], type: 'password', required: true, full: true }, { key: 'next', label: ['الجديدة', 'New'], type: 'password', required: true, full: true, hint: ['10 أحرف فأكثر. ستسجل الدخول من جديد على كل أجهزتك.', '10 characters or more. You will log on again on all devices.'] }]} onDone={() => location.assign('/')} /></div></section>
+      <TwoStep />
     </>
+  )
+}
+
+/** Two-step sign-in with any authenticator app. */
+function TwoStep() {
+  const { data: d } = useApi('/auth/totp'), [setup, setSetup] = useState<Row>(), [codes, setCodes] = useState<string[]>()
+  if (!d) return null
+  const proof: Field[] = [{ key: 'password', label: ['كلمة المرور الحالية', 'Current password'], type: 'password', required: true, full: true }]
+  return (
+    <section className="card max-w-2xl mt-3"><h2 className="sap-group">{t(['التحقق بخطوتين', 'Two-step sign-in'])}</h2><div className="p-4 space-y-3">
+      {codes ? <><p className="font-medium text-good">{t(['فُعّل التحقق بخطوتين.', 'Two-step sign-in is on.'])}</p><p>{t(['احفظ هذه الرموز الاحتياطية في مكان آمن. كل رمز يصلح مرة واحدة إن فقدت جوالك، ولن تظهر ثانية.', 'Keep these recovery codes somewhere safe. Each works once if you lose your phone, and they are not shown again.'])}</p><ul dir="ltr" className="grid grid-cols-2 gap-1 max-w-xs num">{codes.map((c) => <li key={c}>{c}</li>)}</ul><button className="btn" onClick={() => void saveFile('SAM-ERP-recovery-codes.txt', codes.join('\r\n'))}>{t(['حفظ في ملف', 'Save to a file'])}</button></>
+        : setup ? <><p>{t(['امسح الرمز بتطبيق مصادقة مثل Google Authenticator أو Microsoft Authenticator، ثم اكتب الرمز الذي يظهر فيه.', 'Scan this with an authenticator app such as Google Authenticator or Microsoft Authenticator, then enter the code it shows.'])}</p><Qr text={setup.uri} size={176} /><p className="text-mute">{t(['أو أدخل المفتاح يدوياً:', 'Or enter the key by hand:'])} <span dir="ltr" className="num break-all">{setup.secret.match(/.{1,4}/g).join(' ')}</span></p><Form action="/auth/totp/enable" submit={['تفعيل', 'Turn on']} fields={[{ key: 'code', label: ['الرمز', 'Code'], required: true, full: true }]} onDone={(r) => { setCodes(r.codes); setSetup(undefined) }} /></>
+        : d.enabled ? <><p>{t([`مفعّل. بقي لك ${d.codes} رموز احتياطية.`, `On. You have ${d.codes} recovery codes left.`])}</p><Action bad label={['إيقاف التحقق بخطوتين', 'Turn off two-step sign-in']} path="/auth/totp/disable" fields={proof} /></>
+        : <><p>{t(['رمز من جوالك مع كلمة المرور عند كل دخول، فلا تكفي كلمة المرور وحدها لفتح حسابك.', 'A code from your phone with every sign-in, so a password alone cannot open your account.'])}</p><Action label={['تفعيل التحقق بخطوتين', 'Turn on two-step sign-in']} path="/auth/totp/setup" fields={proof} onDone={setSetup} /></>}
+    </div></section>
   )
 }

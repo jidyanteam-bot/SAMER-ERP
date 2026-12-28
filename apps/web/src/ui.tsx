@@ -141,10 +141,11 @@ export function List({ url, cols, filters = [], preset: given = {}, onRow, actio
 
 // ───────────── Forms ─────────────
 export type Field = {
-  key: string; label: Label; type?: 'text' | 'number' | 'date' | 'select' | 'bool' | 'textarea' | 'lines' | 'password' | 'month' | 'hidden'
+  key: string; label: Label; type?: 'text' | 'number' | 'date' | 'select' | 'bool' | 'textarea' | 'lines' | 'password' | 'month' | 'hidden' | 'suggest' // suggest: free text with proposals
   options?: string[] | ((l: Record<string, Row[]>, form: Row) => Row[]) // enum keys, or rows from lookups
   valueKey?: string; required?: boolean; def?: any; full?: boolean; fields?: Field[]; min?: number; hint?: Label; placeholder?: Label
   show?: (form: Row) => boolean
+  valueLabels?: Record<string, Label> // other words for the options than the usual ones
   onPick?: (row: Row, line: Row) => Row // copy defaults from the chosen record
 }
 const optLabel = (o: Row) => [o.sku ?? o.code, nameOf(o)].filter(Boolean).join(' · ')
@@ -178,12 +179,17 @@ function Combo({ id, options, value, valueKey, onChange, required, label }: { id
   )
 }
 
+function Suggest({ id, f, v, onChange }: { id?: string; f: Field; v: any; onChange: (v: string) => void }) {
+  const list = useId(), { data } = useApi<string[]>('/me/categories'), all = [...new Set([...(f.options as string[]), ...(data ?? [])])]
+  return <><input id={id} aria-label={t(f.label)} className="field" list={list} required={f.required} value={v ?? ''} onChange={(e) => onChange(e.target.value)} /><datalist id={list}>{all.map((o) => <option key={o} value={o} />)}</datalist></>
+}
 function Input({ f, form, set, id }: { f: Field; form: Row; set: (patch: Row) => void; id?: string }) {
   const look = useLookups()
   const v = form[f.key]
   const label = t(f.label)
+  if (f.type === 'suggest') return <Suggest id={id} f={f} v={v} onChange={(x) => set({ [f.key]: x })} />
   if (f.type === 'select' && Array.isArray(f.options))
-    return <select id={id} aria-label={label} className="field" value={v ?? ''} required={f.required} onChange={(e) => set({ [f.key]: e.target.value })}>{!f.required && <option value="">—</option>}{f.options.map((o) => <option key={o} value={o}>{ENUM[o] ? t(ENUM[o]!) : STATUS[o] ? cellText(o) : o}</option>)}</select>
+    return <select id={id} aria-label={label} className="field" value={v ?? ''} required={f.required} onChange={(e) => set({ [f.key]: e.target.value })}>{!f.required && <option value="">—</option>}{f.options.map((o) => <option key={o} value={o}>{f.valueLabels?.[o] ? t(f.valueLabels[o]) : ENUM[o] ? t(ENUM[o]!) : STATUS[o] ? cellText(o) : o}</option>)}</select>
   if (f.type === 'select') {
     const opts = look ? (f.options as Function)(look, form) as Row[] : []
     return <Combo id={id} label={label} options={opts} value={v} valueKey={f.valueKey ?? 'id'} required={f.required} onChange={(o) => set({ [f.key]: o ? o[f.valueKey ?? 'id'] : null, ...(o && f.onPick?.(o, form)) })} />

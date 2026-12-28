@@ -32,7 +32,7 @@ const zInvoice = z.object({
   date: zDate.default(today), due_date: zDate.nullish(), external_ref: z.string().trim().min(1).max(100).nullish(), notes: z.string().max(2000).nullish(),
   lines: z.array(z.object({ order_line_id: zId, qty: zQty, price: zPrice.nullish() })).min(1).optional(),
 })
-const zDirect = z.object({
+export const zDirect = z.object({
   partner_id: zId, date: zDate.default(today), due_date: zDate.nullish(), external_ref: z.string().trim().min(1).max(100).nullish(), currency: z.string().length(3).nullish(), rate: zRate.nullish(),
   notes: z.string().max(2000).nullish(),
   lines: z.array(z.object({ description: z.string().min(1).max(500), account_id: zId, qty: zQty.default('1'), price: zPrice, tax_id: zId.nullish(), cost_center_id: zId.nullish(), project_id: zId.nullish() })).min(1).max(200),

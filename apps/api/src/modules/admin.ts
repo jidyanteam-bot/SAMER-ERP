@@ -1,10 +1,13 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto'
+import { existsSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
+import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { can, fail, list, one, route, zId, zList } from '../core.ts'
 import { db, type Row, type Tx } from '../db.ts'
+import { matchStep, newSecret } from '../totp.ts'
 import { validVatNumber } from './einvoice.ts'
 
 const kdf = promisify(scrypt) as (p: string, s: string, n: number) => Promise<Buffer>
@@ -27,6 +30,18 @@ const zPassword = z.string().min(10).max(200)
 const membership = async (sql: Tx, schema: string, email: string): Promise<Row | undefined> =>
   (await sql`select u.id, u.name, u.email, r.name as role, r.name_en as role_en, r.permissions from ${sql(`${schema}.users`)} u join ${sql(`${schema}.roles`)} r on r.id = u.role_id where lower(u.email) = lower(${email}) and u.active`)[0]
 
+/** After the right password: the code of the user's authenticator app, or one of the recovery codes, each of which works once. */
+async function secondStep(user: number, given?: string) {
+  const [f] = await db`select * from public.totp where user_id = ${user} and enabled`
+  if (!f) return
+  const code = (given ?? '').replace(/[\s-]/g, '').toUpperCase()
+  if (!code) fail('أدخل رمز التحقق من تطبيق المصادقة', 'Enter the code from your authenticator app', 428)
+  const step = matchStep(f.secret, code, Number(f.last_step))
+  // the conditions repeat what was just read, so of two sign-ins with one code only the first succeeds
+  const used = step !== null ? await db`update public.totp set last_step = ${step} where user_id = ${user} and last_step < ${step} returning 1` : await db`update public.totp set recovery = array_remove(recovery, ${digest(code)}) where user_id = ${user} and ${digest(code)} = any(recovery) returning 1`
+  if (!used.length) fail('رمز التحقق غير صحيح', 'Wrong verification code', 401)
+}
+
 export function authRoutes(app: FastifyInstance) {
   app.addHook('onRequest', async (req) => {
     req.user = null
@@ -40,10 +55,11 @@ export function authRoutes(app: FastifyInstance) {
     // someone removed from a company falls back to their own, never to the other company's data
     req.user = member ? { ...member, home_id: home.id, company: { id: company_id, schema } } as any : { ...home, home_id: home.id, company: { id: 1, schema: 'public' } } as any
   })
-  app.post('/api/auth/login', { schema: { tags: ['Auth'], body: z.object({ email: z.string().max(200), password: z.string().max(200) }) }, config: { rateLimit: { max: Number(process.env.LOGIN_RATE_LIMIT ?? 10), timeWindow: '1 minute' } } }, async (req, reply) => {
-    const { email, password } = req.body as Row
+  app.post('/api/auth/login', { schema: { tags: ['Auth'], body: z.object({ email: z.string().max(200), password: z.string().max(200), code: z.string().trim().max(20).optional() }) }, config: { rateLimit: { max: Number(process.env.LOGIN_RATE_LIMIT ?? 10), timeWindow: '1 minute' } } }, async (req, reply) => {
+    const { email, password, code } = req.body as Row
     const [u] = await db`select * from users where lower(email) = ${email.trim().toLowerCase()} and active`
     if (!(await verify(password, u?.password_hash ?? DUMMY)) || !u) fail('البريد أو كلمة المرور غير صحيحة', 'Wrong e-mail or password', 401)
+    await secondStep(u!.id, code)
     const token = randomBytes(32).toString('base64url')
     await db`delete from sessions where expires_at < now()`
     await db`insert into sessions values (${digest(token)}, ${u!.id}, now() + interval '12 hours')`
@@ -76,20 +92,50 @@ export function authRoutes(app: FastifyInstance) {
     await sql`update public.users set password_hash = ${await hashPassword(body.next)} where id = ${user.home_id}`
     await sql`delete from public.sessions where user_id = ${user.home_id}`
   })
+
+  // ── Two-step sign-in ──
+  const own = async (sql: Tx, id: number, password: string) => { if (!(await verify(password, (await one(sql, sql`select password_hash from public.users where id = ${id}`)).password_hash))) fail('كلمة المرور الحالية غير صحيحة', 'Current password is wrong') }
+  const zProof = z.object({ password: z.string().max(200) })
+  route(app, { method: 'GET', url: '/auth/totp', perm: null, tag: 'Auth', summary: 'Is two-step sign-in on?' }, async ({ sql, user }) => { const [f] = await sql`select enabled, cardinality(recovery) as codes from public.totp where user_id = ${user.home_id}`; return { enabled: !!f?.enabled, codes: f?.codes ?? 0 } })
+  route(app, { method: 'POST', url: '/auth/totp/setup', perm: null, tag: 'Auth', summary: 'Start two-step sign-in: the secret for the authenticator app', body: zProof }, async ({ sql, user, body }) => {
+    await own(sql, user.home_id, body.password)
+    if ((await sql`select 1 from public.totp where user_id = ${user.home_id} and enabled`).length) fail('التحقق بخطوتين مفعّل', 'Two-step sign-in is already on')
+    const secret = newSecret()
+    await sql`insert into public.totp (user_id, secret) values (${user.home_id}, ${secret}) on conflict (user_id) do update set secret = excluded.secret, last_step = 0, recovery = '{}'`
+    return { secret, uri: `otpauth://totp/${encodeURIComponent(`SAM ERP:${user.email}`)}?secret=${secret}&issuer=SAM%20ERP` }
+  })
+  route(app, { method: 'POST', url: '/auth/totp/enable', perm: null, tag: 'Auth', summary: 'Prove the app works and turn two-step sign-in on', body: z.object({ code: z.string().trim().max(20) }) }, async ({ sql, user, body }) => {
+    const f = await one(sql, sql`select * from public.totp where user_id = ${user.home_id} and not enabled for update`), step = matchStep(f.secret, body.code.replace(/\s/g, ''), Number(f.last_step))
+    if (step === null) fail('رمز التحقق غير صحيح', 'Wrong verification code')
+    const codes = Array.from({ length: 8 }, () => newSecret().slice(0, 10))
+    await sql`update public.totp set enabled = true, last_step = ${step}, recovery = ${codes.map(digest)} where user_id = ${user.home_id}`
+    return { codes: codes.map((c) => `${c.slice(0, 5)}-${c.slice(5)}`) }
+  })
+  route(app, { method: 'POST', url: '/auth/totp/disable', perm: null, tag: 'Auth', summary: 'Turn two-step sign-in off', body: zProof }, async ({ sql, user, body }) => { await own(sql, user.home_id, body.password); await sql`delete from public.totp where user_id = ${user.home_id}` })
 }
+
+/** The Android app that the desktop edition brings along, for phones on the same network. */
+export const PHONE_APP = process.env.PHONE_APP ?? fileURLToPath(new URL('../../../../../phone/SAM-ERP.apk', import.meta.url))
+const hasPhoneApp = () => existsSync(PHONE_APP)
 
 /** Shown in Settings by the desktop edition when it is open to the local network. */
 const lanAddresses = () => process.env.SHOW_LAN !== 'true' ? [] : Object.values(networkInterfaces()).flat().filter((a) => a && a.family === 'IPv4' && !a.internal).map((a) => `http://${a!.address}:${process.env.PORT}`)
 
 export function adminRoutes(app: FastifyInstance) {
   const tag = 'Administration', read = 'admin:read', write = 'admin:write'
-  route(app, { method: 'GET', url: '/users', perm: read, tag, summary: 'Users', query: zList }, ({ sql, query }) => list(sql, sql`select u.id, u.name, u.email, u.active, u.role_id, r.name as role from users u join roles r on r.id = u.role_id`, query, { search: ['name', 'email'] }))
+  route(app, { method: 'GET', url: '/users', perm: read, tag, summary: 'Users', query: zList }, ({ sql, query }) => list(sql, sql`select u.id, u.name, u.email, u.active, u.role_id, r.name as role, exists (select 1 from public.totp f join public.users h on h.id = f.user_id where h.email = u.email and f.enabled) as two_step from users u join roles r on r.id = u.role_id`, query, { search: ['name', 'email'] }))
   const zUser = z.object({ name: z.string().trim().min(1).max(200), email: z.email().max(200), role_id: zId, active: z.boolean().default(true) })
   // someone who is not a full administrator must not be able to mint one
   const guardRole = async (c: any, roleId: number) => {
     const r = await one(c.sql, c.sql`select permissions from roles where id = ${roleId}`)
     if (r.permissions.some((p: string) => !can(c.user, p))) fail('لا يمكنك منح صلاحيات لا تملكها', 'You cannot grant permissions you do not hold', 403)
   }
+  route(app, { method: 'POST', url: '/users/:id/totp-reset', perm: write, tag, summary: 'Turn two-step sign-in off for someone who lost their phone' }, async (c) => {
+    if (c.user.company.id !== 1) fail('يتم ذلك من الشركة الرئيسية', 'This is done in the main company')
+    await guardRole(c, (await one(c.sql, c.sql`select role_id from users where id = ${c.id}`)).role_id)
+    if (!(await c.sql`delete from public.totp where user_id = ${c.id} and enabled returning 1`).length) fail('التحقق بخطوتين غير مفعّل لهذا المستخدم', 'Two-step sign-in is not on for this user')
+    await c.sql`insert into audit_log (user_id, table_name, row_id, action) values (${c.user.id}, 'totp', ${String(c.id)}, 'delete')`
+  })
   route(app, { method: 'POST', url: '/users', perm: write, tag, summary: 'Create user', body: zUser.extend({ password: zPassword.nullish().or(z.literal('')) }) }, async (c) => {
     await guardRole(c, c.body.role_id)
     const { password, ...b } = c.body
@@ -132,7 +178,7 @@ export function adminRoutes(app: FastifyInstance) {
     einvoicing: z.boolean(), email_notifications: z.boolean(), smtp: z.object({ host: z.string().trim().max(200), port: z.coerce.number().int().min(1).max(65535), secure: z.boolean(), user: z.string().max(200), from: z.string().max(200) }), smtp_password: z.string().max(500),
     four_eyes: z.boolean(), po_approval_limit: z.coerce.number().min(0), price_tolerance_pct: pct, insurance_employee_pct: pct, insurance_employer_pct: pct, overtime_factor: z.coerce.number().min(1).max(5),
   }).partial().strict()
-  route(app, { method: 'GET', url: '/settings', perm: read, tag, summary: 'Settings' }, async ({ sql }) => ({ ...Object.fromEntries((await sql`select * from settings`).map((r) => [r.key, r.value])), lan_addresses: lanAddresses() }))
+  route(app, { method: 'GET', url: '/settings', perm: read, tag, summary: 'Settings' }, async ({ sql }) => ({ ...Object.fromEntries((await sql`select * from settings`).map((r) => [r.key, r.value])), lan_addresses: lanAddresses(), phone_app: hasPhoneApp() }))
   route(app, { method: 'PUT', url: '/settings', perm: write, tag, summary: 'Update settings', body: zSettings }, async ({ sql, body: { smtp_password, ...body } }) => {
     if (smtp_password) await sql`insert into secrets values ('smtp_password', ${smtp_password}) on conflict (key) do update set value = excluded.value`
     const company: any = body.company ?? (await one(sql, sql`select value from settings where key = 'company'`)).value, on = body.einvoicing ?? (await one(sql, sql`select value from settings where key = 'einvoicing'`)).value

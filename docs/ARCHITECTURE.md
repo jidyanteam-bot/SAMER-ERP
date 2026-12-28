@@ -29,7 +29,7 @@ packaging/android     WebView client for a running server
 3. **Money is `Decimal`/`NUMERIC`, never a float.** Use `prorate()` for partial quantities: taking the last part returns the exact remainder, so no cents are stranded.
 4. **Lock order:** partner → order → invoice → stock (sorted) → number sequence. Use `FOR NO KEY UPDATE`; plain `FOR UPDATE` conflicts with foreign-key checks and causes deadlocks.
 5. **Corrections are new documents** (return, void, reversal). Posted rows are immutable.
-6. **Migrations are append-only:** add `004_*.sql`; never edit one that has been released. Each one runs in every company's schema.
+6. **Migrations are append-only:** add the next number; never edit one that has been released. Each one runs in every company's schema.
 7. **Issue through `issue()`**, passing `own` when serving an allocated line. It enforces allocations, open waves, expiry and first-expired-first-out in one place.
 8. **Every operation has a transaction code** in `tx.ts`; `apps/web/test` fails when a screen has none. A code never posts by itself: it opens the form or asks first. The server still checks every permission. Then run `node scripts/transactions.ts > docs/TRANSACTIONS.md`.
 
@@ -49,6 +49,17 @@ Every company is its own PostgreSQL schema with the same tables; `public` holds 
 ## E-invoices
 
 Issued inside the invoice's transaction: UBL XML, TLV QR and a hash that includes the previous invoice's hash. The counter is locked, so the chain has no gaps. Signing and submission to the authority's platform are not implemented.
+
+## Recurring work, service and personal finance
+
+- **Recurring work** (`recurring.ts`): subscriptions, journal templates and maintenance plans each hold `next_date`. Issuing one advances the date in the same transaction, so nothing is issued twice.
+- **Work orders** (`service.ts`) take parts through `issue()` and post them to the cost centre of the equipment; hours and downtime are recorded, not posted. Tickets never post. **Expense claims** (`claims.ts`) post on approval and settle on payment.
+- **Personal finance** (`personal.ts`) lives only in `public.me_*`, keyed by the account (`user.home_id`), never by company. Every query filters by the signed-in user; no permission opens another person's rows and none of it posts to the ledger.
+- **Report builder** accepts only names from its own whitelist of datasets and columns; user text never becomes SQL.
+
+## Embedded database
+
+`embedded.ts` runs PostgreSQL compiled to WebAssembly (PGlite) inside the server process, with the same migrations and triggers. The Android app uses it: `Engine.java` starts Node.js from the app's library folder, bound to 127.0.0.1. It serves one connection at a time, so it suits one person or a small shop. The engine versions and checksums are pinned in `packaging/android/engine.txt`.
 
 ## Automatic postings
 

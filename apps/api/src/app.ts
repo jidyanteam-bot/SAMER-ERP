@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs'
+import { createReadStream, existsSync, statSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import cookie from '@fastify/cookie'
 import rateLimit from '@fastify/rate-limit'
@@ -9,21 +9,28 @@ import Fastify, { type FastifyInstance } from 'fastify'
 import { hasZodFastifySchemaValidationErrors, jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import { AppError } from './core.ts'
 import { db } from './db.ts'
-import { adminRoutes, authRoutes } from './modules/admin.ts'
+import { PHONE_APP, adminRoutes, authRoutes } from './modules/admin.ts'
 import { assetRoutes } from './modules/assets.ts'
 import { commsRoutes } from './modules/comms.ts'
+import { claimRoutes } from './modules/claims.ts'
 import { companyRoutes } from './modules/companies.ts'
 import { crmProjectRoutes } from './modules/crm-projects.ts'
 import { einvoiceRoutes } from './modules/einvoice.ts'
 import { eosRoutes } from './modules/eos.ts'
 import { financeRoutes } from './modules/finance.ts'
 import { hrRoutes } from './modules/hr.ts'
+import { importRoutes } from './modules/import.ts'
+import { insightRoutes } from './modules/insights.ts'
 import { inventoryRoutes } from './modules/inventory.ts'
 import { manufacturingRoutes } from './modules/manufacturing.ts'
 import { masterRoutes } from './modules/master.ts'
+import { personalRoutes } from './modules/personal.ts'
 import { posRoutes } from './modules/pos.ts'
 import { qualityRoutes } from './modules/quality.ts'
+import { recurringRoutes } from './modules/recurring.ts'
+import { reportBuilderRoutes } from './modules/report-builder.ts'
 import { reportRoutes } from './modules/reports.ts'
+import { serviceRoutes } from './modules/service.ts'
 import { sourcingRoutes } from './modules/sourcing.ts'
 import { supplyRoutes } from './modules/supply.ts'
 import { deliveryRoutes, tradeRoutes } from './modules/trade.ts'
@@ -76,15 +83,17 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SAM ERP API', version: '0.5.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SAM ERP API', version: '0.6.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
     for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, deliveryRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
-      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes]) r(api)
+      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes]) r(api)
     api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
   })
   const web = process.env.WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url))
   if (existsSync(web)) await app.register(serveStatic, { root: web })
+  // open to everyone on the network: a new phone has nobody signed in yet, and the program holds no data
+  if (existsSync(PHONE_APP)) app.get('/phone', { schema: { hide: true } }, (_req, reply) => reply.headers({ 'content-type': 'application/vnd.android.package-archive', 'content-disposition': 'attachment; filename="SAM-ERP.apk"', 'content-length': statSync(PHONE_APP).size }).send(createReadStream(PHONE_APP)))
   app.setNotFoundHandler((req, reply) => {
     if (existsSync(web) && req.method === 'GET' && !req.url.startsWith('/api')) return reply.sendFile('index.html') // SPA routes
     reply.status(404).send({ error: { ar: 'المسار غير موجود', en: 'Not found' } })

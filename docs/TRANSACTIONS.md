@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-289 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAM ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+358 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAM ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -56,6 +56,16 @@
 | `ZRE1` | مرتجع مبيعات وإشعار دائن | Sales return and credit note |
 | `VF31` | إرسال فاتورة بالبريد | Send invoice by e-mail |
 | `EDOC_COCKPIT` | الفواتير الإلكترونية | E-invoices |
+
+### الاشتراكات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `VA41` | إنشاء اشتراك عميل | Create customer subscription |
+| `VA42` | تغيير اشتراك عميل | Change customer subscription |
+| `VA43` | عرض اشتراك عميل | Display customer subscription |
+| `VA45` | قائمة الاشتراكات والفواتير المتكررة | List of subscriptions |
+| `V.07` | إصدار فواتير الاشتراكات المستحقة | Issue due subscription invoices |
 
 ### العملاء والأسعار
 
@@ -337,6 +347,16 @@
 | `FS03` | عرض حساب | Display G/L account |
 | `F.10` | قائمة الحسابات (دليل الحسابات) | List of accounts (chart) |
 
+### القيود المتكررة
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `FBD1` | إنشاء قيد متكرر | Create recurring entry |
+| `FBD2` | تغيير قيد متكرر | Change recurring entry |
+| `FBD3` | عرض قيد متكرر | Display recurring entry |
+| `F.15` | قائمة القيود المتكررة | List of recurring entries |
+| `F.14` | ترحيل القيود المتكررة المستحقة | Post due recurring entries |
+
 ### المقبوضات والمدفوعات
 
 | الكود | العملية | Transaction |
@@ -365,6 +385,7 @@
 
 | الكود | العملية | Transaction |
 |---|---|---|
+| `FF7B` | توقع السيولة 13 أسبوعاً | Cash forecast, 13 weeks |
 | `F.08` | ميزان المراجعة | Trial balance |
 | `ZPL` | قائمة الدخل | Income statement |
 | `F.01` | المركز المالي | Balance sheet |
@@ -441,6 +462,18 @@
 | `ZLV2` | اعتماد إجازة | Approve leave |
 | `ZLV3` | رفض إجازة | Reject leave |
 
+### مصروفات الموظفين
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `PR05` | مطالبة مصروفات | Claim expenses |
+| `PR02` | تغيير مطالبة مصروفات | Change expense claim |
+| `PR03` | عرض مطالبة مصروفات | Display expense claim |
+| `PREX` | قائمة مطالبات المصروفات | List of expense claims |
+| `PRAP` | اعتماد مطالبة مصروفات | Approve expense claim |
+| `PRRJ` | رفض مطالبة مصروفات | Reject expense claim |
+| `PRPY` | صرف مطالبة مصروفات | Pay expense claim |
+
 ### الرواتب ونهاية الخدمة
 
 | الكود | العملية | Transaction |
@@ -453,6 +486,40 @@
 | `ZPY2` | صرف الرواتب | Pay salaries |
 | `ZEOS` | مكافأة نهاية الخدمة وتصفيتها | End-of-service benefits and settlement |
 | `ZEOS1` | احتساب مخصص نهاية الخدمة | Provide for end of service |
+
+## الصيانة (PM)
+
+### المعدات والمركبات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `IE01` | إنشاء معدة أو مركبة | Create equipment |
+| `IE02` | تغيير معدة أو مركبة | Change equipment |
+| `IE03` | عرض معدة أو مركبة | Display equipment |
+| `IH08` | قائمة المعدات والمركبات | List of equipment |
+
+### أوامر الصيانة
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `IW31` | إنشاء أمر صيانة | Create maintenance order |
+| `IW32` | تغيير أمر صيانة | Change maintenance order |
+| `IW33` | عرض أمر صيانة | Display maintenance order |
+| `IW38` | قائمة أوامر الصيانة | List of maintenance orders |
+| `IP30` | إنشاء أوامر الصيانة الدورية المستحقة | Open orders for service that is due |
+| `IW41` | إنجاز أمر صيانة وصرف قطع الغيار | Complete order and issue spare parts |
+
+## خدمة العملاء (CS)
+
+### تذاكر الخدمة
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `IW51` | إنشاء تذكرة | Create ticket |
+| `IW52` | تغيير تذكرة | Change ticket |
+| `IW53` | عرض تذكرة | Display ticket |
+| `IW58` | قائمة التذاكر | List of tickets |
+| `IWBK` | حل تذكرة | Solve ticket |
 
 ## إدارة المشاريع (PS)
 
@@ -479,6 +546,61 @@
 | `CADO` | قائمة الساعات | List of timesheets |
 | `CAPS` | اعتماد ساعات | Approve hours |
 
+## مالي الشخصي (ME)
+
+### نظرة عامة
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZME` | مالي الشخصي | My money |
+| `ZMZK` | حاسبة الزكاة | Zakat calculator |
+
+### الدخل والمصروف
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZYE1` | إنشاء حركة شخصية | Create personal entry |
+| `ZYE2` | تغيير حركة شخصية | Change personal entry |
+| `ZYE3` | عرض حركة شخصية | Display personal entry |
+| `ZYE4` | قائمة حركاتي | List of my entries |
+| `ZYW1` | إنشاء محفظة أو حساب | Create wallet |
+| `ZYW2` | تغيير محفظة أو حساب | Change wallet |
+| `ZYW3` | عرض محفظة أو حساب | Display wallet |
+| `ZYW4` | قائمة محافظي وحساباتي | List of my wallets |
+| `ZYB1` | إنشاء ميزانية شهرية | Create monthly budget |
+| `ZYB2` | تغيير ميزانية شهرية | Change monthly budget |
+| `ZYB3` | عرض ميزانية شهرية | Display monthly budget |
+| `ZYB4` | قائمة ميزانياتي | List of my budgets |
+
+### الأهداف والديون والفواتير
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZYG1` | إنشاء هدف ادخار | Create savings goal |
+| `ZYG2` | تغيير هدف ادخار | Change savings goal |
+| `ZYG3` | عرض هدف ادخار | Display savings goal |
+| `ZYG4` | قائمة أهدافي | List of my goals |
+| `ZYG5` | ادخار مبلغ لهدف | Save for a goal |
+| `ZYD1` | إنشاء دين | Create debt |
+| `ZYD2` | تغيير دين | Change debt |
+| `ZYD3` | عرض دين | Display debt |
+| `ZYD4` | قائمة ديوني | List of my debts |
+| `ZYD5` | تسجيل سداد دين | Record repayment |
+| `ZYR1` | إنشاء فاتورة متكررة | Create recurring bill |
+| `ZYR2` | تغيير فاتورة متكررة | Change recurring bill |
+| `ZYR3` | عرض فاتورة متكررة | Display recurring bill |
+| `ZYR4` | قائمة فواتيري المتكررة | List of my recurring bills |
+| `ZYR5` | سداد فاتورة متكررة | Pay recurring bill |
+
+### مهامي
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZYT1` | إنشاء مهمة أو ملاحظة | Create personal task |
+| `ZYT2` | تغيير مهمة أو ملاحظة | Change personal task |
+| `ZYT3` | عرض مهمة أو ملاحظة | Display personal task |
+| `ZYT4` | قائمة مهامي وملاحظاتي | List of my tasks |
+
 ## الأدوات والإدارة (BC)
 
 ### المستخدمون
@@ -499,7 +621,10 @@
 | `ZOX1` | إنشاء شركة | Create company |
 | `SOST` | البريد الصادر | Outgoing mail |
 | `SM20` | سجل التدقيق | Audit trail |
+| `LSMW` | استيراد من إكسل | Import from Excel |
 | `ZDASH` | لوحة المتابعة | Dashboard |
+| `ZADV` | المستشار الذكي | Smart adviser |
+| `SQ01` | منشئ التقارير | Report builder |
 | `SE93` | دليل أكواد العمليات | Transaction codes |
 | `S000` | القائمة الرئيسية | Easy access |
 

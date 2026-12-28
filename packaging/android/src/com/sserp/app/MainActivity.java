@@ -1,10 +1,14 @@
 package com.sserp.app;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.print.PrintAttributes;
@@ -28,16 +32,21 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
-/** A window onto one SAM ERP server: asks for its address once, then shows its interface. */
+/** The interface of SAM ERP, either of the system on this device or of a server; the choice is made once. */
 public class MainActivity extends Activity {
   private FrameLayout root;
   private WebView web;
-  private String server; // scheme://host[:port]
+  private static final String LOCAL = "local"; // stored in place of an address: the system runs on this device
+  private String choice; // LOCAL or the address of a server
+  private String server; // scheme://host[:port] of what is shown now
+  private Thread work;
   private byte[] pendingFile;
   private ValueCallback<Uri[]> chooser;
   private boolean failed;
@@ -45,54 +54,153 @@ public class MainActivity extends Activity {
   @Override protected void onCreate(Bundle state) {
     super.onCreate(state);
     root = new FrameLayout(this);
-    root.setBackgroundColor(0xFF0D3331);
+    root.setBackgroundColor(0xFF12284C);
     root.setOnApplyWindowInsetsListener((v, i) -> { // keep clear of system bars and the keyboard
       v.setPadding(i.getSystemWindowInsetLeft(), i.getSystemWindowInsetTop(), i.getSystemWindowInsetRight(), i.getSystemWindowInsetBottom());
       return i.consumeSystemWindowInsets();
     });
     setContentView(root);
-    server = getPreferences(MODE_PRIVATE).getString("server", null);
-    if (server == null) askServer(null); else open();
+    choice = getPreferences(MODE_PRIVATE).getString("server", null);
+    if (choice == null) welcome(null); else begin();
   }
 
-  private void askServer(String error) {
+  private void choose(String c) { choice = c; getPreferences(MODE_PRIVATE).edit().putString("server", c).apply(); begin(); }
+  private void begin() {
+    if (!LOCAL.equals(choice)) { server = choice; open(); }
+    else if (!Engine.hasData(this)) firstUse(null);
+    else startLocal(null, null);
+  }
+
+  private interface Job { void run() throws Exception; }
+  /** Runs something slow behind a waiting screen. */
+  private void background(String message, Job job, Runnable then, String failure) {
+    LinearLayout box = page();
+    box.addView(new ProgressBar(this));
+    box.addView(text(message, 16, 0xFF14233D));
+    work = new Thread(() -> {
+      String error = null;
+      try { job.run(); } catch (Exception e) { android.util.Log.e("SAMERP", failure, e); error = failure + (e.getMessage() == null ? "" : "\n" + e.getMessage()); }
+      String result = error;
+      runOnUiThread(() -> { work = null; if (isDestroyed()) return; if (result == null) then.run(); else welcome(result); });
+    });
+    work.start();
+  }
+  private void startLocal(String email, String password) {
+    background(password == null ? "يجري تشغيل النظام…" : "يجري تجهيز النظام على جهازك للمرة الأولى. قد يستغرق ذلك دقيقة أو أكثر…", () -> server = Engine.start(getApplicationContext(), email, password), this::open, "تعذر تشغيل النظام على هذا الجهاز.");
+  }
+  /** Android may have stopped the system while another app was in front. */
+  @Override protected void onResume() {
+    super.onResume();
+    if (LOCAL.equals(choice) && web != null && work == null && !Engine.running()) startLocal(null, null);
+  }
+
+  private LinearLayout page() {
     if (web != null) { web.destroy(); web = null; }
     root.removeAllViews();
-    int p = (int) (24 * getResources().getDisplayMetrics().density);
+    int p = dp(24);
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
     box.setGravity(Gravity.CENTER);
     box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
     box.setPadding(p, p, p, p);
-    box.setBackgroundColor(0xFFFFFFFF);
     ImageView logo = new ImageView(this);
-    logo.setImageResource(R.mipmap.icon);
+    logo.setImageResource(R.drawable.logo);
     box.addView(logo, new LinearLayout.LayoutParams(p * 3, p * 3));
-    box.addView(text("SAM ERP", 24, 0xFF17211F));
-    box.addView(text("اكتب عنوان خادم SAM ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", 15, 0xFF5C6A67));
-    EditText input = new EditText(this);
-    input.setHint("http://192.168.1.10:3939");
-    input.setContentDescription("عنوان الخادم");
-    input.setSingleLine();
-    input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-    input.setTextDirection(View.TEXT_DIRECTION_LTR);
-    if (server != null) input.setText(server);
-    box.addView(input, new LinearLayout.LayoutParams(-1, -2));
+    box.addView(text("SAM ERP", 24, 0xFF12284C));
+    ScrollView scroll = new ScrollView(this);
+    scroll.setFillViewport(true);
+    scroll.setBackgroundColor(0xFFFFFFFF);
+    scroll.addView(box, new FrameLayout.LayoutParams(-1, -2));
+    root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
+    return box;
+  }
+  private int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density); }
+  /** The first button of a screen is the main one: filled navy; the others are outlined. */
+  private void button(LinearLayout box, String label, Runnable run) {
+    Button b = new Button(this);
+    boolean main = box.findViewWithTag("main") == null;
+    if (main) b.setTag("main");
+    GradientDrawable shape = new GradientDrawable();
+    float wide = dp(18), tight = dp(6); // the leaf of the logo
+    shape.setCornerRadii(new float[] {wide, wide, tight, tight, wide, wide, tight, tight});
+    shape.setColor(main ? 0xFF12284C : 0xFFFFFFFF);
+    if (!main) shape.setStroke(dp(1), 0xFF8593AA);
+    b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33A9C1E8), shape, null));
+    b.setTextColor(main ? 0xFFFFFFFF : 0xFF2B559C); b.setStateListAnimator(null); b.setMinHeight(dp(50));
+    b.setText(label); b.setAllCaps(false); b.setTextSize(16);
+    b.setOnClickListener(v -> run.run());
+    LinearLayout.LayoutParams l = new LinearLayout.LayoutParams(-1, -2);
+    l.topMargin = dp(8);
+    box.addView(b, l);
+  }
+  private EditText input(LinearLayout box, String label, String hint, int type) {
+    EditText i = new EditText(this);
+    i.setInputType(type); i.setSingleLine(); i.setHint(hint); i.setContentDescription(label); i.setTextDirection(View.TEXT_DIRECTION_LTR);
+    if (type == PASSWORD) i.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+    TextView t = text(label, 14, 0xFF55647D);
+    t.setGravity(Gravity.START); t.setPadding(0, dp(8), 0, 0);
+    box.addView(t, new LinearLayout.LayoutParams(-1, -2));
+    box.addView(i, new LinearLayout.LayoutParams(-1, -2));
+    return i;
+  }
+  private static final int PASSWORD = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+
+  private void welcome(String error) {
+    LinearLayout box = page();
+    if (error != null) { TextView e = text(error, 14, 0xFFB3261E); e.setTextIsSelectable(true); box.addView(e); }
+    boolean can = Engine.supported(this), has = Engine.hasData(this);
+    if (can) {
+      box.addView(text("على هذا الجهاز: النظام كاملاً مع بياناته في جوالك، ويعمل بلا إنترنت.", 15, 0xFF55647D));
+      button(box, "استخدام النظام على هذا الجهاز", () -> choose(LOCAL));
+    }
+    box.addView(text("مع فريق العمل: اتصل بخادم الشركة ليعمل الجميع على البيانات نفسها.", 15, 0xFF55647D));
+    button(box, "الاتصال بخادم", () -> askServer(null));
+    if (!can) return;
+    if (has) button(box, "حفظ نسخة احتياطية من بيانات هذا الجهاز", () -> {
+      String name = "SAM-ERP-" + new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date()) + ".zip";
+      try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, name), 3); }
+      catch (ActivityNotFoundException e) { Toast.makeText(this, "تعذر الحفظ", Toast.LENGTH_LONG).show(); }
+    });
+    Runnable pick = () -> {
+      try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4); }
+      catch (ActivityNotFoundException e) { Toast.makeText(this, "تعذر فتح الملفات", Toast.LENGTH_LONG).show(); }
+    };
+    button(box, "استعادة نسخة احتياطية", () -> {
+      if (!has) { pick.run(); return; }
+      new AlertDialog.Builder(this).setMessage("ستحل النسخة محل كل البيانات الموجودة الآن على هذا الجهاز، ولا يمكن التراجع.").setPositiveButton("اختيار النسخة", (d, w) -> pick.run()).setNegativeButton("إلغاء", null).show();
+    });
+  }
+
+  private void firstUse(String error) {
+    LinearLayout box = page();
+    box.addView(text("اختر بيانات الدخول إلى نظامك. احفظها جيداً: البيانات على جهازك وحده، ولا توجد جهة تستطيع استعادة كلمة المرور.", 15, 0xFF55647D));
+    EditText email = input(box, "البريد الإلكتروني للدخول", "you@example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+    EditText pass = input(box, "كلمة المرور (10 أحرف فأكثر)", "", PASSWORD);
     if (error != null) box.addView(text(error, 14, 0xFFB3261E));
-    Button go = new Button(this);
-    go.setText("اتصال");
-    go.setOnClickListener(v -> {
+    button(box, "بدء الاستخدام", () -> {
+      String e = email.getText().toString().trim(), p = pass.getText().toString();
+      if (!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) { email.setError("اكتب بريداً صحيحاً"); return; }
+      if (p.length() < 10) { pass.setError("10 أحرف على الأقل"); return; }
+      startLocal(e, p);
+    });
+    button(box, "رجوع", () -> welcome(null));
+  }
+
+  private void askServer(String error) {
+    LinearLayout box = page();
+    box.addView(text("اكتب عنوان خادم SAM ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", 15, 0xFF55647D));
+    EditText input = input(box, "عنوان الخادم", "http://192.168.1.10:3939", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+    if (choice != null && !LOCAL.equals(choice)) input.setText(choice);
+    if (error != null) box.addView(text(error, 14, 0xFFB3261E));
+    button(box, "اتصال", () -> {
       String s = input.getText().toString().trim();
       if (!s.contains("://")) s = "http://" + s;
       Uri u = Uri.parse(s);
       boolean ok = u.getHost() != null && !u.getHost().isEmpty() && u.getUserInfo() == null && ("http".equals(u.getScheme()) || "https".equals(u.getScheme()));
       if (!ok) { input.setError("عنوان غير صالح"); return; }
-      server = origin(u);
-      getPreferences(MODE_PRIVATE).edit().putString("server", server).apply();
-      open();
+      choose(origin(u));
     });
-    box.addView(go, new LinearLayout.LayoutParams(-1, -2));
-    root.addView(box, new FrameLayout.LayoutParams(-1, -1));
+    button(box, "خيارات أخرى", () -> welcome(null));
   }
 
   private TextView text(String s, int size, int color) {
@@ -124,11 +232,11 @@ public class MainActivity extends Activity {
       @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
         if (!r.isForMainFrame() || failed) return;
         failed = true;
-        root.post(() -> { if (v == web) askServer("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(" + e.getDescription() + ")"); });
+        root.post(() -> { if (v != web) return; if (LOCAL.equals(choice)) startLocal(null, null); else askServer("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(" + e.getDescription() + ")"); });
       }
       // without this, Android closes the whole app when it reclaims or loses the page's process
       @android.annotation.TargetApi(26) @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-        if (v == web) askServer("توقفت الصفحة. اضغط «اتصال» لفتحها من جديد."); else v.destroy();
+        if (v != web) v.destroy(); else if (LOCAL.equals(choice)) startLocal(null, null); else askServer("توقفت الصفحة. اضغط «اتصال» لفتحها من جديد.");
         return true;
       }
       @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
@@ -152,7 +260,7 @@ public class MainActivity extends Activity {
     });
     java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(web.getSettings().getUserAgentString());
     if (m.find() && Integer.parseInt(m.group(1)) < 111) { // the interface needs a 2023 or newer engine
-      askServer("متصفح النظام على هذا الجهاز قديم. حدّث «Android System WebView» و«Chrome» من متجر Play ثم أعد المحاولة.");
+      welcome("متصفح النظام على هذا الجهاز قديم. حدّث «Android System WebView» و«Chrome» من متجر Play ثم أعد المحاولة.");
       return;
     }
     root.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -171,6 +279,13 @@ public class MainActivity extends Activity {
       chooser.onReceiveValue(picked);
       chooser = null;
     }
+    Uri file = result == RESULT_OK && data != null ? data.getData() : null;
+    if (request == 3 && file != null) background("يجري حفظ النسخة الاحتياطية…",
+      () -> { try (OutputStream o = getContentResolver().openOutputStream(file)) { Engine.backup(getApplicationContext(), o); } },
+      () -> { Toast.makeText(this, "تم حفظ النسخة الاحتياطية", Toast.LENGTH_LONG).show(); welcome(null); }, "تعذر حفظ النسخة الاحتياطية.");
+    if (request == 4 && file != null) background("تجري استعادة النسخة الاحتياطية…",
+      () -> { try (java.io.InputStream i = getContentResolver().openInputStream(file)) { Engine.restore(getApplicationContext(), i); } },
+      () -> { Toast.makeText(this, "تمت الاستعادة", Toast.LENGTH_LONG).show(); choose(LOCAL); }, "تعذرت الاستعادة، وبقيت بيانات الجهاز كما كانت.");
     if (request != 1) return;
     if (result == RESULT_OK && data != null && data.getData() != null && pendingFile != null) {
       try (OutputStream o = getContentResolver().openOutputStream(data.getData())) {
@@ -194,6 +309,6 @@ public class MainActivity extends Activity {
     @JavascriptInterface public void print() {
       runOnUiThread(() -> { if (web != null) ((PrintManager) getSystemService(PRINT_SERVICE)).print("SAM ERP", web.createPrintDocumentAdapter("SAM ERP"), new PrintAttributes.Builder().build()); });
     }
-    @JavascriptInterface public void changeServer() { runOnUiThread(() -> askServer(null)); }
+    @JavascriptInterface public void changeServer() { runOnUiThread(() -> welcome(null)); }
   }
 }

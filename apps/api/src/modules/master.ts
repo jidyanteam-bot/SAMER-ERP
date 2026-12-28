@@ -14,7 +14,7 @@ const oq = zPrice.default('0')
 type Resource = { url: string; table: string; mod: string; tag: string; schema: z.ZodObject; search: string[]; filters?: string[]; order?: string; view?: (sql: Tx) => any; before?: (c: Ctx, body: Row, old?: boolean) => Promise<void> } // before: also sees the row being replaced (old = true)
 
 /** Plain master data: one declaration gives list / create / update with validation, permissions and audit. */
-const resources: Resource[] = [
+export const resources: Resource[] = [
   { url: '/partners', table: 'partners', mod: 'partners', tag: 'Master data', search: ['code', 'name', 'phone', 'email', 'tax_number'], filters: ['is_customer', 'is_supplier'],
     schema: z.object({ code, name, is_customer: z.boolean().default(false), is_supplier: z.boolean().default(false), tax_number: text, email: text, phone: text, address: text, currency: z.string().length(3), payment_days: z.coerce.number().int().min(0).max(3650).default(30), credit_limit: zMoney.default('0'), price_list_id: zId.nullish(), gln: z.string().regex(/^\d{13}$/, 'GLN has 13 digits').nullish().or(z.literal('')), intercompany_id: zId.nullish(), active }),
     before: async ({ sql, user }, b) => { if (b.intercompany_id && (b.intercompany_id === user.company.id || !(await sql`select 1 from public.companies where id = ${b.intercompany_id}`).length)) fail('اختر شركة أخرى من المجموعة', 'Choose another company of the group') },
@@ -90,7 +90,7 @@ export function masterRoutes(app: FastifyInstance) {
   }
 
   // Slim lists for drop-downs: readable by every signed-in user, so no salaries, balances or costs here.
-  route(app, { method: 'GET', url: '/lookups', perm: null, tag: 'Master data', summary: 'Reference lists for forms' }, async ({ sql }) => {
+  route(app, { method: 'GET', url: '/lookups', perm: null, tag: 'Master data', summary: 'Reference lists for forms' }, async ({ sql, user }) => {
     const q = {
       partners: sql`select id, code, name, is_customer, is_supplier, currency from partners where active order by name`,
       products: sql`select id, sku, name, type, uom, sale_price, purchase_price, tax_id, track_lots, track_serials, shelf_life_days, barcode from products where active order by sku`,
@@ -107,10 +107,13 @@ export function masterRoutes(app: FastifyInstance) {
       carriers: sql`select id, code, name from carriers where active order by name`,
       price_lists: sql`select id, name, currency from price_lists where active order by name`,
       companies: sql`select id, coalesce(nullif(name, ''), 'الشركة الرئيسية') as name from public.companies order by id`,
+      equipment: sql`select id, code, name from equipment where active order by code`,
+      agents: sql`select u.id, u.name from users u join roles r on r.id = u.role_id where u.active and r.permissions && array['*', 'crm:write'] order by u.name`,
+      wallets: sql`select id, name from public.me_wallets where active and user_id = ${user.home_id} order by id`,
       settings: sql`select key, value from settings where key in ('company', 'base_currency')`,
     }
     const rows = await Promise.all(Object.values(q))
     return Object.fromEntries(Object.keys(q).map((k, i) => [k, rows[i]]))
   })
 }
-const clean = (b: Row) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v === undefined || v === '' ? null : v]))
+export const clean = (b: Row) => Object.fromEntries(Object.entries(b).map(([k, v]) => [k, v === undefined || v === '' ? null : v]))

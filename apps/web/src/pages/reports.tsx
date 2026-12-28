@@ -91,7 +91,7 @@ export function Periods() {
 }
 
 /** Income and expense per month: two series, one axis, with a tooltip and a table alternative. */
-function MonthBars({ data }: { data: Row[] }) {
+export function MonthBars({ data, title = ['الإيرادات والمصروفات', 'Income and expenses'], series = [['الإيرادات', 'Income'], ['المصروفات', 'Expenses']] }: { data: Row[]; title?: Label; series?: [Label, Label] }) {
   const [hi, setHi] = useState<number | null>(null)
   const peak = Math.max(1, ...data.flatMap((d) => [d.income, d.expense]))
   const step = [1, 2, 2.5, 5, 10].map((k) => k * 10 ** Math.floor(Math.log10(peak / 4))).find((s) => s * 4 >= peak) ?? peak / 4
@@ -99,7 +99,7 @@ function MonthBars({ data }: { data: Row[] }) {
   const compact = new Intl.NumberFormat('en-US', { notation: 'compact' })
   return (
     <figure className="p-4">
-      <figcaption className="flex flex-wrap gap-x-5 gap-y-1 items-center mb-4"><span className="font-semibold me-auto">{t(['الإيرادات والمصروفات — آخر 6 أشهر', 'Income and expenses — last 6 months'])}</span>{([['bg-s1', ['الإيرادات', 'Income']], ['bg-s2', ['المصروفات', 'Expenses']]] as [string, Label][]).map(([c, l]) => <span key={c} className="inline-flex items-center gap-1.5 text-mute"><span className={`size-2.5 rounded-sm ${c}`} />{t(l)}</span>)}</figcaption>
+      <figcaption className="flex flex-wrap gap-x-5 gap-y-1 items-center mb-4"><span className="font-semibold me-auto">{t(title)}، {t(['آخر 6 أشهر', 'last 6 months'])}</span>{([['bg-s1', series[0]], ['bg-s2', series[1]]] as [string, Label][]).map(([c, l]) => <span key={c} className="inline-flex items-center gap-1.5 text-mute"><span className={`size-2.5 rounded-sm ${c}`} />{t(l)}</span>)}</figcaption>
       <div dir="ltr" className="flex h-52">
         <div className="relative w-12 text-xs text-mute">{[0, 1, 2, 3, 4].map((k) => <span key={k} className="absolute end-2 translate-y-1/2 num" style={{ bottom: `${k * 25}%` }}>{compact.format(step * k)}</span>)}</div>
         <div className="relative grow flex border-b border-grid">
@@ -108,12 +108,12 @@ function MonthBars({ data }: { data: Row[] }) {
             <div key={d.month} tabIndex={0} aria-label={`${d.month}: ${money(d.income)} / ${money(d.expense)}`} onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)} onFocus={() => setHi(i)} onBlur={() => setHi(null)} className={`relative grow basis-0 flex items-end justify-center gap-0.5 ${hi === i ? 'bg-hover/60' : ''}`}>
               <div className="w-1/4 max-w-6 rounded-t bg-s1" style={{ height: pct(d.income) }} /><div className="w-1/4 max-w-6 rounded-t bg-s2" style={{ height: pct(d.expense) }} />
               <span className="absolute top-full mt-1.5 text-xs text-mute num whitespace-nowrap">{d.month.slice(2)}</span>
-              {hi === i && <div role="tooltip" dir="auto" className={`absolute z-10 top-1 ${i < data.length / 2 ? 'start-full' : 'end-full'} card shadow-lg px-3 py-2 whitespace-nowrap text-xs space-y-1`}><div className="font-semibold num">{d.month}</div><div>{t(['الإيرادات', 'Income'])}: <span className="num">{money(d.income)}</span></div><div>{t(['المصروفات', 'Expenses'])}: <span className="num">{money(d.expense)}</span></div></div>}
+              {hi === i && <div role="tooltip" dir="auto" className={`absolute z-10 top-1 ${i < data.length / 2 ? 'start-full' : 'end-full'} card shadow-lg px-3 py-2 whitespace-nowrap text-xs space-y-1`}><div className="font-semibold num">{d.month}</div><div>{t(series[0])}: <span className="num">{money(d.income)}</span></div><div>{t(series[1])}: <span className="num">{money(d.expense)}</span></div></div>}
             </div>
           ))}
         </div>
       </div>
-      <details className="mt-8"><summary className="text-mute cursor-pointer">{t(['عرض كجدول', 'Show as table'])}</summary><Table rows={data} cols={[{ key: 'month', label: ['الشهر', 'Month'] }, m('income', 'الإيرادات', 'Income'), m('expense', 'المصروفات', 'Expenses')]} /></details>
+      <details className="mt-8"><summary className="text-mute cursor-pointer">{t(['عرض كجدول', 'Show as table'])}</summary><Table rows={data} cols={[{ key: 'month', label: ['الشهر', 'Month'] }, m('income', ...series[0]), m('expense', ...series[1])]} /></details>
     </figure>
   )
 }
@@ -125,7 +125,8 @@ export function pending(d: Row): [number, Label, string][] {
     [d.sales?.pending, ['أوامر بيع بانتظار الاعتماد', 'Sales orders awaiting approval'], '/sales/orders'], [d.purchase?.pending, ['أوامر شراء بانتظار الاعتماد', 'Purchase orders awaiting approval'], '/purchases/orders'],
     [d.sales?.open, ['أوامر بيع قيد التنفيذ', 'Sales orders in progress'], '/sales/orders'], [d.purchase?.open, ['أوامر شراء بانتظار الاستلام أو الفوترة', 'Purchase orders to receive or invoice'], '/purchases/orders'], [d.sales?.overdue, ['فواتير عملاء متأخرة', 'Overdue customer invoices'], '/sales/invoices'],
     [d.inventory?.supply.requisitions, ['طلبات شراء بانتظار الاعتماد', 'Requisitions awaiting approval'], '/requisitions'], [d.inventory?.supply.waves, ['موجات صرف مفتوحة', 'Open picking waves'], '/waves'], [d.inventory?.supply.in_transit, ['أوامر نقل بالطريق', 'Transfers on the road'], '/transfers'], [d.inventory?.supply.expired, ['تشغيلات منتهية لم تُعزل', 'Expired batches not set aside'], '/lots'], [d.inventory?.supply.near, ['تشغيلات تنتهي خلال 30 يوماً', 'Batches expiring within 30 days'], '/lots'],
-    [d.manufacturing?.draft, ['أوامر إنتاج لم تبدأ', 'Production orders not started'], '/production'], [d.manufacturing?.running, ['أوامر إنتاج تحت التشغيل', 'Production in progress'], '/production'], [d.hr?.pending_leaves, ['طلبات إجازة', 'Leave requests'], '/leaves'], [d.crm?.open, ['فرص بيعية مفتوحة', 'Open opportunities'], '/opportunities'],
+    [d.manufacturing?.draft, ['أوامر إنتاج لم تبدأ', 'Production orders not started'], '/production'], [d.manufacturing?.running, ['أوامر إنتاج تحت التشغيل', 'Production in progress'], '/production'], [d.hr?.pending_leaves, ['طلبات إجازة', 'Leave requests'], '/leaves'], [d.sales?.subscriptions, ['اشتراكات حان إصدار فواتيرها', 'Subscriptions to invoice'], '/subscriptions'], [d.finance?.recurring, ['قيود متكررة حان ترحيلها', 'Recurring entries to post'], '/recurring-entries'], [d.assets?.service, ['معدات حان موعد صيانتها', 'Equipment due for service'], '/equipment'], [d.assets?.jobs, ['أوامر صيانة مفتوحة', 'Open maintenance orders'], '/work-orders'], [d.crm?.tickets, ['تذاكر خدمة مفتوحة', 'Open service tickets'], '/tickets'], [d.hr?.claims, ['مطالبات مصروفات بانتظار الاعتماد', 'Expense claims awaiting approval'], '/claims'],
+    [d.crm?.open, ['فرص بيعية مفتوحة', 'Open opportunities'], '/opportunities'],
   ]
   return todo.filter(([n]) => n > 0)
 }

@@ -13,9 +13,9 @@ const blobOf = async (path: string, init?: RequestInit) => {
 }
 
 /** Files kept with a document; whoever may open the document may open them. */
-export function Attachments({ type, id }: { type: string; id: number }) {
+export function Attachments({ type, id, own }: { type: string; id: number; own?: boolean }) {
   const path = `/attachments${query({ doc_type: type, doc_id: id })}`, { data, error } = useApi<Row[]>(path), can = useCan(), me = useContext(UserContext), pick = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [err, setErr] = useState<unknown>()
-  const mod = { sale: 'sales', purchase: 'purchase', requisition: 'purchase', rfq: 'purchase', contract: 'purchase', transfer: 'inventory', inspection: 'inventory', product: 'inventory', partner: 'partners', payment: 'finance', journal: 'finance', employee: 'hr' }[type.split('_')[0]!] ?? type
+  const mod = { sale: 'sales', purchase: 'purchase', requisition: 'purchase', rfq: 'purchase', contract: 'purchase', transfer: 'inventory', inspection: 'inventory', product: 'inventory', partner: 'partners', payment: 'finance', journal: 'finance', employee: 'hr', work: 'assets', equipment: 'assets', ticket: 'crm', claim: 'hr' }[type.split('_')[0]!] ?? type
   const run = async (f: () => Promise<unknown>) => { setBusy(true); setErr(undefined); try { await f() } catch (e) { setErr(e) } finally { setBusy(false) } }
   const add = (files: FileList | null) => run(async () => {
     try {
@@ -28,10 +28,10 @@ export function Attachments({ type, id }: { type: string; id: number }) {
   return (
     <section className="card mt-4 no-print">
       <div className="sap-group flex flex-wrap items-center gap-2"><h2 className="font-semibold me-auto">{t(['المرفقات', 'Attachments'])}</h2>
-        {can(`${mod}:write`) && <><input ref={pick} type="file" multiple className="hidden" aria-label={t(['اختيار ملفات', 'Choose files'])} onChange={(e) => void add(e.target.files)} /><button className="btn" disabled={busy} onClick={() => pick.current?.click()}><Paperclip size={16} />{busy ? t(['جارٍ الرفع…', 'Uploading…']) : t(['إرفاق ملف', 'Attach file'])}</button></>}</div>
+        {(own || can(`${mod}:write`)) && <><input ref={pick} type="file" multiple className="hidden" aria-label={t(['اختيار ملفات', 'Choose files'])} onChange={(e) => void add(e.target.files)} /><button className="btn" disabled={busy} onClick={() => pick.current?.click()}><Paperclip size={16} />{busy ? t(['جارٍ الرفع…', 'Uploading…']) : t(['إرفاق ملف', 'Attach file'])}</button></>}</div>
       {(error || err) ? <div className="p-3"><Alert error={error ?? err} /></div> : null}
       {data?.length ? <ul>{data.map((a) => <li key={a.id} className="flex flex-wrap items-center gap-x-3 px-4 py-2 border-b border-line last:border-0"><button className="text-brand underline inline-flex items-center gap-1.5 break-all text-start" onClick={() => void run(async () => saveFile(a.name, await (await blobOf(`/attachments/${a.id}/file`)).blob()))}><Download size={15} className="shrink-0" />{a.name}</button><span className="text-mute me-auto"><span className="num">{size(a.size)}</span> · {a.author} · {time(a.created_at)}</span>
-        {(a.created_by === me.id || can(`${mod}:approve`)) && can(`${mod}:write`) && <button className="p-1.5 text-mute hover:text-bad" aria-label={`${t(['حذف', 'Delete'])} ${a.name}`} onClick={() => { if (confirm(t([`حذف ${a.name}؟`, `Delete ${a.name}?`]))) void run(async () => { await api(`/attachments/${a.id}/delete`, 'POST'); await queryClient.invalidateQueries({ queryKey: [path] }) }) }}><Trash2 size={16} /></button>}</li>)}</ul> : !error && <p className="text-mute px-4 py-3">{t(['لا توجد ملفات', 'No files'])}</p>}
+        {(a.created_by === me.id || can(`${mod}:approve`)) && (own || can(`${mod}:write`)) && <button className="p-1.5 text-mute hover:text-bad" aria-label={`${t(['حذف', 'Delete'])} ${a.name}`} onClick={() => { if (confirm(t([`حذف ${a.name}؟`, `Delete ${a.name}?`]))) void run(async () => { await api(`/attachments/${a.id}/delete`, 'POST'); await queryClient.invalidateQueries({ queryKey: [path] }) }) }}><Trash2 size={16} /></button>}</li>)}</ul> : !error && <p className="text-mute px-4 py-3">{t(['لا توجد ملفات', 'No files'])}</p>}
     </section>
   )
 }

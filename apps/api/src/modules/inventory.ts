@@ -6,14 +6,14 @@ import { inventoryAccount, post, type Line } from '../ledger.ts'
 import { blockedSite, issue, lockStock, lotFor, relocate, stockIn, type LotQty } from '../stock.ts'
 
 const KINDS = ['adjustment', 'count', 'transfer', 'opening', 'damage', 'restore', 'scrap'] as const
-const zDoc = z.object({
+export const zDoc = z.object({
   kind: z.enum(KINDS), date: zDate.default(today), warehouse_id: zId, to_warehouse_id: zId.nullish(), reason: z.string().max(500).nullish(),
   // qty: signed change (adjustment), counted quantity (count), otherwise the quantity moved
   lines: z.array(z.object({ product_id: zId, qty: zSigned, unit_cost: zPrice.nullish(), lot: z.string().trim().min(1).max(60).nullish(), expiry_date: zDate.nullish() })).min(1).max(500),
 })
 type Doc = Omit<z.output<typeof zDoc>, 'kind'> & { kind: (typeof KINDS)[number] | 'expired' }
 
-async function stockDoc(c: Ctx, b: Doc) {
+export async function stockDoc(c: Ctx, b: Doc) {
   const { sql, user } = c
   if (b.kind === 'transfer' && (!b.to_warehouse_id || b.to_warehouse_id === b.warehouse_id)) fail('اختر مستودعاً مختلفاً للتحويل إليه', 'Choose a different destination warehouse')
   if (new Set(b.lines.map((l) => `${l.product_id}|${l.lot ?? ''}`)).size !== b.lines.length) fail('منتج مكرر', 'Duplicate product')
@@ -76,10 +76,10 @@ export function inventoryRoutes(app: FastifyInstance) {
     list(sql, sql`select d.*, w.name as warehouse, t.name as to_warehouse, u.name as creator, coalesce((select sum(value) from stock_moves where source_type = 'inventory' and source_id = d.id and (d.kind not in ('transfer','damage','expired','restore') or qty > 0)), 0) as value
       from inventory_docs d join warehouses w on w.id = d.warehouse_id left join warehouses t on t.id = d.to_warehouse_id left join users u on u.id = d.created_by`, query, { search: ['number', 'reason', 'warehouse'], filters: ['kind', 'warehouse_id'] }))
   route(app, { method: 'GET', url: '/inventory/moves', perm: 'inventory:read', tag, summary: 'Stock ledger', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select m.*, p.sku, p.name as product, w.name as warehouse, coalesce(s.number, d.number, o.number, t.number, k.number, q.number, c.number) as document,
+    list(sql, sql`select m.*, p.sku, p.name as product, w.name as warehouse, coalesce(s.number, d.number, o.number, t.number, k.number, q.number, c.number, wo.number) as document,
       (select string_agg(l.code, ', ') from lot_moves lm join lots l on l.id = lm.lot_id where lm.move_id = m.id) as lots from stock_moves m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id
       left join shipments s on m.source_type = 'shipment' and s.id = m.source_id left join inventory_docs d on m.source_type = 'inventory' and d.id = m.source_id left join production_orders o on m.source_type = 'production' and o.id = m.source_id
-      left join transfers t on m.source_type = 'transfer' and t.id = m.source_id left join kd_orders k on m.source_type = 'kd' and k.id = m.source_id left join inspections q on m.source_type = 'inspection' and q.id = m.source_id left join landed_costs c on m.source_type = 'landed' and c.id = m.source_id`,
+      left join transfers t on m.source_type = 'transfer' and t.id = m.source_id left join kd_orders k on m.source_type = 'kd' and k.id = m.source_id left join inspections q on m.source_type = 'inspection' and q.id = m.source_id left join landed_costs c on m.source_type = 'landed' and c.id = m.source_id left join work_orders wo on m.source_type = 'maintenance' and wo.id = m.source_id`,
     query, { search: ['sku', 'product', 'document', 'lots'], filters: ['product_id', 'warehouse_id'] }))
   route(app, { method: 'GET', url: '/inventory/balances', perm: 'inventory:read', tag, summary: 'Stock by site', query: zList }, ({ sql, query }) =>
     list(sql, sql`select b.product_id as id, b.*, p.sku, p.name as product, p.uom, w.name as warehouse, w.kind, round(b.value / b.qty, 4) as unit_cost, sp.bin,

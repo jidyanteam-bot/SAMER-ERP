@@ -207,6 +207,41 @@ if ((await a('GET', `/fx/exposure?date=${lastEnd}`)).length) await cfo('POST', '
 // what the staff would be owed if they left
 await cfo('POST', '/eos/provision', { year: Number(lastEnd.slice(0, 4)), month: Number(lastEnd.slice(5, 7)) })
 
+// what repeats: support contracts to customers, and the insurance paid for a year
+const support = await add('/subscriptions', { name: 'صيانة أثاث شهرية', partner_id: customers[0], start_date: addDays(monthStart(Y, M), -1), every: 1, lines: [{ description: 'زيارة صيانة شهرية', account_id: acc['4102'], qty: 1, price: 1200, tax_id: 1 }] })
+await a('POST', '/subscriptions/run', { date: today(), id: support })
+await add('/subscriptions', { name: 'تأجير كراسي قاعة التدريب', partner_id: customers[1], start_date: today(), every: 3, end_date: addDays(today(), 364), lines: [{ description: 'إيجار ربع سنوي', account_id: acc['4102'], qty: 20, price: 90, tax_id: 1 }] })
+await add('/recurring-entries', { name: 'إطفاء تأمين المعرض', start_date: today(), every: 1, lines: [{ account_id: acc['5304'], debit: 500 }, { account_id: acc['1150'], credit: 500 }] })
+// maintenance and customer service
+const saw = await add('/equipment', { code: 'CNC-1', name: 'ماكينة قص الأخشاب', location: 'المصنع', serial: 'SN-77120', every_days: 90, next_service: addDays(today(), 3) }), van = await add('/equipment', { code: 'VAN-1', name: 'شاحنة التوصيل', location: 'الرياض', serial: 'أ ب ج 1234', every_days: 60, next_service: addDays(today(), -4) })
+const job = await a('POST', '/work-orders', { equipment_id: saw, kind: 'repair', date: addDays(today(), -9), description: 'صوت غير طبيعي عند القص، استبدال وتشحيم', employee_id: staff[2] })
+await a('POST', `/work-orders/${job.id}/complete`, { date: addDays(today(), -8), hours: 3, downtime: 5, notes: 'استُبدلت القطعة التالفة وعادت الماكينة للعمل', warehouse_id: 1, parts: [{ product_id: varnish, qty: 1 }] })
+await a('POST', '/work-orders', { equipment_id: van, kind: 'preventive', date: today(), description: 'تغيير الزيت والفلاتر وفحص الإطارات', employee_id: staff[1] })
+const agents = await a('GET', '/tickets/agents'), rep = agents.find((x: any) => x.name === USERS.find(([u]) => u === 'sales')![1])?.id
+for (const [subject, partner_id, priority, note, end] of [['كرسي بذراع مرتخية', customers[0], 'high', 'حُدد موعد زيارة الفني', ''], ['طلب فاتورة معدلة', customers[1], 'normal', 'أُرسلت الفاتورة', 'solved'], ['استفسار عن موعد التسليم', customers[2], 'urgent', '', '']] as const) {
+  const x = await a('POST', '/tickets', { subject, partner_id, priority, assignee_id: rep ?? null, description: subject })
+  if (note) await a('POST', `/tickets/${x.id}/note`, { body: note })
+  if (end) await a('POST', `/tickets/${x.id}/status`, { status: end, rating: 5 })
+}
+const trip = await a('POST', '/claims', { employee_id: staff[0], purpose: 'زيارة عميل في جدة', date: addDays(today(), -6), lines: [{ date: addDays(today(), -6), description: 'تذكرة طيران', account_id: acc['5304'], amount: 690, tax: 90 }, { date: addDays(today(), -6), description: 'سيارة أجرة', account_id: acc['5304'], amount: 85 }] })
+await cfo('POST', `/claims/${trip.id}/decide`, { approve: true })
+await a('POST', '/claims', { employee_id: staff[1], purpose: 'أدوات مكتبية', date: today(), lines: [{ date: today(), description: 'أحبار وورق', account_id: acc['5304'], amount: 230, tax: 30 }] })
+await a('POST', '/saved-reports', { name: 'المبيعات الشهرية', shared: true, definition: { source: 'sales', group: ['date'], values: [{ key: 'net', how: 'sum' }, { key: 'number', how: 'count' }] } })
+// the owner's own money, which only this user can see
+const cashbox = await add('/me/wallets', { name: 'النقد', kind: 'cash', opening: 1200 }), salary = await add('/me/wallets', { name: 'حساب الراتب', kind: 'bank', opening: 18500 })
+for (const back of [2, 1, 0]) {
+  const on = (d: number) => { const x = addDays(addDays(monthStart(Y, M), -28 * back).slice(0, 8) + '01', d); return x > today() ? today() : x }
+  await a('POST', '/me/entries', { kind: 'income', wallet_id: salary, category: 'راتب', amount: 14000, date: on(0) })
+  for (const [category, amount, d, w] of [['سكن', 4000, 1, salary], ['طعام', 1450 + 90 * back, 6, cashbox], ['مواصلات', 520, 9, salary], ['ترفيه', 300 + 60 * back, 14, salary]] as const) await a('POST', '/me/entries', { kind: 'expense', wallet_id: w, category, amount, date: on(d) })
+  await a('POST', '/me/entries', { kind: 'transfer', wallet_id: salary, to_wallet_id: cashbox, amount: 1500, date: on(2) })
+}
+const goal = await add('/me/goals', { name: 'رحلة العائلة', target: 15000, due_date: addDays(today(), 200) })
+await a('POST', `/me/goals/${goal}/save`, { wallet_id: salary, amount: 6000 })
+await a('POST', '/me/debts', { person: 'سالم', direction: 'lent', amount: 800, wallet_id: salary, due_date: addDays(today(), 12) })
+for (const [name, amount, d] of [['الإنترنت', 287.5, 4], ['الكهرباء', 340, 9]] as const) await add('/me/bills', { name, category: 'فواتير', amount, wallet_id: salary, every: 'month', next_date: addDays(today(), d) })
+await add('/me/budgets', { category: 'طعام', amount: 1500 })
+await add('/me/tasks', { title: 'تجديد رخصة القيادة', due_date: addDays(today(), 20) })
+
 const bad = (await a('GET', '/reports/integrity')).filter((r: any) => !r.ok)
 if (bad.length) throw new Error(`Demo data does not reconcile: ${JSON.stringify(bad)}`)
 console.log(`\nDemo company ready; all ledgers reconcile.\nPassword for every demo user: ${PASSWORD}\n${USERS.map(([u, , r]) => `  ${u}@example.com (role ${r})`).join('\n')}`)
