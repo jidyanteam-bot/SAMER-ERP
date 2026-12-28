@@ -32,6 +32,17 @@ packaging/android     WebView client for a running server
 6. **Migrations are append-only:** add the next number; never edit one that has been released. Each one runs in every company's schema.
 7. **Issue through `issue()`**, passing `own` when serving an allocated line. It enforces allocations, open waves, expiry and first-expired-first-out in one place.
 8. **Every operation has a transaction code** in `tx.ts`; `apps/web/test` fails when a screen has none. A code never posts by itself: it opens the form or asks first. The server still checks every permission. Then run `node scripts/transactions.ts > docs/TRANSACTIONS.md`.
+9. **Every text has both languages.** Write `t([ar, en])` in the web, `fail(ar, en)` in the API, and return `name_en` next to every `name`. `apps/web/test/i18n.test.ts` fails on a text written in one language only.
+
+## Goods movements and reservations
+
+`MIGO` posts through one engine (`modules/movements.ts`), which calls the same functions as the order, production and transfer screens, so a movement has one meaning wherever it starts. "Check" runs the real posting and rolls it back; there is no second set of rules to drift. A held document is only a saved form: it moves nothing and reserves nothing.
+
+A reservation (`modules/reservations.ts`) lowers what is *available* but not what is *on hand*, and posts no journal entry. Sales, allocation, replenishment and MRP all read availability net of open reservations. Issuing against it goes through the same goods issue as everything else.
+
+## Printed output
+
+`forms.tsx` turns a record into a neutral description (`Spec`), `out/paper.ts` lays it out once, and the preview, the printer and the PDF draw that same layout. The Excel file is written from the same description with real numbers and dates. Fonts and libraries come with the program, so it works offline. `print_log` records who printed what; from the second time on, the copy is marked.
 
 ## Supply chain
 

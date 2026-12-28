@@ -12,7 +12,7 @@ const zPutaway = z.object({ warehouse_id: zId, lines: z.array(z.object({ product
 
 /** Stock of a site that lies in no bin yet, per batch. Quantities on open wave lines are left out only when they name a bin. */
 const loose = (sql: Tx, site: number, product?: number) => sql`
-  select x.*, p.sku, p.name as product, p.uom, sp.bin as usual, (select b.id from bins b where b.warehouse_id = ${site} and b.active and b.code = sp.bin) as suggested_id,
+  select x.*, p.sku, p.name as product, p.name_en as product_en, p.uom, sp.bin as usual, (select b.id from bins b where b.warehouse_id = ${site} and b.active and b.code = sp.bin) as suggested_id,
     (select b.id from bin_balances bb join bins b on b.id = bb.bin_id where b.warehouse_id = ${site} and b.active and bb.product_id = x.product_id and bb.qty > 0 order by b.seq limit 1) as same_id
   from (
     select l.product_id, l.id as lot_id, l.code as lot, l.expiry_date, b.qty - coalesce((select sum(bb.qty) from bin_balances bb join bins k on k.id = bb.bin_id where k.warehouse_id = b.warehouse_id and bb.lot_id = l.id), 0) as qty from lot_balances b join lots l on l.id = b.lot_id where b.warehouse_id = ${site}
@@ -58,7 +58,7 @@ export function warehouseRoutes(app: FastifyInstance) {
     return { created: (await sql`insert into bins ${sql(rows)} on conflict (warehouse_id, code) do nothing returning id`).length }
   })
   route(app, { method: 'GET', url: '/bins/stock', perm: read, tag, summary: 'What lies where', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select row_number() over ()::int as id, b.bin_id, k.code as bin, k.seq, k.warehouse_id, w.name as warehouse, b.product_id, p.sku, p.name as product, p.uom, b.lot_id, l.code as lot, l.expiry_date, b.qty from bin_balances b join bins k on k.id = b.bin_id join warehouses w on w.id = k.warehouse_id join products p on p.id = b.product_id left join lots l on l.id = b.lot_id where b.qty > 0`,
+    list(sql, sql`select row_number() over ()::int as id, b.bin_id, k.code as bin, k.seq, k.warehouse_id, w.name as warehouse, b.product_id, p.sku, p.name as product, p.name_en as product_en, p.uom, b.lot_id, l.code as lot, l.expiry_date, b.qty from bin_balances b join bins k on k.id = b.bin_id join warehouses w on w.id = k.warehouse_id join products p on p.id = b.product_id left join lots l on l.id = b.lot_id where b.qty > 0`,
       query, { search: ['bin', 'sku', 'product', 'lot'], filters: ['warehouse_id', 'product_id', 'bin_id'], order: 'x.warehouse, x.seq, x.bin, x.sku' }))
   route(app, { method: 'GET', url: '/putaway', perm: read, tag, summary: 'Goods waiting for a shelf, with a suggested bin', query: z.object({ warehouse_id: zId }) }, ({ sql, query }) => loose(sql, query.warehouse_id))
   route(app, { method: 'POST', url: '/putaway', perm: write, tag, summary: 'Move goods into, out of or between bins', body: zPutaway }, (c) => putaway(c, c.body))
@@ -87,7 +87,7 @@ export function warehouseRoutes(app: FastifyInstance) {
   route(app, { method: 'GET', url: '/shipments', perm: read, tag, summary: 'Deliveries, receipts and returns', query: zList }, ({ sql, query }) => list(sql, shipmentsView(sql), query, { search: ['number', 'partner', 'order_number', 'tracking'], filters: ['kind', 'warehouse_id', 'delivery'] }))
   route(app, { method: 'GET', url: '/shipments/:id', perm: read, tag, summary: 'Shipment with contents and parcels' }, async ({ sql, id }) => ({
     ...(await one(sql, sql`select * from (${shipmentsView(sql)}) x where id = ${id}`)),
-    lines: await sql`select l.id, l.qty, l.damaged_qty, p.sku, p.name as product, p.uom, p.weight * l.qty as weight, (select string_agg(t.code, ', ') from stock_moves m join lot_moves lm on lm.move_id = m.id join lots t on t.id = lm.lot_id where m.source_type = 'shipment' and m.source_id = ${id} and m.product_id = l.product_id) as lots from shipment_lines l join products p on p.id = l.product_id where shipment_id = ${id} order by l.id`,
+    lines: await sql`select l.id, l.qty, l.damaged_qty, p.sku, p.name as product, p.name_en as product_en, p.uom, p.weight * l.qty as weight, (select string_agg(t.code, ', ') from stock_moves m join lot_moves lm on lm.move_id = m.id join lots t on t.id = lm.lot_id where m.source_type = 'shipment' and m.source_id = ${id} and m.product_id = l.product_id) as lots from shipment_lines l join products p on p.id = l.product_id where shipment_id = ${id} order by l.id`,
     parcels: await sql`select x.*, c.name as carrier, c.tracking_url from parcels x join carriers c on c.id = x.carrier_id where shipment_id = ${id} order by x.id`,
   }))
   route(app, { method: 'PUT', url: '/shipments/:id', perm: write, tag, summary: "Change the supplier's delivery note of a receipt", body: z.object({ delivery_note: z.string().trim().max(100).nullish() }) }, async ({ sql, id, body: b }) => {

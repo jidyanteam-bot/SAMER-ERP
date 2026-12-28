@@ -41,6 +41,9 @@ import java.nio.charset.StandardCharsets;
 
 /** The interface of SAM ERP, either of the system on this device or of a server; the choice is made once. */
 public class MainActivity extends Activity {
+  /** Arabic on an Arabic device, English on any other. */
+  static final boolean ARABIC = "ar".equals(java.util.Locale.getDefault().getLanguage());
+  static String tr(String ar, String en) { return ARABIC ? ar : en; }
   private FrameLayout root;
   private WebView web;
   private static final String LOCAL = "local"; // stored in place of an address: the system runs on this device
@@ -86,7 +89,7 @@ public class MainActivity extends Activity {
     work.start();
   }
   private void startLocal(String email, String password) {
-    background(password == null ? "يجري تشغيل النظام…" : "يجري تجهيز النظام على جهازك للمرة الأولى. قد يستغرق ذلك دقيقة أو أكثر…", () -> server = Engine.start(getApplicationContext(), email, password), this::open, "تعذر تشغيل النظام على هذا الجهاز.");
+    background(password == null ? tr("يجري تشغيل النظام…", "Starting the system…") : tr("يجري تجهيز النظام على جهازك للمرة الأولى. قد يستغرق ذلك دقيقة أو أكثر…", "Preparing the system on your device for the first time. This can take a minute or more…"), () -> server = Engine.start(getApplicationContext(), email, password), this::open, tr("تعذر تشغيل النظام على هذا الجهاز.", "Could not start the system on this device."));
   }
   /** Android may have stopped the system while another app was in front. */
   @Override protected void onResume() {
@@ -101,7 +104,7 @@ public class MainActivity extends Activity {
     LinearLayout box = new LinearLayout(this);
     box.setOrientation(LinearLayout.VERTICAL);
     box.setGravity(Gravity.CENTER);
-    box.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+    box.setLayoutDirection(ARABIC ? View.LAYOUT_DIRECTION_RTL : View.LAYOUT_DIRECTION_LTR);
     box.setPadding(p, p, p, p);
     ImageView logo = new ImageView(this);
     logo.setImageResource(R.drawable.logo);
@@ -150,57 +153,57 @@ public class MainActivity extends Activity {
     if (error != null) { TextView e = text(error, 14, 0xFFB3261E); e.setTextIsSelectable(true); box.addView(e); }
     boolean can = Engine.supported(this), has = Engine.hasData(this);
     if (can) {
-      box.addView(text("على هذا الجهاز: النظام كاملاً مع بياناته في جوالك، ويعمل بلا إنترنت.", 15, 0xFF55647D));
-      button(box, "استخدام النظام على هذا الجهاز", () -> choose(LOCAL));
+      box.addView(text(tr("على هذا الجهاز: النظام كاملاً مع بياناته في جوالك، ويعمل بلا إنترنت.", "On this device: the whole system and its data on your phone. Works without internet."), 15, 0xFF55647D));
+      button(box, tr("استخدام النظام على هذا الجهاز", "Use the system on this device"), () -> choose(LOCAL));
     }
-    box.addView(text("مع فريق العمل: اتصل بخادم الشركة ليعمل الجميع على البيانات نفسها.", 15, 0xFF55647D));
-    button(box, "الاتصال بخادم", () -> askServer(null));
+    box.addView(text(tr("مع فريق العمل: اتصل بخادم الشركة ليعمل الجميع على البيانات نفسها.", "With your team: connect to the company server so that everyone works on the same data."), 15, 0xFF55647D));
+    button(box, tr("الاتصال بخادم", "Connect to a server"), () -> askServer(null));
     if (!can) return;
-    if (has) button(box, "حفظ نسخة احتياطية من بيانات هذا الجهاز", () -> {
+    if (has) button(box, tr("حفظ نسخة احتياطية من بيانات هذا الجهاز", "Back up the data on this device"), () -> {
       String name = "SAM-ERP-" + new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date()) + ".zip";
       try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, name), 3); }
-      catch (ActivityNotFoundException e) { Toast.makeText(this, "تعذر الحفظ", Toast.LENGTH_LONG).show(); }
+      catch (ActivityNotFoundException e) { Toast.makeText(this, tr("تعذر الحفظ", "Could not save"), Toast.LENGTH_LONG).show(); }
     });
     Runnable pick = () -> {
       try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 4); }
-      catch (ActivityNotFoundException e) { Toast.makeText(this, "تعذر فتح الملفات", Toast.LENGTH_LONG).show(); }
+      catch (ActivityNotFoundException e) { Toast.makeText(this, tr("تعذر فتح الملفات", "Could not open files"), Toast.LENGTH_LONG).show(); }
     };
-    button(box, "استعادة نسخة احتياطية", () -> {
+    button(box, tr("استعادة نسخة احتياطية", "Restore a backup"), () -> {
       if (!has) { pick.run(); return; }
-      new AlertDialog.Builder(this).setMessage("ستحل النسخة محل كل البيانات الموجودة الآن على هذا الجهاز، ولا يمكن التراجع.").setPositiveButton("اختيار النسخة", (d, w) -> pick.run()).setNegativeButton("إلغاء", null).show();
+      new AlertDialog.Builder(this).setMessage(tr("ستحل النسخة محل كل البيانات الموجودة الآن على هذا الجهاز، ولا يمكن التراجع.", "The backup replaces all data now on this device. This cannot be undone.")).setPositiveButton(tr("اختيار النسخة", "Choose the backup"), (d, w) -> pick.run()).setNegativeButton(tr("إلغاء", "Cancel"), null).show();
     });
   }
 
   private void firstUse(String error) {
     LinearLayout box = page();
-    box.addView(text("اختر بيانات الدخول إلى نظامك. احفظها جيداً: البيانات على جهازك وحده، ولا توجد جهة تستطيع استعادة كلمة المرور.", 15, 0xFF55647D));
-    EditText email = input(box, "البريد الإلكتروني للدخول", "you@example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
-    EditText pass = input(box, "كلمة المرور (10 أحرف فأكثر)", "", PASSWORD);
+    box.addView(text(tr("اختر بيانات الدخول إلى نظامك. احفظها جيداً: البيانات على جهازك وحده، ولا توجد جهة تستطيع استعادة كلمة المرور.", "Choose how you will sign in. Keep it safe: the data is on your device only, and nobody can recover the password."), 15, 0xFF55647D));
+    EditText email = input(box, tr("البريد الإلكتروني للدخول", "Sign-in e-mail"), "you@example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+    EditText pass = input(box, tr("كلمة المرور (10 أحرف فأكثر)", "Password (10 characters or more)"), "", PASSWORD);
     if (error != null) box.addView(text(error, 14, 0xFFB3261E));
-    button(box, "بدء الاستخدام", () -> {
+    button(box, tr("بدء الاستخدام", "Start"), () -> {
       String e = email.getText().toString().trim(), p = pass.getText().toString();
-      if (!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) { email.setError("اكتب بريداً صحيحاً"); return; }
-      if (p.length() < 10) { pass.setError("10 أحرف على الأقل"); return; }
+      if (!android.util.Patterns.EMAIL_ADDRESS.matcher(e).matches()) { email.setError(tr("اكتب بريداً صحيحاً", "Enter a valid e-mail")); return; }
+      if (p.length() < 10) { pass.setError(tr("10 أحرف على الأقل", "At least 10 characters")); return; }
       startLocal(e, p);
     });
-    button(box, "رجوع", () -> welcome(null));
+    button(box, tr("رجوع", "Back"), () -> welcome(null));
   }
 
   private void askServer(String error) {
     LinearLayout box = page();
-    box.addView(text("اكتب عنوان خادم SAM ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", 15, 0xFF55647D));
-    EditText input = input(box, "عنوان الخادم", "http://192.168.1.10:3939", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+    box.addView(text(tr("اكتب عنوان خادم SAM ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", "Enter the address of the SAM ERP server. You find it on the Settings screen of the computer."), 15, 0xFF55647D));
+    EditText input = input(box, tr("عنوان الخادم", "Server address"), "http://192.168.1.10:3939", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
     if (choice != null && !LOCAL.equals(choice)) input.setText(choice);
     if (error != null) box.addView(text(error, 14, 0xFFB3261E));
-    button(box, "اتصال", () -> {
+    button(box, tr("اتصال", "Connect"), () -> {
       String s = input.getText().toString().trim();
       if (!s.contains("://")) s = "http://" + s;
       Uri u = Uri.parse(s);
       boolean ok = u.getHost() != null && !u.getHost().isEmpty() && u.getUserInfo() == null && ("http".equals(u.getScheme()) || "https".equals(u.getScheme()));
-      if (!ok) { input.setError("عنوان غير صالح"); return; }
+      if (!ok) { input.setError(tr("عنوان غير صالح", "Not a valid address")); return; }
       choose(origin(u));
     });
-    button(box, "خيارات أخرى", () -> welcome(null));
+    button(box, tr("خيارات أخرى", "Other options"), () -> welcome(null));
   }
 
   private TextView text(String s, int size, int color) {
@@ -232,11 +235,11 @@ public class MainActivity extends Activity {
       @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
         if (!r.isForMainFrame() || failed) return;
         failed = true;
-        root.post(() -> { if (v != web) return; if (LOCAL.equals(choice)) startLocal(null, null); else askServer("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(" + e.getDescription() + ")"); });
+        root.post(() -> { if (v != web) return; if (LOCAL.equals(choice)) startLocal(null, null); else askServer(tr("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(", "Cannot reach the server. Check that it is running and that the phone is on the same network.\n(") + e.getDescription() + ")"); });
       }
       // without this, Android closes the whole app when it reclaims or loses the page's process
       @android.annotation.TargetApi(26) @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-        if (v != web) v.destroy(); else if (LOCAL.equals(choice)) startLocal(null, null); else askServer("توقفت الصفحة. اضغط «اتصال» لفتحها من جديد.");
+        if (v != web) v.destroy(); else if (LOCAL.equals(choice)) startLocal(null, null); else askServer(tr("توقفت الصفحة. اضغط «اتصال» لفتحها من جديد.", "The page stopped. Press “Connect” to open it again."));
         return true;
       }
       @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
@@ -260,7 +263,7 @@ public class MainActivity extends Activity {
     });
     java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(web.getSettings().getUserAgentString());
     if (m.find() && Integer.parseInt(m.group(1)) < 111) { // the interface needs a 2023 or newer engine
-      welcome("متصفح النظام على هذا الجهاز قديم. حدّث «Android System WebView» و«Chrome» من متجر Play ثم أعد المحاولة.");
+      welcome(tr("متصفح النظام على هذا الجهاز قديم. حدّث «Android System WebView» و«Chrome» من متجر Play ثم أعد المحاولة.", "The system browser on this device is out of date. Update “Android System WebView” and “Chrome” from the Play Store, then try again."));
       return;
     }
     root.addView(web, new FrameLayout.LayoutParams(-1, -1));
@@ -280,18 +283,18 @@ public class MainActivity extends Activity {
       chooser = null;
     }
     Uri file = result == RESULT_OK && data != null ? data.getData() : null;
-    if (request == 3 && file != null) background("يجري حفظ النسخة الاحتياطية…",
+    if (request == 3 && file != null) background(tr("يجري حفظ النسخة الاحتياطية…", "Saving the backup…"),
       () -> { try (OutputStream o = getContentResolver().openOutputStream(file)) { Engine.backup(getApplicationContext(), o); } },
-      () -> { Toast.makeText(this, "تم حفظ النسخة الاحتياطية", Toast.LENGTH_LONG).show(); welcome(null); }, "تعذر حفظ النسخة الاحتياطية.");
-    if (request == 4 && file != null) background("تجري استعادة النسخة الاحتياطية…",
+      () -> { Toast.makeText(this, tr("تم حفظ النسخة الاحتياطية", "Backup saved"), Toast.LENGTH_LONG).show(); welcome(null); }, tr("تعذر حفظ النسخة الاحتياطية.", "Could not save the backup."));
+    if (request == 4 && file != null) background(tr("تجري استعادة النسخة الاحتياطية…", "Restoring the backup…"),
       () -> { try (java.io.InputStream i = getContentResolver().openInputStream(file)) { Engine.restore(getApplicationContext(), i); } },
-      () -> { Toast.makeText(this, "تمت الاستعادة", Toast.LENGTH_LONG).show(); choose(LOCAL); }, "تعذرت الاستعادة، وبقيت بيانات الجهاز كما كانت.");
+      () -> { Toast.makeText(this, tr("تمت الاستعادة", "Restored"), Toast.LENGTH_LONG).show(); choose(LOCAL); }, tr("تعذرت الاستعادة، وبقيت بيانات الجهاز كما كانت.", "Could not restore. The data on this device is unchanged."));
     if (request != 1) return;
     if (result == RESULT_OK && data != null && data.getData() != null && pendingFile != null) {
       try (OutputStream o = getContentResolver().openOutputStream(data.getData())) {
         o.write(pendingFile);
-        Toast.makeText(this, "تم الحفظ", Toast.LENGTH_SHORT).show();
-      } catch (Exception e) { Toast.makeText(this, "تعذر الحفظ", Toast.LENGTH_LONG).show(); }
+        Toast.makeText(this, tr("تم الحفظ", "Saved"), Toast.LENGTH_SHORT).show();
+      } catch (Exception e) { Toast.makeText(this, tr("تعذر الحفظ", "Could not save"), Toast.LENGTH_LONG).show(); }
     }
     pendingFile = null;
   }
@@ -303,7 +306,7 @@ public class MainActivity extends Activity {
       runOnUiThread(() -> {
         pendingFile = content;
         try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name), 1); }
-        catch (ActivityNotFoundException e) { Toast.makeText(MainActivity.this, "تعذر الحفظ", Toast.LENGTH_LONG).show(); }
+        catch (ActivityNotFoundException e) { Toast.makeText(MainActivity.this, tr("تعذر الحفظ", "Could not save"), Toast.LENGTH_LONG).show(); }
       });
     }
     @JavascriptInterface public void print() {

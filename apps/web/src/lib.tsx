@@ -1,11 +1,13 @@
 import { QueryClient, useMutation, useQuery } from '@tanstack/react-query'
+import { localize } from './system.ts'
 import { createContext, useContext, useSyncExternalStore } from 'react'
 
 export type Row = Record<string, any>
 export type Label = [ar: string, en: string]
 export type Lang = 'ar' | 'en'
 
-export let lang: Lang = localStorage.getItem('lang') === 'en' ? 'en' : 'ar'
+/** Arabic until the user chooses; inside the Android app, the language of the device until then. */
+export let lang: Lang = (localStorage.getItem('lang') ?? ((window as any).SSERPAndroid && !navigator.language.startsWith('ar') ? 'en' : 'ar')) === 'en' ? 'en' : 'ar'
 /** Runs `fn` as if the screen were in another language: a document can be printed in the language of whoever receives it. */
 export function inLang<T>(l: Lang, fn: () => T): T { const was = lang; lang = l; try { return fn() } finally { lang = was } }
 export const setLang = (l: Lang) => { localStorage.setItem('lang', l); location.reload() }
@@ -21,7 +23,7 @@ export async function api<T = any>(path: string, method = 'GET', body?: unknown,
   })
   const data = await r.json().catch(() => null)
   if (!r.ok) throw new ApiError(data?.error?.[lang] ?? `HTTP ${r.status}`, r.status)
-  return data
+  return localize(data)
 }
 
 export const queryClient = new QueryClient({
@@ -97,11 +99,12 @@ export const ENUM: Record<string, Label> = {
   manual: ['يدوي', 'Manual'], auto: ['آلي', 'Automatic'], reversal: ['عكسي', 'Reversal'], closing: ['إقفال', 'Closing'], invoice: ['فاتورة', 'Invoice'], credit: ['إشعار', 'Credit note'],
   buy: ['شراء', 'Buy'], make: ['تصنيع', 'Make'], insert: ['إضافة', 'Create'], update: ['تعديل', 'Update'], delete: ['حذف', 'Delete'],
   payment: ['مقبوضات ومدفوعات', 'Receipts and payments'], payroll: ['رواتب', 'Payroll'], delivery: ['تسليم', 'Delivery'], receipt: ['استلام', 'Receipt'], sale_return: ['مرتجع مبيعات', 'Sales return'], purchase_return: ['مرتجع للمورد (RTV)', 'Return to vendor (RTV)'],
-  move: ['نقل', 'Transfer'], damage: ['تسجيل تالف', 'Report damage'], restore: ['إعادة للبيع', 'Restore to stock'], scrap: ['إتلاف', 'Scrap'], depot: ['مستودع رئيسي (Depot)', 'Depot'], warehouse: ['مستودع', 'Warehouse'], store: ['فرع / معرض', 'Store'], transit: ['بالطريق', 'In transit'], blocked: ['معزول', 'Blocked'],
+  move: ['نقل', 'Transfer'], damage: ['تسجيل تالف', 'Report damage'], restore: ['إعادة للبيع', 'Restore to stock'], scrap: ['إتلاف', 'Scrap'], depot: ['مستودع رئيسي', 'Depot'], warehouse: ['مستودع', 'Warehouse'], store: ['فرع / معرض', 'Store'], transit: ['بالطريق', 'In transit'], blocked: ['معزول', 'Blocked'],
   bank: ['حساب بنكي', 'Bank account'], savings: ['ادخار', 'Savings'], lent: ['أقرضتُه (لي)', 'I lent (owed to me)'], borrowed: ['اقترضتُه (عليّ)', 'I borrowed (I owe)'], week: ['كل أسبوع', 'Every week'], month: ['كل شهر', 'Every month'], quarter: ['كل 3 أشهر', 'Every 3 months'], year: ['كل سنة', 'Every year'],
   goal_in: ['ادخار لهدف', 'Saved for a goal'], goal_out: ['سحب من هدف', 'Taken from a goal'], lend: ['إقراض', 'Lent'], borrow: ['اقتراض', 'Borrowed'], collect: ['استرداد دين لي', 'Debt collected'], repay: ['سداد دين عليّ', 'Debt repaid'], preventive: ['دورية', 'Preventive'], repair: ['إصلاح عطل', 'Repair'], maintenance: ['صيانة', 'Maintenance'], claim: ['مطالبة مصروفات', 'Expense claim'],
   value: ['حسب القيمة', 'By value'], by_qty: ['حسب الكمية', 'By quantity'], weight: ['حسب الوزن', 'By weight'], measure: ['قياس', 'Measurement'], pass: ['مطابق / معيب', 'Pass / fail'], production: ['إنتاج', 'Production'],
   fixed: ['عدد ثابت', 'Fixed number'], percent: ['نسبة مئوية', 'Percentage'], aql: ['جدول AQL', 'AQL table'], termination: ['إنهاء من صاحب العمل', 'Terminated by employer'], resignation: ['استقالة', 'Resignation'], end_of_contract: ['انتهاء العقد', 'End of contract'], cause: ['فصل لسبب مشروع (م 80)', 'Dismissed for cause (art. 80)'],
+  order: ['من أمر', 'From an order'], direct: ['مباشر', 'Direct'], qty: ['حسب الكمية', 'By quantity'], provision: ['مخصص', 'Provision'], settlement: ['تصفية', 'Settlement'], sale: ['بيع', 'Sale'], purchase: ['شراء', 'Purchase'], journal: ['قيد', 'Journal entry'],
   issue: ['صرف داخلي', 'Goods issue'], issue_return: ['إرجاع صرف', 'Issue returned'], cost_center: ['مركز تكلفة', 'Cost center'], project: ['مشروع', 'Project'], reservation: ['حجز', 'Reservation'], print: ['طباعة', 'Print'], pdf: ['ملف PDF', 'PDF file'], xlsx: ['ملف Excel', 'Excel file'], ar: ['العربية', 'Arabic'], en: ['الإنجليزية', 'English'],
   planning: ['التخطيط', 'Planning'], allocation: ['التوزيع', 'Distribution'], assemble: ['تجميع طقم', 'Assemble'], disassemble: ['تفكيك طقم', 'Disassemble'], kit: ['طقم (KD)', 'Kit (KD)'],
   all: ['الكل', 'All'], sale_only: ['أوامر البيع', 'Sales orders'], transfer_only: ['أوامر النقل', 'Transfers'], priority: ['الأولوية أولاً', 'Priority first'], fair: ['حصص متناسبة', 'Fair share'], need: ['حسب الاحتياج', 'By need'], by_sales: ['حسب المبيعات', 'By sales'], equal: ['بالتساوي', 'Equally'],

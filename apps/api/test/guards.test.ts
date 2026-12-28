@@ -71,3 +71,10 @@ test('a rehearsal follows every rule and leaves nothing behind', async () => {
   assert.equal(ok.statusCode, 200, ok.body); assert.equal(ok.json().checked, true); assert.deepEqual(await count(), before)
   assert.equal((await send({ name: 'بلا رمز' }, true)).statusCode, 400)
 })
+
+test('bad input is explained in both languages, field by field', async () => {
+  const sid = await login(env.app, 'admin@example.com', 'admin-password'), say = async (path: string, body: any) => (await env.app.inject({ method: 'POST', url: `/api${path}`, cookies: { sid }, payload: body })).json().error
+  const e = await say('/sales/orders', { partner_id: 1, warehouse_id: 1, date: 'x', lines: [{ product_id: 1, qty: -3 }] })
+  assert.equal(e.ar, 'راجع المدخلات — التاريخ: تاريخ غير صحيح؛ السطر 1، الكمية: يجب أن يكون أكبر من صفر'); assert.equal(e.en, 'Check your input — Date is not a valid date; Line 1, Quantity must be greater than zero')
+  await a.post('/warehouses', { code: 'TWICE', name: 'x' }); assert.equal((await say('/warehouses', { code: 'TWICE', name: 'y' })).en, 'Code “TWICE” is already in use')
+})

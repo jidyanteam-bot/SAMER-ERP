@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { money, query, t, useApi, type Label, type Row } from '../lib.tsx'
+import { money, query, t, useApi, type Label, type Row, nameOf } from '../lib.tsx'
 import { entry } from '../resources.tsx'
 import { Action, Alert, Loading, Stat, Title } from '../ui.tsx'
 import { Meter } from './parts.tsx'
@@ -22,10 +22,10 @@ export function Me() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
         <Stat label={['صافي ما تملك', 'Net worth']} value={money(d.worth)} tone={Number(d.worth) < 0 ? 'text-bad' : ''} /><Stat label={['دخل هذا الشهر', 'Income this month']} value={money(d.income)} /><Stat label={['مصروف هذا الشهر', 'Spent this month']} value={money(d.expense)} tone={Number(d.expense) > Number(d.income) ? 'text-warn' : ''} /><Stat label={['المدخر للأهداف', 'Saved for goals']} value={money(d.saved)} />
       </div>
-      {d.over.length > 0 && <p role="status" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 mb-4">{t(['اقتربت من حد الميزانية أو تجاوزته:', 'Close to or over budget:'])} {d.over.map((o: Row) => `${o.category} (${money(o.spent)} / ${money(o.amount)})`).join('، ')}</p>}
+      {d.over.length > 0 && <p role="status" className="rounded-md border border-warn/40 bg-warn/10 px-3 py-2 mb-4">{t(['اقتربت من حد الميزانية أو تجاوزته:', 'Close to or over budget:'])} {d.over.map((o: Row) => `${o.category} (${money(o.spent)} / ${money(o.amount)})`).join(t(['، ', ', ']))}</p>}
       <div className="grid lg:grid-cols-3 gap-4 items-start">
         <section className="card lg:col-span-2"><MonthBars data={d.months} title={['دخلي ومصروفي', 'Income and spending']} series={[['الدخل', 'Income'], ['المصروف', 'Spending']]} /></section>
-        <section className="card"><h2 className="sap-group">{t(['المحافظ والحسابات', 'Wallets'])}</h2><Rows list={d.wallets} empty={['لا توجد', 'None']}>{(w) => <><span>{w.name}</span><b className={`num font-medium ${Number(w.balance) < 0 ? 'text-bad' : ''}`}>{money(w.balance)}</b></>}</Rows>
+        <section className="card"><h2 className="sap-group">{t(['المحافظ والحسابات', 'Wallets'])}</h2><Rows list={d.wallets} empty={['لا توجد', 'None']}>{(w) => <><span>{nameOf(w)}</span><b className={`num font-medium ${Number(w.balance) < 0 ? 'text-bad' : ''}`}>{money(w.balance)}</b></>}</Rows>
           {(Number(d.lent) > 0 || Number(d.borrowed) > 0) && <Link to="/me/debts" className="flex justify-between px-4 py-2.5 border-t border-line hover:bg-hover"><span>{t(['لي عند الناس', 'Owed to me'])} <b className="num font-medium">{money(d.lent)}</b></span><span>{t(['عليّ', 'I owe'])} <b className="num font-medium">{money(d.borrowed)}</b></span></Link>}</section>
         <section className="card"><h2 className="sap-group">{t(['أين ذهب المال هذا الشهر', 'Where it went this month'])}</h2><Rows list={top} empty={['لا مصروفات هذا الشهر', 'Nothing spent this month']}>{(c) => <><span className="w-24 truncate">{c.category}</span><span className="grow"><Meter pct={(Number(c.amount) / all) * 100} /></span><span className="num w-24 text-end">{money(c.amount)}</span></>}</Rows></section>
         <section className="card"><h2 className="sap-group">{t(['فواتير قريبة', 'Bills coming up'])}</h2><Rows list={d.bills} empty={['لا فواتير خلال أسبوعين', 'No bills in the next two weeks']}>{(b) => <><span className="min-w-0"><span className="block">{b.name}</span><span className={b.days < 0 ? 'text-bad' : 'text-mute'}><span className="num">{b.next_date}</span> · <span className="num">{money(b.amount)}</span></span></span><Action label={['سداد', 'Pay bill']} path={`/me/bills/${b.id}/pay`} fields={[{ key: 'date', label: ['التاريخ', 'Date'], type: 'date', required: true }, { key: 'amount', label: ['المبلغ', 'Amount'], type: 'number', required: true }]} initial={{ amount: b.amount }} /></>}</Rows></section>

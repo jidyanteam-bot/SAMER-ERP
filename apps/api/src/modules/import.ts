@@ -1,3 +1,4 @@
+import { explainInput, explainKey } from '../messages.ts'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { AppError, fail, need, one, route, today, zDate, zId, type Ctx } from '../core.ts'
@@ -83,8 +84,8 @@ async function stock(c: Ctx, b: Row, errors: Row[], done: (n: number) => void) {
 
 function explain(e: any): { ar: string; en: string } {
   if (e instanceof AppError) return { ar: e.ar, en: e.message }
-  if (e?.name === 'ZodError' || e?.issues) { const d = e.issues.slice(0, 4).map((x: Row) => `${x.path.join('.')}: ${x.message}`).join('; '); return { ar: `بيانات ناقصة أو غير صالحة — ${d}`, en: `Missing or invalid data — ${d}` } }
-  if (e?.code === '23505') return { ar: 'قيمة مكررة (رمز أو باركود)', en: 'Duplicate value (code or barcode)' }
+  if (e?.name === 'ZodError' || e?.issues) return explainInput(e.issues)
+  if (e?.code === '23505') return explainKey(e, '23505')
   if (String(e?.code ?? '').startsWith('23') || e?.code === 'P0001') return { ar: `قيمة مخالفة للقواعد (${e.constraint_name ?? e.message})`, en: `Rule violated (${e.constraint_name ?? e.message})` }
   throw e
 }

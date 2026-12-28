@@ -105,7 +105,7 @@
 | `VC05` | قائمة الفرص البيعية | List of opportunities |
 | `ZVC1` | تحويل فرصة إلى أمر بيع | Convert opportunity to order |
 
-## إدارة المواد والمشتريات (MM)
+## المشتريات والأصناف (MM)
 
 ### طلبات الشراء (PR)
 
@@ -126,7 +126,7 @@
 
 | الكود | العملية | Transaction |
 |---|---|---|
-| `ME41` | إنشاء طلب عروض أسعار (RFQ) | Create RFQ |
+| `ME41` | إنشاء طلب عروض أسعار | Create RFQ |
 | `ME42` | تغيير طلب عروض أسعار | Change RFQ |
 | `ME43` | عرض طلب عروض أسعار | Display RFQ |
 | `ME4L` | قائمة طلبات عروض الأسعار | List of RFQs |
@@ -193,6 +193,8 @@
 | `ZSP2` | تغيير حدود صنف في موقع | Change item limits at a site |
 | `ZSP3` | عرض حدود صنف في موقع | Display item limits at a site |
 | `ZSP` | قائمة حدود الأصناف في المواقع | List of item limits at sites |
+
+## المخزون والمستودعات (LE)
 
 ### حركة البضاعة (MIGO)
 
@@ -277,8 +279,6 @@
 |---|---|---|
 | `ZKD1` | تجميع أو تفكيك طقم | Assemble or disassemble a kit |
 | `ZKD` | قائمة عمليات الأطقم | List of kit operations |
-
-## المستودعات وسلسلة الإمداد (LE)
 
 ### التخطيط والتوزيع
 

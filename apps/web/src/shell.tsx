@@ -53,7 +53,7 @@ export function Logon() {
           <label className="block"><span className="text-mute">{t(['البريد الإلكتروني', 'E-mail'])}</span><input name="email" type="email" dir="ltr" required autoFocus autoComplete="username" className="field field-lg mt-1" /></label>
           <label className="block"><span className="text-mute">{t(['كلمة المرور', 'Password'])}</span><input name="password" type="password" dir="ltr" required autoComplete="current-password" className="field field-lg mt-1" /></label>
           {second && <label className="block"><span className="text-mute">{t(['رمز التحقق من تطبيق المصادقة، أو رمز احتياطي', 'Code from your authenticator app, or a recovery code'])}</span><input name="code" required autoFocus autoComplete="one-time-code" dir="ltr" maxLength={20} className="field field-lg num mt-1" /></label>}
-          <label className="block"><span className="text-mute">{t(['رقم الشركة (Client)', 'Client'])}</span><input name="client" inputMode="numeric" pattern="0*[1-9][0-9]*" maxLength={6} required dir="ltr" defaultValue={store.get('client') ?? '001'} className="field field-lg mt-1" title={t(['001 للشركة الأولى', '001 is the first company'])} /></label>
+          <label className="block"><span className="text-mute">{t(['رقم الشركة', 'Client'])}</span><input name="client" inputMode="numeric" pattern="0*[1-9][0-9]*" maxLength={6} required dir="ltr" defaultValue={store.get('client') ?? '001'} className="field field-lg mt-1" title={t(['001 للشركة الأولى', '001 is the first company'])} /></label>
           <Alert error={error} />
           <button className="btn btn-main field-lg w-full justify-center" disabled={busy}>{t(['دخول', 'Log on'])}</button>
         </form>
@@ -118,6 +118,8 @@ const ICONS: Record<string, LucideIcon> = { SD: ShoppingCart, MM: Package, LE: W
 const MODULES = MENU.map(([label, folders]) => { const key = /\((\w+)\)/.exec(label[1])![1]!; return { key, label, folders, name: label.map((l) => l.replace(/\s*\(\w+\)/, '')) as unknown as Label, icon: ICONS[key]! } })
 const useModules = () => { const can = useCan(); return MODULES.map((m) => ({ ...m, folders: m.folders.map(([f, list]) => [f, list.filter((x) => allowed(x, can))] as const).filter(([, l]) => l.length) })).filter((m) => m.folders.length) }
 
+/** The print command opens the output window of the document or list on screen; a screen without one is printed as it is. */
+const printNow = () => { const b = document.querySelector<HTMLButtonElement>('main [data-output]'); if (b) b.click(); else printPage() }
 export function Frame({ user, children }: { user: User; children: ReactNode }) {
   const go = useNavigate(), loc = useLocation(), can = useCan(), tx = current(loc.pathname, loc.search), msg = useMessage(), modules = useModules(), field = useRef<HTMLInputElement>(null), main = useRef<HTMLElement>(null), [favs, toggle] = useFavorites(user)
   const open = (to: string) => { if (keep()) go(to) }, home = () => open('/')
@@ -153,7 +155,7 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
   }, [loc.key])
   const keys = useRef<(e: KeyboardEvent) => void>(null!)
   keys.current = (e) => {
-    const does = e.key === 'F3' ? (e.shiftKey ? home : back) : e.key === 'F12' && !e.ctrlKey && !e.shiftKey ? back : e.key === 'F8' ? execute : e.key === 'F1' ? () => open('/codes') : e.ctrlKey && e.code === 'KeyS' ? save : e.ctrlKey && (e.key === '/' || e.code === 'KeyK') ? () => field.current?.focus() : null
+    const does = e.key === 'F3' ? (e.shiftKey ? home : back) : e.key === 'F12' && !e.ctrlKey && !e.shiftKey ? back : e.key === 'F8' ? execute : e.key === 'F1' ? () => open('/codes') : e.ctrlKey && e.code === 'KeyP' && !e.shiftKey ? printNow : e.ctrlKey && e.code === 'KeyS' ? save : e.ctrlKey && (e.key === '/' || e.code === 'KeyK') ? () => field.current?.focus() : null
     if (does) { e.preventDefault(); does() }
   }
   useEffect(() => { const f = (e: KeyboardEvent) => keys.current(e); addEventListener('keydown', f); return () => removeEventListener('keydown', f) }, [])
@@ -168,12 +170,12 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
         <Tool icon={ArrowLeft} label={['رجوع', 'Back']} hint="F3" run={back} tone={`rtl:-scale-x-100 ${loc.pathname === '/' ? 'max-sm:hidden' : ''}`} />
         <CommandField field={field} run={run} />
         <div className="flex items-center gap-0.5 ms-auto" role="toolbar" aria-label={t(['شريط الأدوات', 'Toolbar'])}>
-          <Tool icon={Save} label={['حفظ', 'Save']} hint="Ctrl+S" run={save} tone="max-md:hidden" /><Tool icon={RefreshCw} label={['تنفيذ / تحديث', 'Execute / refresh']} hint="F8" run={execute} tone="max-md:hidden" /><Tool icon={Printer} label={['طباعة', 'Print']} hint="Ctrl+P" run={printPage} tone="max-md:hidden" />
+          <Tool icon={Save} label={['حفظ', 'Save']} hint="Ctrl+S" run={save} tone="max-md:hidden" /><Tool icon={RefreshCw} label={['تنفيذ / تحديث', 'Execute / refresh']} hint="F8" run={execute} tone="max-md:hidden" /><Tool icon={Printer} label={['طباعة', 'Print']} hint="Ctrl+P" run={printNow} tone="max-md:hidden" />
           <Tool icon={CircleHelp} label={['الأكواد والاختصارات', 'Codes and shortcuts']} hint="F1" run={() => open('/codes')} tone="max-md:hidden" /><Bell />
         </div>
         <UserMenu user={user} items={[
           [['لوحة المتابعة', 'Dashboard'], () => open('/dashboard'), 'ZDASH', Gauge], [['دليل الأكواد', 'Transaction codes'], () => open('/codes'), 'F1', CircleHelp], [['بياناتي وكلمة المرور', 'Own data'], () => open('/profile'), 'SU3', KeyRound], ...(android ? [[['الاتصال والنسخ الاحتياطي', 'Connection and backup'], () => android!.changeServer(), '', Server] as Entry] : []), null,
-          [['بحث في الشاشة', 'Find on screen'], find, undefined, Search], [['طباعة', 'Print'], printPage, 'Ctrl+P', Printer], ...(android ? [] : [[['نافذة جديدة', 'New session'], () => window.open('/'), '/o', SquarePlus] as Entry]), [lang === 'ar' ? ['English', 'English'] : ['العربية', 'العربية'], () => keep() && setLang(lang === 'ar' ? 'en' : 'ar'), undefined, Languages],
+          [['بحث في الشاشة', 'Find on screen'], find, undefined, Search], [['طباعة', 'Print'], printNow, 'Ctrl+P', Printer], ...(android ? [] : [[['نافذة جديدة', 'New session'], () => window.open('/'), '/o', SquarePlus] as Entry]), [lang === 'ar' ? ['English', 'English'] : ['العربية', 'العربية'], () => keep() && setLang(lang === 'ar' ? 'en' : 'ar'), undefined, Languages],
           ...(user.companies.length > 1 ? [null, ...user.companies.map((c): Entry => [[c.name, c.name], () => company(c.id), client(c.id), c.id === user.company_id ? Check : Building2])] : []), null, [['تسجيل الخروج', 'Log off'], logoff, '/nex', LogOut]]} />
       </header>
       <div className="flex grow min-h-0">
@@ -218,7 +220,7 @@ export function EasyAccess() {
     <div className="max-w-[90rem] mx-auto" id="home">
       <section className="sap-hero">
         <Path />
-        <div className="min-w-0"><h1 className="text-2xl font-semibold">{t(hour < 12 ? ['صباح الخير', 'Good morning'] : hour < 17 ? ['طاب يومك', 'Good afternoon'] : ['مساء الخير', 'Good evening'])}{t(['، ', ', '])}{user.name}</h1><div className="opacity-85">{new Intl.DateTimeFormat(lang === 'ar' ? 'ar-u-nu-latn-ca-gregory' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())} · {nameOf(user, 'role')}</div></div>
+        <div className="min-w-0"><h1 className="text-2xl font-semibold">{t(hour < 12 ? ['صباح الخير', 'Good morning'] : hour < 17 ? ['طاب يومك', 'Good afternoon'] : ['مساء الخير', 'Good evening'])}{t([t(['، ', ', ']), ', '])}{user.name}</h1><div className="opacity-85">{new Intl.DateTimeFormat(lang === 'ar' ? 'ar-u-nu-latn-ca-gregory' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())} · {nameOf(user, 'role')}</div></div>
         <button className="hero-button" aria-pressed={tree} onClick={() => { store.set('menu', tree ? 'tiles' : 'tree'); setTree(!tree) }}>{tree ? <LayoutGrid size={17} /> : <ListTree size={17} />}{t(tree ? ['عرض البطاقات', 'Tiles'] : ['عرض الشجرة', 'Tree'])}</button>
       </section>
       <div className="pills lg:hidden" role="group" aria-label={t(['الإدارات', 'Departments'])}>{[undefined, ...modules].map((m) => <button key={m?.key ?? ''} className="pill" aria-pressed={m === chosen} onClick={() => go(m ? `/?m=${m.key}` : '/', { replace: true })}>{m ? <m.icon size={16} /> : <House size={16} />}{t(m ? SHORT[m.key]! : ['الرئيسية', 'Home'])}</button>)}</div>

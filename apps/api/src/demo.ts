@@ -49,7 +49,8 @@ await a('POST', '/journal', { date: start, memo: 'رأس المال المدفو
 const partner = (code: string, name: string, side: string, more: any = {}) => add('/partners', { code, name, currency: 'SAR', [`is_${side}`]: true, ...more })
 const customers = [await partner('C-001', 'فنادق الواحة', 'customer', { credit_limit: 400000, phone: '0500000001' }), await partner('C-002', 'مكاتب الأفق', 'customer', { payment_days: 15 }), await partner('C-003', 'مدارس المستقبل', 'customer', { payment_days: 45 }), await partner('C-004', 'Harbor Interiors', 'customer', { currency: 'USD' })]
 const wood = await partner('S-001', 'مؤسسة الأخشاب الوطنية', 'supplier'), metal = await partner('S-002', 'مصنع المعادن الحديثة', 'supplier'), world = await partner('S-003', 'Euro Office GmbH', 'supplier', { currency: 'EUR' }), land = await partner('S-004', 'شركة العقارات المتحدة', 'supplier', { payment_days: 0 })
-const product = (sku: string, name: string, type: string, uom: string, purchase_price: number, sale_price: number, more: any = {}) => add('/products', { sku, name, type, uom, purchase_price, sale_price, tax_id: 1, ...more })
+const ENGLISH: Record<string, string> = { 'RM-WOOD': 'Beech board', 'RM-LEG': 'Metal legs (set)', 'RM-VAR': 'Varnish', 'FG-DESK': 'Executive desk', 'FG-TABLE': 'Meeting table', 'TR-CHAIR': 'Office chair', 'SV-INST': 'Installation', 'TR-POLISH': 'Wood polish 500 ml', 'KD-SHELF': 'Bookcase, knocked down (CKD)', 'KD-PANEL': 'Cabinet panels', 'KD-SCREW': 'Screw set', 'TR-LAMP': 'Smart desk lamp' }
+const product = (sku: string, name: string, type: string, uom: string, purchase_price: number, sale_price: number, more: any = {}) => add('/products', { sku, name, name_en: ENGLISH[sku], type, uom, purchase_price, sale_price, tax_id: 1, ...more })
 const plank = await product('RM-WOOD', 'لوح خشب زان', 'raw', 'لوح', 85, 0, { supplier_id: wood, reorder_point: 80, reorder_qty: 150 })
 const leg = await product('RM-LEG', 'أرجل معدنية (طقم)', 'raw', 'طقم', 60, 0, { supplier_id: metal, reorder_point: 40, reorder_qty: 60 })
 const varnish = await product('RM-VAR', 'ورنيش', 'raw', 'لتر', 32, 0, { supplier_id: wood, reorder_point: 30, reorder_qty: 60 })
@@ -222,6 +223,15 @@ const repair = (await a('GET', '/work-orders?status=open')).rows[0]
 await a('POST', '/reservations', { purpose: 'maintenance', work_order_id: repair.id, warehouse_id: 1, need_date: addDays(today(), 2), recipient: 'ورشة الصيانة', lines: [{ product_id: varnish, qty: 1 }] })
 const used = await a('POST', '/reservations', { purpose: 'cost_center', cost_center_id: cc[1], warehouse_id: 1, need_date: addDays(today(), 1), recipient: 'مشرف المصنع', notes: 'مستهلكات خط القص', lines: [{ product_id: varnish, qty: 4 }] })
 await a('POST', `/reservations/${used.id}/issue`, { lines: [{ reservation_line_id: (await a('GET', `/reservations/${used.id}`)).lines[0].id, qty: 1.5 }] })
+// goods still on their way in, so that the goods movement screen has work waiting
+for (const [partner_id, days, lines] of [[world, 1, [{ product_id: polish, qty: 48, price: 14 }]], [wood, 3, [{ product_id: varnish, qty: 40 }, { product_id: plank, qty: 60 }]]] as const) {
+  const o = await a('POST', '/purchases/orders', { partner_id, warehouse_id: 1, date: today(), expected_date: addDays(today(), days), lines })
+  if ((await a('POST', `/purchases/orders/${o.id}/confirm`)).status === 'pending') await cfo('POST', `/purchases/orders/${o.id}/approve`)
+}
+await add('/production', { product_id: table, qty: 4, warehouse_id: 1, date: today(), due_date: addDays(today(), 5) })
+const running = await add('/production', { product_id: desk, qty: 6, warehouse_id: 1, date: today(), due_date: addDays(today(), 2) }); await a('POST', `/production/${running}/issue`, { date: today() })
+await a('POST', '/reservations', { purpose: 'transfer', to_warehouse_id: 2, warehouse_id: 1, need_date: addDays(today(), 1), recipient: 'مشرف المعرض', notes: 'عرض موسم الخريف', lines: [{ product_id: desk, qty: 2 }] })
+await sto(2, [{ product_id: desk, qty: 3 }])
 const agents = await a('GET', '/tickets/agents'), rep = agents.find((x: any) => x.name === USERS.find(([u]) => u === 'sales')![1])?.id
 for (const [subject, partner_id, priority, note, end] of [['كرسي بذراع مرتخية', customers[0], 'high', 'حُدد موعد زيارة الفني', ''], ['طلب فاتورة معدلة', customers[1], 'normal', 'أُرسلت الفاتورة', 'solved'], ['استفسار عن موعد التسليم', customers[2], 'urgent', '', '']] as const) {
   const x = await a('POST', '/tickets', { subject, partner_id, priority, assignee_id: rep ?? null, description: subject })

@@ -53,7 +53,7 @@ const zQuote = z.object({ partner_id: zId, currency: cur, rate: zRate.nullish(),
 async function rfqDetail(sql: Tx, id: number) {
   const r = await one(sql, sql`select r.*, w.name as warehouse, q.number as requisition from rfqs r join warehouses w on w.id = r.warehouse_id left join requisitions q on q.id = r.requisition_id where r.id = ${id}`)
   const suppliers = await sql`select s.*, p.name, p.email, p.currency as own_currency from rfq_suppliers s join partners p on p.id = s.partner_id where rfq_id = ${id} order by p.name`
-  const lines = await sql`select l.*, p.sku, p.name as product, p.uom, p.purchase_price from rfq_lines l join products p on p.id = l.product_id where rfq_id = ${id} order by l.id`
+  const lines = await sql`select l.*, p.sku, p.name as product, p.name_en as product_en, p.uom, p.purchase_price from rfq_lines l join products p on p.id = l.product_id where rfq_id = ${id} order by l.id`
   const quotes = await sql`select q.*, q.price * s.rate as base_price from rfq_quotes q join rfq_lines l on l.id = q.rfq_line_id join rfq_suppliers s on s.rfq_id = l.rfq_id and s.partner_id = q.partner_id where l.rfq_id = ${id}`
   return {
     ...r, lines: lines.map((l) => {
@@ -119,12 +119,12 @@ async function landCost(ctx: Ctx, b: z.output<typeof zLanded>) {
 export function sourcingRoutes(app: FastifyInstance) {
   const tag = 'Prices and sourcing', read = 'purchase:read', write = 'purchase:write'
   route(app, { method: 'GET', url: '/price-lists', perm: 'sales:read', tag, summary: 'Price lists', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select l.*, (select count(*)::int from partners where price_list_id = l.id) as customers, coalesce((select json_agg(json_build_object('product_id', i.product_id, 'product', p.name, 'min_qty', i.min_qty::text, 'price', i.price::text) order by p.sku, i.min_qty) from price_list_items i join products p on p.id = i.product_id where price_list_id = l.id), '[]') as lines from price_lists l`, query, { search: ['name'], filters: ['currency'] }))
+    list(sql, sql`select l.*, (select count(*)::int from partners where price_list_id = l.id) as customers, coalesce((select json_agg(json_build_object('product_id', i.product_id, 'product', p.name, 'product_en', p.name_en, 'min_qty', i.min_qty::text, 'price', i.price::text) order by p.sku, i.min_qty) from price_list_items i join products p on p.id = i.product_id where price_list_id = l.id), '[]') as lines from price_lists l`, query, { search: ['name'], filters: ['currency'] }))
   route(app, { method: 'POST', url: '/price-lists', perm: 'sales:approve', tag, summary: 'Create price list', body: zPrices }, (c) => savePrices(c, c.body))
   route(app, { method: 'PUT', url: '/price-lists/:id', perm: 'sales:approve', tag, summary: 'Change price list', body: zPrices }, (c) => savePrices(c, c.body, c.id))
 
   const contracts = (sql: Tx) => sql`select c.id, c.number, c.partner_id, c.date, c.start_date, c.end_date, c.currency, c.notes, c.created_by, p.name as partner, u.name as creator, case when c.status = 'active' and c.end_date < ${today()} then 'expired' else c.status end as status,
-    (select json_agg(json_build_object('product_id', l.product_id, 'product', d.name, 'price', l.price::text, 'min_qty', l.min_qty::text, 'committed_qty', l.committed_qty::text,
+    (select json_agg(json_build_object('product_id', l.product_id, 'product', d.name, 'product_en', d.name_en, 'price', l.price::text, 'min_qty', l.min_qty::text, 'committed_qty', l.committed_qty::text,
       'ordered', coalesce((select sum(case when o.status = 'done' then ol.moved_qty else ol.qty end) from order_lines ol join orders o on o.id = ol.order_id where ol.contract_line_id = l.id and o.status in ('pending','confirmed','done')), 0)::text) order by l.id) from contract_lines l join products d on d.id = l.product_id where contract_id = c.id) as lines
     from contracts c join partners p on p.id = c.partner_id left join users u on u.id = c.created_by`
   route(app, { method: 'GET', url: '/contracts', perm: read, tag, summary: 'Supplier contracts and what was ordered against them', query: zList }, ({ sql, query }) => list(sql, contracts(sql), query, { search: ['number', 'partner', 'notes'], filters: ['status', 'partner_id'] }))
@@ -202,7 +202,7 @@ export function sourcingRoutes(app: FastifyInstance) {
 
   route(app, { method: 'GET', url: '/landed-costs', perm: 'inventory:read', tag, summary: 'Landed cost documents', query: zList }, ({ sql, query }) =>
     list(sql, sql`select c.*, u.name as creator, (select string_agg(distinct s.number, ', ') from landed_cost_lines l join shipment_lines sl on sl.id = l.shipment_line_id join shipments s on s.id = sl.shipment_id where l.landed_cost_id = c.id) as receipts,
-      (select json_agg(json_build_object('product', p.name, 'qty', sl.qty::text, 'amount', l.amount::text, 'to_stock', l.to_stock::text) order by l.id) from landed_cost_lines l join shipment_lines sl on sl.id = l.shipment_line_id join products p on p.id = sl.product_id where l.landed_cost_id = c.id) as lines
+      (select json_agg(json_build_object('product', p.name, 'product_en', p.name_en, 'qty', sl.qty::text, 'amount', l.amount::text, 'to_stock', l.to_stock::text) order by l.id) from landed_cost_lines l join shipment_lines sl on sl.id = l.shipment_line_id join products p on p.id = sl.product_id where l.landed_cost_id = c.id) as lines
       from landed_costs c left join users u on u.id = c.created_by`, query, { search: ['number', 'memo', 'receipts'] }))
   route(app, { method: 'GET', url: '/landed-costs/receipts', perm: 'inventory:read', tag, summary: 'Recent receipts to choose from' }, ({ sql }) =>
     sql`select s.id, s.number, s.date, p.name as partner, sum(l.value) as value, coalesce(sum(x.amount), 0) as landed from shipments s join orders o on o.id = s.order_id join partners p on p.id = o.partner_id join shipment_lines l on l.shipment_id = s.id

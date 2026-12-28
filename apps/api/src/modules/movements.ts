@@ -85,7 +85,7 @@ async function move(c: Ctx, b: Movement): Promise<Posted> {
   }
 }
 
-const movesOf = (sql: Tx, source: string, id: number, after = 0) => sql`select m.id, m.date, m.qty, m.value, m.product_id, p.sku, p.name as product, p.uom, w.name as warehouse, w.kind as site_kind, (select string_agg(l.code || coalesce(' (' || l.expiry_date || ')', ''), ', ') from lot_moves x join lots l on l.id = x.lot_id where x.move_id = m.id) as lots, sp.bin,
+const movesOf = (sql: Tx, source: string, id: number, after = 0) => sql`select m.id, m.date, m.qty, m.value, m.product_id, p.sku, p.name as product, p.name_en as product_en, p.uom, w.name as warehouse, w.kind as site_kind, (select string_agg(l.code || coalesce(' (' || l.expiry_date || ')', ''), ', ') from lot_moves x join lots l on l.id = x.lot_id where x.move_id = m.id) as lots, sp.bin,
   u.name as creator, m.created_at from stock_moves m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id left join site_products sp on sp.product_id = m.product_id and sp.warehouse_id = m.warehouse_id left join users u on u.id = m.created_by
   where m.source_type = ${source} and m.source_id = ${id} and m.id > ${after} order by m.id`
 const entriesOf = (sql: Tx, source: string, id: number, after = 0) => sql`select e.id, e.number, e.date, a.code, a.name, a.name_en, l.debit, l.credit, c.name as cost_center, j.name as project from journal_entries e join journal_lines l on l.entry_id = e.id join accounts a on a.id = l.account_id
@@ -134,7 +134,7 @@ const head = (sql: Tx, ref: string, action: string, like: string | null, id: num
   }
 }
 async function linesOf(sql: Tx, ref: string, action: string, d: Row): Promise<readonly Row[]> {
-  const site = d.warehouse_id, id = d.id, item = sql`p.id as product_id, p.sku, p.name as product, p.uom, p.type, p.track_lots, p.track_serials, p.shelf_life_days, p.barcode`
+  const site = d.warehouse_id, id = d.id, item = sql`p.id as product_id, p.sku, p.name as product, p.name_en as product_en, p.uom, p.type, p.track_lots, p.track_serials, p.shelf_life_days, p.barcode`
   switch (ref) {
     case 'purchase': case 'sale': return sql`select l.id as line_id, ${item}, l.qty as ordered, l.moved_qty as done, l.qty - l.moved_qty - coalesce((select sum(x.qty) from delivery_lines x join deliveries dv on dv.id = x.delivery_id where x.order_line_id = l.id and dv.status = 'open'), 0) as open, coalesce(a.qty, 0) as allocated, ${place(sql, site)}
       from order_lines l join products p on p.id = l.product_id left join allocations a on a.order_line_id = l.id where order_id = ${id} and l.moved_qty < l.qty order by l.id`

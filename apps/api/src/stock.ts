@@ -170,7 +170,7 @@ export async function transitSite(sql: Tx): Promise<number> {
   return (await sql`select id from warehouses where kind = 'transit'`)[0]!.id
 }
 export async function blockedSite(sql: Tx, site: number): Promise<number> {
-  await sql`insert into warehouses (code, name, kind, parent_id) select code || '-BLK', name || ' – محجوز (تالف/منتهي)', 'blocked', id from warehouses where id = ${site} on conflict (parent_id) where kind = 'blocked' do nothing`
+  await sql`insert into warehouses (code, name, kind, parent_id) select code || '-BLK', name || ' – معزول (تالف/منتهي)', 'blocked', id from warehouses where id = ${site} on conflict (parent_id) where kind = 'blocked' do nothing`
   return (await sql`select id from warehouses where parent_id = ${site} and kind = 'blocked'`)[0]!.id
 }
 

@@ -76,7 +76,7 @@ export function inventoryRoutes(app: FastifyInstance) {
     list(sql, sql`select d.*, w.name as warehouse, t.name as to_warehouse, u.name as creator, coalesce((select sum(value) from stock_moves where source_type = 'inventory' and source_id = d.id and (d.kind not in ('transfer','damage','expired','restore') or qty > 0)), 0) as value
       from inventory_docs d join warehouses w on w.id = d.warehouse_id left join warehouses t on t.id = d.to_warehouse_id left join users u on u.id = d.created_by`, query, { search: ['number', 'reason', 'warehouse'], filters: ['kind', 'warehouse_id'] }))
   route(app, { method: 'GET', url: '/inventory/moves', perm: 'inventory:read', tag, summary: 'Stock ledger', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select m.*, p.sku, p.name as product, w.name as warehouse, coalesce(s.number, d.number, o.number, t.number, k.number, q.number, c.number, wo.number) as document,
+    list(sql, sql`select m.*, p.sku, p.name as product, p.name_en as product_en, w.name as warehouse, coalesce(s.number, d.number, o.number, t.number, k.number, q.number, c.number, wo.number) as document,
       (select string_agg(l.code, ', ') from lot_moves lm join lots l on l.id = lm.lot_id where lm.move_id = m.id) as lots from stock_moves m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id
       left join shipments s on m.source_type = 'shipment' and s.id = m.source_id left join inventory_docs d on m.source_type = 'inventory' and d.id = m.source_id left join production_orders o on m.source_type = 'production' and o.id = m.source_id
       left join transfers t on m.source_type = 'transfer' and t.id = m.source_id left join kd_orders k on m.source_type = 'kd' and k.id = m.source_id left join inspections q on m.source_type = 'inspection' and q.id = m.source_id left join landed_costs c on m.source_type = 'landed' and c.id = m.source_id left join work_orders wo on m.source_type = 'maintenance' and wo.id = m.source_id`,
@@ -89,7 +89,7 @@ export function inventoryRoutes(app: FastifyInstance) {
       left join lateral (select sum(qty) as qty from allocations where product_id = p.id and warehouse_id = ${site}::int) a on true where p.id = any(${ids}::int[]) and p.type <> 'service'`
   })
   route(app, { method: 'GET', url: '/inventory/balances', perm: 'inventory:read', tag, summary: 'Stock by site', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select b.product_id as id, b.*, p.sku, p.name as product, p.uom, w.name as warehouse, w.kind, round(b.value / b.qty, 4) as unit_cost, sp.bin,
+    list(sql, sql`select b.product_id as id, b.*, p.sku, p.name as product, p.name_en as product_en, p.uom, w.name as warehouse, w.kind, round(b.value / b.qty, 4) as unit_cost, sp.bin,
       coalesce((select sum(qty) from allocations a where a.product_id = b.product_id and a.warehouse_id = b.warehouse_id), 0) as allocated
       from stock_balances b join products p on p.id = b.product_id join warehouses w on w.id = b.warehouse_id left join site_products sp on sp.product_id = b.product_id and sp.warehouse_id = b.warehouse_id where b.qty > 0`,
       query, { search: ['sku', 'product', 'warehouse', 'bin'], filters: ['warehouse_id', 'product_id', 'kind'], order: 'x.sku, x.warehouse' }))
@@ -99,7 +99,7 @@ export function inventoryRoutes(app: FastifyInstance) {
   route(app, { method: 'PUT', url: '/inventory/lots/:id', perm: 'inventory:approve', tag, summary: 'Correct the expiry date of a batch', body: z.object({ expiry_date: zDate.nullish() }) }, ({ sql, id, body: b }) => one(sql, sql`update lots set expiry_date = ${b.expiry_date ?? null} where id = ${id} returning *`))
 
   route(app, { method: 'GET', url: '/inventory/lots', perm: 'inventory:read', tag, summary: 'Batches in stock with expiry status', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select l.id, l.code, l.expiry_date, l.product_id, p.sku, p.name as product, p.uom, b.warehouse_id, w.name as warehouse, w.kind, b.qty, l.expiry_date - ${today()}::date as days_left,
+    list(sql, sql`select l.id, l.code, l.expiry_date, l.product_id, p.sku, p.name as product, p.name_en as product_en, p.uom, b.warehouse_id, w.name as warehouse, w.kind, b.qty, l.expiry_date - ${today()}::date as days_left,
       round(b.qty * s.value / nullif(s.qty, 0), 2) as value, case when l.expiry_date < ${today()} then 'expired' when l.expiry_date <= ${today()}::date + 30 then 'near' else 'fresh' end as status
       from lot_balances b join lots l on l.id = b.lot_id join products p on p.id = l.product_id join warehouses w on w.id = b.warehouse_id join stock_balances s on s.product_id = l.product_id and s.warehouse_id = b.warehouse_id where b.qty > 0`,
     query, { search: ['code', 'sku', 'product', 'warehouse'], filters: ['status', 'warehouse_id', 'product_id', 'kind'], order: 'x.expiry_date nulls last, x.id' }))
@@ -110,7 +110,7 @@ export function inventoryRoutes(app: FastifyInstance) {
     return stockDoc(c, { kind: 'expired', date: b.date, warehouse_id: b.warehouse_id, reason: 'انتهاء الصلاحية', lines: rows.map((r) => ({ product_id: r.product_id, lot: r.lot, qty: String(r.qty) })) })
   })
   route(app, { method: 'GET', url: '/inventory/lots/:id/trace', perm: 'inventory:read', tag, summary: 'Where a batch came from and who received it (recall)' }, async ({ sql, id }) => {
-    const lot = await one(sql, sql`select l.*, p.sku, p.name as product, p.uom from lots l join products p on p.id = l.product_id where l.id = ${id}`)
+    const lot = await one(sql, sql`select l.*, p.sku, p.name as product, p.name_en as product_en, p.uom from lots l join products p on p.id = l.product_id where l.id = ${id}`)
     const [stock, moves] = await Promise.all([
       sql`select w.name as warehouse, w.kind, b.qty from lot_balances b join warehouses w on w.id = b.warehouse_id where b.lot_id = ${id} and b.qty > 0 order by w.id`,
       sql`select m.id, m.date, lm.qty, w.name as warehouse, coalesce(s.number, d.number, o.number, t.number, k.number, q.number) as document, m.source_type, s.kind, pa.name as partner, pa.phone from lot_moves lm join stock_moves m on m.id = lm.move_id join warehouses w on w.id = m.warehouse_id

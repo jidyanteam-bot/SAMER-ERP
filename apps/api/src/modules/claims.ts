@@ -38,7 +38,7 @@ export function claimRoutes(app: FastifyInstance) {
 
   route(app, { method: 'GET', url: '/claims', perm: null, tag, summary: 'Expense claims', query: zList }, async (c) => list(c.sql, c.sql`select * from (${base(c.sql)}) x where ${visible(c, await only(c))}`, c.query, { search: ['number', 'employee', 'purpose'], filters: ['status', 'employee_id'] }))
   route(app, { method: 'GET', url: '/claims/:id', perm: null, tag, summary: 'Expense claim' }, async (c) => ({ ...(await one(c.sql, c.sql`select x.*, x.employee_id = ${(await me(c)) ?? 0} or x.created_by = ${c.user.id} as own from (${base(c.sql)}) x where id = ${c.id} and ${visible(c, await only(c))}`)),
-    lines: await c.sql`select l.*, a.code || ' ' || a.name as account, k.name as cost_center, p.name as project from claim_lines l join accounts a on a.id = l.account_id left join cost_centers k on k.id = l.cost_center_id left join projects p on p.id = l.project_id where claim_id = ${c.id} order by l.id`,
+    lines: await c.sql`select l.*, a.code || ' ' || a.name as account, a.name_en as account_en, k.name as cost_center, p.name as project from claim_lines l join accounts a on a.id = l.account_id left join cost_centers k on k.id = l.cost_center_id left join projects p on p.id = l.project_id where claim_id = ${c.id} order by l.id`,
     entries: await c.sql`select id, number from journal_entries where source_type = 'claim' and source_id = ${c.id} order by id` }))
   route(app, { method: 'POST', url: '/claims', perm: null, tag, summary: 'Claim expenses', body: zClaim }, async (c) => {
     const b = c.body, employee_id = await owner(c, b.employee_id)

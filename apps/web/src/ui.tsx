@@ -68,11 +68,11 @@ export const cell = (c: Col, r: Row): ReactNode => {
 }
 export function Table({ cols, rows, onRow, foot, actions }: { cols: Col[]; rows: readonly Row[]; onRow?: (r: Row) => void; foot?: Row; actions?: (r: Row) => ReactNode }) {
   if (!rows.length) return <p className="text-mute p-6 text-center">{t(['لا توجد بيانات', 'Nothing here yet'])}</p>
-  const cls = (c: Col) => (numeric.has(c.type ?? '') ? 'end' : '')
+  const cls = (c: Col) => (numeric.has(c.type ?? '') ? 'end' : /number$|date$/.test(c.key) ? 'whitespace-nowrap' : '')
   return (
     <div className="overflow-x-auto">
       <table className="grid-table">
-        <thead><tr>{cols.map((c) => <th key={c.key} className={cls(c)} style={cls(c) ? { textAlign: 'end' } : undefined}>{t(c.label)}</th>)}{actions && <th />}</tr></thead>
+        <thead><tr>{cols.map((c) => <th key={c.key} className={cls(c)} style={cls(c) === 'end' ? { textAlign: 'end' } : undefined}>{t(c.label)}</th>)}{actions && <th />}</tr></thead>
         <tbody>
           {rows.map((r, i) => (
             <tr key={`${r.id ?? r.code ?? ''}-${i}`} onClick={onRow && (() => onRow(r))} onKeyDown={onRow && ((e) => e.key === 'Enter' && e.target === e.currentTarget && onRow(r))} tabIndex={onRow && 0} className={onRow ? 'hover:bg-hover cursor-pointer focus-visible:outline-2 outline-brand -outline-offset-2' : ''}>
@@ -125,7 +125,7 @@ export function List({ url, cols, filters = [], preset: given = {}, onRow, actio
             {x.options.map((o) => <option key={o} value={o}>{STATUS[o] ? cellText(o) : ENUM[o] ? t(ENUM[o]!) : o}</option>)}
           </select>
         ))}
-        <button className="btn ms-auto" disabled={reading} onClick={readAll}><Printer size={16} />{t(['طباعة وتصدير', 'Print / export'])}</button>
+        <button data-output className="btn ms-auto" disabled={reading} onClick={readAll}><Printer size={16} />{t(['طباعة وتصدير', 'Print / export'])}</button>
       </div>
       {out && <OutputDialog code={TX[new URLSearchParams(location.search).get('t') ?? '']?.code ?? codeOf(location.pathname.slice(1), 'go') ?? 'LIST'} title={title ?? ['قائمة', 'List']} name={name} csv={() => downloadCsv(name, cols, out)} onClose={() => setOut(null)}
         build={() => [listSpec(title ?? ['قائمة', 'List'], cols, out, [[['بحث', 'Search'], q], ...filters.filter((x) => f[x.key]).map((x): [Label, any] => [x.label, STATUS[f[x.key]] ? cellText(f[x.key]) : ENUM[f[x.key]] ? t(ENUM[f[x.key]]!) : f[x.key]]), [['عدد السجلات', 'Records'], whole(out.length)]])]} />}
@@ -283,8 +283,8 @@ export function ResourcePage({ k, r, can }: { k: string; r: Resource; can: (p?: 
   return (
     <>
       {mode && r.fields && <><Title>{t(tx!.title)}{row && <> · {row.number ?? row.code ?? row.sku ?? nameOf(row)}</>}</Title>
-        {mode === 'new' && !writable ? <Alert error={new Error(t(['لا تملك صلاحية هذه العملية', 'You are not authorized for this transaction']))} /> : r.wide && ((mode !== 'new' && r.editFields) || r.fields).some((f) => f.type === 'lines') ? <Work key={loc.key} kind={k} fields={(mode !== 'new' && r.editFields) || r.fields} initial={row ?? tx!.init} readOnly={locked} action={r.url.split('?')[0] + (row ? `/${row[id]}` : '')} method={row ? 'PUT' : 'POST'} transform={r.transform} onDone={(x) => { if (r.to && x?.id && !row) go(r.to(x), { replace: true }); else leave() }} /> : <section className={`card p-4 ${r.wide ? '' : 'max-w-4xl'}`}>
-          <Form key={loc.key} fields={(mode !== 'new' && r.editFields) || r.fields} initial={row ?? tx!.init} readOnly={locked} action={r.url.split('?')[0] + (row ? `/${row[id]}` : '')} method={row ? 'PUT' : 'POST'} transform={r.transform} onDone={(x) => { if (r.to && x?.id && !row) go(r.to(x), { replace: true }); else leave() }} /></section>}</>}
+        {mode === 'new' && !writable ? <Alert error={new Error(t(['لا تملك صلاحية هذه العملية', 'You are not authorized for this transaction']))} /> : r.wide && ((mode !== 'new' && r.editFields) || r.fields).some((f) => f.type === 'lines') ? <Work key={loc.key} kind={k} fields={(mode !== 'new' && r.editFields) || r.fields} initial={row ?? { ...tx!.init, ...(loc.state as any)?.init }} readOnly={locked} action={r.url.split('?')[0] + (row ? `/${row[id]}` : '')} method={row ? 'PUT' : 'POST'} transform={r.transform} onDone={(x) => { if (r.to && x?.id && !row) go(r.to(x), { replace: true }); else leave() }} /> : <section className={`card p-4 ${r.wide ? '' : 'max-w-4xl'}`}>
+          <Form key={loc.key} fields={(mode !== 'new' && r.editFields) || r.fields} initial={row ?? { ...tx!.init, ...(loc.state as any)?.init }} readOnly={locked} action={r.url.split('?')[0] + (row ? `/${row[id]}` : '')} method={row ? 'PUT' : 'POST'} transform={r.transform} onDone={(x) => { if (r.to && x?.id && !row) go(r.to(x), { replace: true }); else leave() }} /></section>}</>}
       <div className={mode ? 'hidden' : ''}>
         <Title sub={r.note && t(r.note)} actions={<>{writable && code.new && <button className="btn btn-main" onClick={() => go(`/${k}?t=${encodeURIComponent(code.new!)}`)}><Plus size={15} />{t(r.add ?? ['إضافة', 'New'])}</button>}{r.extra}</>}>{t(r.title)}</Title>
         <List key={r.url} title={r.title} url={r.url} cols={r.cols} filters={r.filters} name={r.url.slice(1).split('?')[0]!.replaceAll('/', '-')} onRow={r.to ? (x) => go(r.to!(x)) : code.edit || code.show ? open : undefined} actions={r.actions} />

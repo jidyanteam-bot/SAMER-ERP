@@ -19,7 +19,7 @@ const S = { made: ['أعدّه', 'Prepared by'] as Label, checked: ['راجعه'
 
 const orderSpec = (side: 'sale' | 'purchase') => (o: Row): Spec => ({
   title: side === 'purchase' ? ['أمر شراء', 'Purchase order'] : o.status === 'draft' || o.status === 'pending' ? ['عرض سعر', 'Quotation'] : ['تأكيد أمر بيع', 'Sales order confirmation'], number: o.number, doc: [`${side}_order`, o.id], status: o.status === 'draft' && side === 'sale' ? undefined : o.status, barcode: true,
-  meta: [[D, o.date], [['موعد التسليم', 'Delivery date'], o.expected_date], [['العملة', 'Currency'], o.currency], [side === 'sale' ? ['يُصرف من', 'Ships from'] : ['التسليم إلى', 'Deliver to'], o.warehouse], [['طلب الشراء', 'Requisition'], o.requisition], [['أعدّه', 'Prepared by'], o.creator]],
+  meta: [[D, o.date], [['موعد التسليم', 'Delivery date'], o.expected_date], [['العملة', 'Currency'], o.currency], [side === 'sale' ? ['يُصرف من', 'Ships from'] : ['التسليم إلى', 'Deliver to'], nameOf(o, 'warehouse')], [['طلب الشراء', 'Requisition'], o.requisition], [['أعدّه', 'Prepared by'], o.creator]],
   parties: [[side === 'sale' ? ['العميل', 'Customer'] : ['المورد', 'Supplier'], party(o.partner_info)]],
   tables: [{ cols: [LINE, SKU, c('product', ['الصنف', 'Item'], undefined, { text: (l) => l.description || nameOf(l, 'product') }), UOM, Q, PRICE, ...(o.lines.some((l: Row) => Number(l.discount)) ? [c('discount', ['خصم', 'Discount'], 'pct', { priced: true })] : []), c('net', ['الصافي', 'Net'], 'money'), c('tax', ['الضريبة', 'Tax'], 'money')], rows: numbered(o.lines) }],
   totals: [[['قبل الضريبة', 'Subtotal'], money(o.subtotal)], [['الضريبة', 'Tax'], money(o.tax_total)], [TOTAL, `${money(o.total)} ${o.currency}`, true]],
@@ -33,48 +33,48 @@ const invoiceSpec = (side: 'sale' | 'purchase') => (i: Row): Spec => ({
   totals: [[['قبل الضريبة', 'Subtotal'], money(i.subtotal)], [['الضريبة', 'Tax'], money(i.tax_total)], [TOTAL, `${money(i.total)} ${i.currency}`, true], ...(Number(i.settled) ? [[['المسدد', 'Settled'], money(i.settled)], [['المتبقي', 'Balance due'], `${money(i.open)} ${i.currency}`, true]] as [Label, string, boolean?][] : [])],
   notes: [[['المبلغ كتابةً', 'Amount in words'], inWords(i.total, i.currency, lang)], [NOTES, i.notes]], signs: [S.made, S.got],
 })
-const moveTitle = (k: string): Label => ({ delivery: ['سند تسليم', 'Delivery note'], receipt: ['سند استلام بضاعة', 'Goods receipt note'], return_in: ['سند مرتجع من عميل', 'Customer return note'], return_out: ['سند إرجاع إلى مورد', 'Supplier return note'] } as Record<string, Label>)[k] ?? ENUM[k] ?? ['مستند مادي', 'Material document']
+const moveTitle = (k: string): Label => ({ delivery: ['سند تسليم', 'Delivery note'], reversal: ['سند عكس تسليم أو استلام', 'Reversal of delivery or receipt'], production: ['سند حركة إنتاج', 'Production movement note'], issue: ['سند صرف بضاعة', 'Goods issue note'], issue_return: ['سند إرجاع بضاعة', 'Goods return note'], transfer: ['سند نقل مخزني', 'Stock transfer note'], receipt: ['سند استلام بضاعة', 'Goods receipt note'], return_in: ['سند مرتجع من عميل', 'Customer return note'], return_out: ['سند إرجاع إلى مورد', 'Supplier return note'] } as Record<string, Label>)[k] ?? ENUM[k] ?? ['مستند مادي', 'Material document']
 const shipmentSpec = (s: Row): Spec => ({
   title: moveTitle(s.kind), number: s.number, doc: ['shipment', s.id], barcode: true,
-  meta: [[D, s.date], [['الأمر', 'Order'], s.order_number], [['المستودع', 'Warehouse'], s.warehouse], [["رقم سند المورد", "Supplier's delivery note"], s.delivery_note], [['الناقل', 'Carrier'], (s.parcels ?? []).map((p: Row) => [p.carrier, p.tracking_no].filter(Boolean).join(' ')).join('، ')], [['الوزن (كغ)', 'Weight (kg)'], total(s.lines, 'weight') ? qty(total(s.lines, 'weight')) : '']],
+  meta: [[D, s.date], [['الأمر', 'Order'], s.order_number], [['المستودع', 'Warehouse'], nameOf(s, 'warehouse')], [["رقم سند المورد", "Supplier's delivery note"], s.delivery_note], [['الناقل', 'Carrier'], (s.parcels ?? []).map((p: Row) => [p.carrier, p.tracking_no].filter(Boolean).join(' ')).join(t(['، ', ', ']))], [['الوزن (كغ)', 'Weight (kg)'], total(s.lines, 'weight') ? qty(total(s.lines, 'weight')) : '']],
   parties: [[s.side === 'sale' ? ['يُسلَّم إلى', 'Deliver to'] : ['المورد', 'Supplier'], [s.partner, s.contact, s.address, s.phone]]],
   tables: [{ cols: [LINE, SKU, ITEM, UOM, Q, ...(s.lines.some((l: Row) => Number(l.damaged_qty)) ? [c('damaged_qty', ['منها تالف', 'Damaged'], 'qty')] : []), c('lots', ['التشغيلات / الأرقام التسلسلية', 'Batches / serial numbers'], undefined, { text: (l) => l.lots ?? '' })], rows: numbered(s.lines) }],
   notes: [[NOTES, s.notes]], signs: s.kind === 'delivery' ? [S.store, S.driver, S.got] : [S.store, S.checked, S.approved],
 })
 const deliverySpec = (d: Row): Spec => ({
   title: d.status === 'posted' ? ['سند تسليم', 'Delivery note'] : ['أمر تجهيز وتسليم', 'Picking and delivery order'], number: d.number, doc: ['delivery', d.id], status: d.status === 'cancelled' ? 'cancelled' : undefined, barcode: true,
-  meta: [[['تاريخ التسليم', 'Delivery date'], d.date], [['أمر البيع', 'Sales order'], d.order_number], [['المستودع', 'Warehouse'], d.warehouse], [['الحالة', 'Status'], said(d.status)]], parties: [[['يُسلَّم إلى', 'Deliver to'], [d.partner, d.contact, d.ship_to ?? d.address, d.phone ?? d.to_phone]]],
-  tables: [{ cols: [LINE, SKU, ITEM, UOM, c('ordered', ['المطلوب', 'Ordered'], 'qty'), c('qty', ['كمية التسليم', 'Delivery quantity'], 'qty'), c('picks', ['التشغيلات / الأرقام التسلسلية', 'Batches / serial numbers'], undefined, { text: (l) => (l.picks ?? []).map((p: Row) => p.code).join('، ') }), c('blank', ['الملتقط', 'Picked'], undefined, { text: () => '' })], rows: numbered(d.lines.filter((l: Row) => Number(l.qty) > 0)) }],
+  meta: [[['تاريخ التسليم', 'Delivery date'], d.date], [['أمر البيع', 'Sales order'], d.order_number], [['المستودع', 'Warehouse'], nameOf(d, 'warehouse')], [['الحالة', 'Status'], said(d.status)]], parties: [[['يُسلَّم إلى', 'Deliver to'], [d.partner, d.contact, d.ship_to ?? d.address, d.phone ?? d.to_phone]]],
+  tables: [{ cols: [LINE, SKU, ITEM, UOM, c('ordered', ['المطلوب', 'Ordered'], 'qty'), c('qty', ['كمية التسليم', 'Delivery quantity'], 'qty'), c('picks', ['التشغيلات / الأرقام التسلسلية', 'Batches / serial numbers'], undefined, { text: (l) => (l.picks ?? []).map((p: Row) => p.code).join(t(['، ', ', '])) }), c('blank', ['الملتقط', 'Picked'], undefined, { text: () => '' })], rows: numbered(d.lines.filter((l: Row) => Number(l.qty) > 0)) }],
   notes: [[NOTES, d.notes]], signs: [S.store, S.driver, S.got],
 })
 const materialSpec = (d: Row): Spec => ({
   title: moveTitle(d.kind), number: d.number, doc: [`material_${d.source}`, d.id], barcode: true,
-  meta: [[D, d.date], [['نوع الحركة', 'Movement type'], said(d.kind)], [['المستودع', 'Warehouse'], d.warehouse], [['إلى المستودع', 'To warehouse'], d.to_warehouse], [['المرجع', 'Reference'], d.reference], [['سجّله', 'Posted by'], d.creator]], parties: d.party ? [[['الجهة', 'Party'], [d.party]]] : [],
+  meta: [[D, d.date], [['نوع الحركة', 'Movement type'], said(d.kind)], [['المستودع', 'Warehouse'], nameOf(d, 'warehouse')], [['إلى المستودع', 'To warehouse'], nameOf(d, 'to_warehouse')], [['المرجع', 'Reference'], d.reference], [['سجّله', 'Posted by'], d.creator]], parties: d.party ? [[['الجهة', 'Party'], [d.party]]] : [],
   tables: [{ cols: [LINE, SKU, ITEM, c('warehouse', SITE), Q, UOM, c('lots', ['التشغيلات', 'Batches']), c('value', ['القيمة', 'Value'], 'money')], rows: numbered(d.moves), foot: { sku: t(['المجموع', 'Total']), value: total(d.moves, 'value') } }],
   notes: [[NOTES, d.note]], signs: [S.store, S.got, S.approved],
 })
 export const reservationSpec = (r: Row): Spec => ({
   title: ['سند حجز مواد', 'Material reservation'], number: r.number, doc: ['reservation', r.id], status: r.state, barcode: true,
-  meta: [[D, r.date], [['مطلوب في', 'Needed on'], r.need_date], [['المستودع', 'Warehouse'], r.warehouse], [['الغرض', 'Purpose'], said(r.purpose)], [['لصالح', 'For'], r.target], [['المستلم', 'Recipient'], r.recipient], [['الأولوية', 'Priority'], r.priority], [['أنشأه', 'Created by'], r.creator]],
+  meta: [[D, r.date], [['مطلوب في', 'Needed on'], r.need_date], [['المستودع', 'Warehouse'], nameOf(r, 'warehouse')], [['الغرض', 'Purpose'], said(r.purpose)], [['لصالح', 'For'], r.target], [['المستلم', 'Recipient'], r.recipient], [['الأولوية', 'Priority'], r.priority], [['أنشأه', 'Created by'], r.creator]],
   tables: [{ cols: [LINE, SKU, ITEM, c('bin', ['الموضع', 'Bin'], undefined, { text: (l) => l.bin ?? '' }), UOM, c('qty', ['المطلوب', 'Required'], 'qty'), c('issued_qty', ['المصروف', 'Issued'], 'qty'), c('allocated', ['المحجوز', 'Held'], 'qty'), c('open', ['المتبقي', 'Open'], 'qty'), c('picked', ['صُرف فعلياً', 'Picked'], undefined, { text: () => '' }), c('note', NOTES, undefined, { text: (l) => l.note ?? '' })], rows: numbered(r.lines.map((l: Row) => ({ ...l, picked: '' }))) }],
   notes: [[NOTES, r.notes]], signs: [S.asked, S.approved, S.store, S.got],
 })
 const transferSpec = (s: Row): Spec => ({
   title: ['أمر نقل مخزون', 'Stock transfer order'], number: s.number, doc: ['transfer', s.id], status: s.status, barcode: true,
-  meta: [[D, s.date], [['موعد الوصول', 'Expected'], s.expected_date], [['الحالة', 'Status'], said(s.state)], [['أنشأه', 'Created by'], s.creator]], parties: [[['من', 'From'], [s.from_site]], [['إلى', 'To'], [s.to_site]]],
+  meta: [[D, s.date], [['موعد الوصول', 'Expected'], s.expected_date], [['الحالة', 'Status'], said(s.state)], [['أنشأه', 'Created by'], s.creator]], parties: [[['من', 'From'], [nameOf(s, 'from_site')]], [['إلى', 'To'], [nameOf(s, 'to_site')]]],
   tables: [{ cols: [LINE, SKU, ITEM, UOM, Q, c('shipped_qty', ['المشحون', 'Shipped'], 'qty'), c('received_qty', ['المستلم', 'Received'], 'qty'), ...(s.lines.some((l: Row) => Number(l.damaged_qty) || Number(l.lost_qty)) ? [c('damaged_qty', ['تالف', 'Damaged'], 'qty'), c('lost_qty', ['مفقود', 'Lost'], 'qty')] : []), c('lots', ['التشغيلات', 'Batches'], undefined, { text: (l) => l.lots ?? '' })], rows: numbered(s.lines) }],
   notes: [[NOTES, s.notes]], signs: [['سلّمه', 'Handed over by'], S.driver, S.got],
 })
 const waveSpec = (w: Row): Spec => ({
-  title: ['قائمة التقاط', 'Pick list'], number: w.number, doc: ['wave', w.id], status: w.status, barcode: true, meta: [[D, w.date], [['المستودع', 'Warehouse'], w.warehouse], [['عدد البنود', 'Lines'], w.lines.length]],
+  title: ['قائمة التقاط', 'Pick list'], number: w.number, doc: ['wave', w.id], status: w.status, barcode: true, meta: [[D, w.date], [['المستودع', 'Warehouse'], nameOf(w, 'warehouse')], [['عدد البنود', 'Lines'], w.lines.length]],
   tables: [{ cols: [LINE, c('bin', ['الموضع', 'Bin'], undefined, { text: (l) => l.bin ?? '' }), SKU, ITEM, c('lot', ['التشغيلة', 'Batch'], undefined, { text: (l) => [l.lot, l.expiry_date].filter(Boolean).join(' · ') }), UOM, Q, c('picked_qty', ['الملتقط', 'Picked'], undefined, { text: (l) => (l.picked_qty === null ? '' : qty(l.picked_qty)) }), c('document', ['المستند', 'Document']), c('party', ['الجهة', 'Party'])], rows: numbered(w.lines) }], signs: [['الملتقط', 'Picker'], S.checked],
 })
 const prSpec = (r: Row): Spec => ({
-  title: ['طلب شراء', 'Purchase requisition'], number: r.number, doc: ['requisition', r.id], status: r.status, barcode: true, meta: [[D, r.date], [['مطلوب في', 'Needed on'], r.required_date], [['المستودع', 'Warehouse'], r.warehouse], [['القسم', 'Department'], r.department], [['الطالب', 'Requested by'], r.creator], [['اعتمده', 'Approved by'], r.approver]],
+  title: ['طلب شراء', 'Purchase requisition'], number: r.number, doc: ['requisition', r.id], status: r.status, barcode: true, meta: [[D, r.date], [['مطلوب في', 'Needed on'], r.required_date], [['المستودع', 'Warehouse'], nameOf(r, 'warehouse')], [['القسم', 'Department'], r.department], [['الطالب', 'Requested by'], r.creator], [['اعتمده', 'Approved by'], r.approver]],
   tables: [{ cols: [LINE, SKU, ITEM, UOM, Q, c('supplier', ['المورد المقترح', 'Suggested supplier']), c('price', ['السعر المتوقع', 'Expected price'], 'qty', { priced: true }), c('ordered_qty', ['المطلوب من المورد', 'Ordered'], 'qty')], rows: numbered(r.lines) }], notes: [[['السبب', 'Reason'], r.reason]], signs: [S.asked, ['مدير القسم', 'Department head'], S.approved],
 })
 const rfqSpec = (r: Row): Spec[] => (r.suppliers.length ? r.suppliers : [{}]).map((s: Row): Spec => ({ // one sheet for each supplier, without the others' prices
-  title: ['طلب عرض سعر', 'Request for quotation'], number: r.number, doc: ['rfq', r.id], barcode: true, meta: [[D, r.date], [['آخر موعد للرد', 'Reply by'], r.due_date], [['التسليم إلى', 'Deliver to'], r.warehouse]], parties: s.name ? [[['المورد', 'Supplier'], [s.name, s.email]]] : [],
+  title: ['طلب عرض سعر', 'Request for quotation'], number: r.number, doc: ['rfq', r.id], barcode: true, meta: [[D, r.date], [['آخر موعد للرد', 'Reply by'], r.due_date], [['التسليم إلى', 'Deliver to'], nameOf(r, 'warehouse')]], parties: s.name ? [[['المورد', 'Supplier'], [s.name, s.email]]] : [],
   tables: [{ cols: [LINE, SKU, ITEM, UOM, Q, c('blank1', ['سعر الوحدة', 'Unit price'], undefined, { text: () => '' }), c('blank2', ['الإجمالي', 'Total'], undefined, { text: () => '' })], rows: numbered(r.lines) }], notes: [[NOTES, r.notes], [['يُرجى ذكر', 'Please state'], t(['العملة ومدة التوريد ومدة سريان العرض وشروط الدفع.', 'currency, lead time, how long the offer is valid, and payment terms.'])]], signs: [['ختم المورد وتوقيعه', 'Supplier stamp and signature']],
 }))
 const contractSpec = (r: Row): Spec => ({
@@ -83,7 +83,7 @@ const contractSpec = (r: Row): Spec => ({
 })
 const productionSpec = (m: Row): Spec => ({
   title: ['أمر إنتاج', 'Production order'], number: m.number, doc: ['production', m.id], status: m.status, barcode: true,
-  meta: [[['المنتج', 'Product'], `${m.sku} · ${nameOf(m, 'product')}`], [QTY, `${qty(m.qty)} ${m.uom}`], [['المنتَج فعلياً', 'Produced'], Number(m.produced_qty) ? `${qty(m.produced_qty)} ${m.uom}` : ''], [D, m.date], [['تاريخ الاستحقاق', 'Due date'], m.due_date], [['المستودع', 'Warehouse'], m.warehouse], [['الحالة', 'Status'], said(m.status)]],
+  meta: [[['المنتج', 'Product'], `${m.sku} · ${nameOf(m, 'product')}`], [QTY, `${qty(m.qty)} ${nameOf(m, 'uom')}`], [['المنتَج فعلياً', 'Produced'], Number(m.produced_qty) ? `${qty(m.produced_qty)} ${nameOf(m, 'uom')}` : ''], [D, m.date], [['تاريخ الاستحقاق', 'Due date'], m.due_date], [['المستودع', 'Warehouse'], nameOf(m, 'warehouse')], [['الحالة', 'Status'], said(m.status)]],
   tables: [{ title: ['المواد المطلوبة', 'Materials'], cols: [LINE, SKU, ITEM, UOM, Q, c('value', ['التكلفة', 'Cost'], 'money'), c('blank', ['المصروف فعلياً', 'Actually used'], undefined, { text: () => '' })], rows: numbered(m.components) }], signs: [S.store, ['مشرف الإنتاج', 'Production supervisor'], ['الجودة', 'Quality']],
 })
 const workSpec = (w: Row): Spec => ({
@@ -101,7 +101,7 @@ const voucherSpec = (p: Row): Spec => ({
 })
 const journalSpec = (e: Row): Spec => ({
   title: ['سند قيد', 'Journal voucher'], number: e.number, doc: ['journal', e.id], barcode: true, meta: [[D, e.date], [['النوع', 'Type'], said(e.kind)], [['سجّله', 'Posted by'], e.creator], [['معكوس بالقيد', 'Reversed by'], e.reversed_by]],
-  tables: [{ cols: [c('code', ['الرمز', 'Code']), c('account', ['الحساب', 'Account']), c('partner', ['الطرف', 'Partner'], undefined, { text: (l) => l.partner ?? '' }), c('cost_center', ['مركز التكلفة', 'Cost center'], undefined, { text: (l) => [l.cost_center, l.project].filter(Boolean).join(' · ') }), c('debit', ['مدين', 'Debit'], 'money'), c('credit', ['دائن', 'Credit'], 'money')], rows: e.lines, foot: { code: t(['المجموع', 'Total']), debit: e.total, credit: e.total } }], notes: [[['البيان', 'Memo'], e.memo]], signs: [S.made, S.checked, S.approved],
+  tables: [{ cols: [c('code', ['الرمز', 'Code']), c('account', ['الحساب', 'Account']), c('partner', ['الطرف', 'Partner'], undefined, { text: (l) => l.partner ?? '' }), c('cost_center', ['مركز التكلفة', 'Cost center'], undefined, { text: (l) => [l.cost_center, l.project].filter(Boolean).join(' · ') }), c('debit', ['مدين', 'Debit'], 'money'), c('credit', ['دائن', 'Credit'], 'money')], rows: e.lines, foot: { code: t(['المجموع', 'Total']), debit: e.total, credit: e.total } }], notes: [[['البيان', 'Memo'], nameOf(e, 'memo')]], signs: [S.made, S.checked, S.approved],
 })
 const slipSpec = (r: Row): Spec[] => r.lines.map((l: Row): Spec => ({
   title: ['قسيمة راتب', 'Payslip'], number: `${r.number}-${l.code}`, doc: ['payslip', l.id], status: r.status, meta: [[['الشهر', 'Month'], `${String(r.month).padStart(2, '0')}/${r.year}`], [['الموظف', 'Employee'], l.employee], [['الرقم الوظيفي', 'Employee no.'], l.code], [['مركز التكلفة', 'Cost center'], l.cost_center], [['الآيبان', 'IBAN'], l.iban]],
@@ -109,7 +109,7 @@ const slipSpec = (r: Row): Spec[] => r.lines.map((l: Row): Spec => ({
   totals: [[['صافي الراتب', 'Net pay'], money(l.net), true]], signs: [['شؤون الموظفين', 'HR'], ['الموظف', 'Employee']],
 }))
 const inspectionSpec = (i: Row): Spec => ({
-  title: ['تقرير فحص جودة', 'Quality inspection report'], number: i.number, doc: ['inspection', i.id], barcode: true, meta: [[D, i.date], [['المرحلة', 'Stage'], said(i.stage)], [['الصنف', 'Item'], `${i.sku} · ${i.product}`], [['التشغيلة', 'Batch'], i.lot], [['المستند', 'Document'], i.document], [['المورد', 'Supplier'], i.partner], [QTY, `${qty(i.qty)} ${i.uom}`], [['حجم العينة', 'Sample size'], qty(i.sample_size)], [['حد القبول', 'Acceptance number'], i.accept_number], [['العيوب', 'Defects'], i.status === 'open' ? '' : i.defects], [['المقبول', 'Accepted'], i.status === 'open' ? '' : `${qty(i.accepted_qty)} ${i.uom}`], [['النتيجة', 'Result'], said(i.status)], [['الفاحص', 'Inspector'], i.inspector]],
+  title: ['تقرير فحص جودة', 'Quality inspection report'], number: i.number, doc: ['inspection', i.id], barcode: true, meta: [[D, i.date], [['المرحلة', 'Stage'], said(i.stage)], [['الصنف', 'Item'], `${i.sku} · ${nameOf(i, 'product')}`], [['التشغيلة', 'Batch'], i.lot], [['المستند', 'Document'], i.document], [['المورد', 'Supplier'], i.partner], [QTY, `${qty(i.qty)} ${nameOf(i, 'uom')}`], [['حجم العينة', 'Sample size'], qty(i.sample_size)], [['حد القبول', 'Acceptance number'], i.accept_number], [['العيوب', 'Defects'], i.status === 'open' ? '' : i.defects], [['المقبول', 'Accepted'], i.status === 'open' ? '' : `${qty(i.accepted_qty)} ${nameOf(i, 'uom')}`], [['النتيجة', 'Result'], said(i.status)], [['الفاحص', 'Inspector'], i.inspector]],
   tables: i.results?.length ? [{ cols: [LINE, c('name', ['الفحص', 'Check'], undefined, { text: (x) => x.name ?? x.check_name ?? x.label }), c('min', ['الأدنى', 'Min'], 'qty'), c('max', ['الأعلى', 'Max'], 'qty'), c('low', ['أقل قراءة', 'Lowest'], 'qty'), c('high', ['أعلى قراءة', 'Highest'], 'qty'), c('failed', ['غير مطابق', 'Failed'], 'int')], rows: numbered(i.results) }] : [], notes: [[NOTES, i.notes]], signs: [['الفاحص', 'Inspector'], S.approved],
 })
 

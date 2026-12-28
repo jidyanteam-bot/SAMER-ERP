@@ -1,7 +1,7 @@
 import type { PDFDocument, PDFFont, PDFPage } from 'pdf-lib'
-import { runs } from './bidi.ts'
+import { reads, runs } from './bidi.ts'
 import { code128 } from './code128.ts'
-import { LABELS, layout, wrap, type Label1, type Paper } from './paper.ts'
+import { LABELS, MARK, layout, wrap, type Label1, type Paper } from './paper.ts'
 
 /** Draws the documents as a PDF with real, selectable text. Works without a network: library and fonts come with the program. */
 export type Fonts = { regular: ArrayBuffer | Uint8Array; bold: ArrayBuffer | Uint8Array }
@@ -23,7 +23,7 @@ async function open(fonts: Fonts) {
   const color = (h: string) => rgb(parseInt(h.slice(1, 3), 16) / 255, parseInt(h.slice(3, 5), 16) / 255, parseInt(h.slice(5, 7), 16) / 255)
   /** x is the left edge of the box; `right` says on which side the text stands. */
   const line = (page: PDFPage, s: string, left: number, w: number, top: number, size: number, b: boolean, rtl: boolean, side: 'left' | 'right' | 'center', hex: string) => {
-    const f: PDFFont = b ? bold : regular, parts = runs(safe(s), rtl), total = measure(s, size, b)
+    const f: PDFFont = b ? bold : regular, parts = runs(safe(s), reads(s, rtl)), total = measure(s, size, b)
     let x = side === 'left' ? left : side === 'right' ? left + w - total : left + (w - total) / 2
     const y = page.getHeight() - top - size * 0.98
     for (const r of parts) { page.drawText(r.text, { x, y, size, font: f, color: color(hex) }); x += f.widthOfTextAtSize(r.text, size) }
@@ -42,7 +42,7 @@ async function open(fonts: Fonts) {
 const finish = async (doc: PDFDocument, title: string, lang: string) => { doc.setTitle(title, { showInWindowTitleBar: true }); doc.setLanguage(lang); doc.setProducer('SAM ERP'); doc.setCreator('SAM ERP'); return doc.save() }
 
 export async function toPdf(papers: Paper[], paper: string, landscape: boolean | null, fonts: Fonts, qrBits: QrBits): Promise<Uint8Array> {
-  const d = await open(fonts)
+  const d = await open(fonts), image = papers.find((p) => p.image)?.image, png = image ? await d.doc.embedPng(image).catch(() => null) : null
   for (const p of papers) {
     const rtl = p.lang === 'ar', { ops, pages, size: [W, H] } = layout(p, paper, landscape ?? !!p.landscape, d.measure), sheets = Array.from({ length: pages }, () => d.doc.addPage([W, H]))
     for (const o of ops) {
@@ -50,11 +50,12 @@ export async function toPdf(papers: Paper[], paper: string, landscape: boolean |
       if (o.k === 'rect') page.drawRectangle({ x: left, y: H - o.y - o.h, width: o.w, height: o.h, color: d.color(o.color) })
       else if (o.k === 'bars') d.bars(page, o.bars, left, o.y, o.w, o.h)
       else if (o.k === 'qr') d.qr(page, qrBits(o.text), left, o.y, o.w)
-      else if (o.k === 'mark') { // the leaf with the path, as in the logo
-        const s = o.w / 32
-        page.drawSvgPath('M10 0H32V22A10 10 0 0 1 22 32H0V10A10 10 0 0 1 10 0Z', { x: left, y: H - o.y, scale: s, color: d.color('#12284c') })
-        page.drawSvgPath('M7 24C12 24 12 16 16 16S20 8 25 8', { x: left, y: H - o.y, scale: s, borderColor: d.color('#ffffff'), borderWidth: 2.4 })
-        page.drawCircle({ x: left + 25 * s, y: H - o.y - 8 * s, size: 3 * s, color: d.color('#f5a524') })
+      else if (o.k === 'mark' && p.image && png) { const s = Math.min(o.w / png.width, o.h / png.height), w = png.width * s, h = png.height * s; page.drawImage(png, { x: rtl ? left + o.w - w : left, y: H - o.y - (o.h + h) / 2, width: w, height: h }) }
+      else if (o.k === 'mark') {
+        const s = o.w / 140
+        page.drawSvgPath(MARK.leaf, { x: left, y: H - o.y, scale: s, color: d.color('#12284c') })
+        page.drawSvgPath(MARK.path, { x: left - 9.2 * s, y: H - o.y + 9.2 * s, scale: s * 1.32, borderColor: d.color('#ffffff'), borderWidth: 14, borderLineCap: 1 })
+        for (const [x, y] of MARK.dots) page.drawCircle({ x: left + (x * 1.32 - 9.2) * s, y: H - o.y - (y * 1.32 - 9.2) * s, size: 7.5 * 1.32 * s, color: d.color('#f5a524') })
       } else d.line(page, o.s, left, o.w, o.y, o.size, o.bold, rtl, o.align === 'center' ? 'center' : (o.align === 'start') === rtl ? 'right' : 'left', o.color)
     }
   }

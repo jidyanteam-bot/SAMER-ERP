@@ -62,12 +62,12 @@ async function savePlan({ sql }: Ctx, b: z.output<typeof zPlan>, id?: number) {
 export function qualityRoutes(app: FastifyInstance) {
   const tag = 'Quality', read = 'inventory:read', write = 'inventory:write'
   route(app, { method: 'GET', url: '/quality/plans', perm: read, tag, summary: 'Inspection plans', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select q.*, p.sku, p.name as product, s.name as supplier, (select json_agg(json_build_object('name', c.name, 'kind', c.kind, 'min', c.min::text, 'max', c.max::text, 'unit', c.unit) order by c.id) from quality_checks c where plan_id = q.id) as lines
+    list(sql, sql`select q.*, p.sku, p.name as product, p.name_en as product_en, s.name as supplier, (select json_agg(json_build_object('name', c.name, 'kind', c.kind, 'min', c.min::text, 'max', c.max::text, 'unit', c.unit) order by c.id) from quality_checks c where plan_id = q.id) as lines
       from quality_plans q join products p on p.id = q.product_id left join partners s on s.id = q.supplier_id`, query, { search: ['sku', 'product', 'supplier'], filters: ['stage', 'product_id'] }))
   route(app, { method: 'POST', url: '/quality/plans', perm: 'inventory:approve', tag, summary: 'Create plan', body: zPlan }, (c) => savePlan(c, c.body))
   route(app, { method: 'PUT', url: '/quality/plans/:id', perm: 'inventory:approve', tag, summary: 'Change plan', body: zPlan }, (c) => savePlan(c, c.body, c.id))
 
-  const view = (sql: Tx) => sql`select i.*, p.sku, p.name as product, p.uom, l.code as lot, w.name as warehouse, v.name as partner, u.name as inspector, coalesce(s.number, m.number) as document from inspections i join products p on p.id = i.product_id
+  const view = (sql: Tx) => sql`select i.*, p.sku, p.name as product, p.name_en as product_en, p.uom, l.code as lot, w.name as warehouse, v.name as partner, u.name as inspector, coalesce(s.number, m.number) as document from inspections i join products p on p.id = i.product_id
     join warehouses w on w.id = i.warehouse_id left join lots l on l.id = i.lot_id left join partners v on v.id = i.partner_id left join users u on u.id = i.decided_by left join shipments s on i.source_type = 'shipment' and s.id = i.source_id left join production_orders m on i.source_type = 'production' and m.id = i.source_id`
   route(app, { method: 'GET', url: '/quality/inspections', perm: read, tag, summary: 'Inspections', query: zList }, ({ sql, query }) => list(sql, view(sql), query, { search: ['number', 'sku', 'product', 'lot', 'document', 'partner'], filters: ['status', 'warehouse_id', 'product_id'] }))
   route(app, { method: 'GET', url: '/quality/inspections/:id', perm: read, tag, summary: 'Inspection with its checks' }, async ({ sql, id }) => ({ ...(await one(sql, sql`select * from (${view(sql)}) x where id = ${id}`)), results: await sql`select * from inspection_results where inspection_id = ${id} order by id` }))

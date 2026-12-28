@@ -4,7 +4,8 @@ import { isValidElement, useEffect, useMemo, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom'
 import { ENUM, STATUS, android, api, inLang, lang, money, nameOf, printPage, qty, saveFile, say, t, today, useApi, useLookups, whole, type Label, type Lang, type Row } from './lib.tsx'
 import { code128 } from './out/code128.ts'
-import { LABELS, SIZES, layout, toSheet, type Cell, type Label1, type Op, type PTable, type Paper } from './out/paper.ts'
+import { reads } from './out/bidi.ts'
+import { LABELS, MARK, SIZES, layout, toSheet, type Cell, type Label1, type Op, type PTable, type Paper } from './out/paper.ts'
 import type { Style } from './out/xlsx.ts'
 import { Alert, Modal, On, numeric, type Col } from './ui.tsx'
 
@@ -53,7 +54,7 @@ const stampTime = () => new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', t
 function toPaper(s: Spec, o: Options, code: string, company: Row, print: Row, stamp: string | undefined): Paper {
   const tables = s.tables.map((x) => table(x, o.prices))
   return {
-    lang: o.lang, title: t(s.title), code, number: s.number, stamp, logo: o.logo && !s.plain,
+    lang: o.lang, title: t(s.title), code, number: s.number, stamp, logo: o.logo && !s.plain, image: (o.logo && !s.plain && print.image) || undefined,
     company: { name: company.name ?? '', lines: s.plain ? [] : [[company.tax_number && `${t(['الرقم الضريبي', 'Tax no.'])}: ${company.tax_number}`, company.cr_number && `${t(['السجل التجاري', 'C.R.'])}: ${company.cr_number}`].filter(Boolean).join(' · '), company.address, company.phone].filter(Boolean) },
     meta: (s.meta ?? []).filter(([, v]) => v !== null && v !== undefined && v !== '' && v !== false).map(([k, v]) => [t(k), String(v)]),
     parties: (s.parties ?? []).map(([k, l]) => ({ title: t(k), lines: l.filter(Boolean) as string[] })).filter((x) => x.lines.length), tables,
@@ -83,7 +84,7 @@ const qrBits = (text: string) => { const q = qrcode(0, 'M'); q.addData(text); q.
 const barsPath = (units: number[]) => { let x = 0, d = ''; units.forEach((n, i) => { if (i % 2 === 0) d += `M${x} 0h${n}v1h-${n}z`; x += n }); return { d, n: x } }
 const qrPath = (bits: boolean[][]) => bits.map((r, y) => r.map((b, x) => (b ? `M${x} ${y}h1v1h-1z` : '')).join('')).join('')
 
-function PageSvg({ ops, size: [W, H], rtl }: { ops: Op[]; size: [number, number]; rtl: boolean }) {
+function PageSvg({ ops, size: [W, H], rtl, image }: { ops: Op[]; size: [number, number]; rtl: boolean; image?: string }) {
   const left = (o: { x: number; w: number }) => (rtl ? W - o.x - o.w : o.x)
   return (
     <svg className="paper" viewBox={`0 0 ${W} ${H}`} style={{ width: `${W / 72}in`, height: `${H / 72}in` }} direction={rtl ? 'rtl' : 'ltr'} fontFamily={FONT}>
@@ -92,9 +93,9 @@ function PageSvg({ ops, size: [W, H], rtl }: { ops: Op[]; size: [number, number]
         if (o.k === 'rect') return <rect key={i} x={left(o)} y={o.y} width={o.w} height={o.h} fill={o.color} />
         if (o.k === 'bars') { const b = barsPath(o.bars); return <path key={i} d={b.d} transform={`translate(${left(o)} ${o.y}) scale(${o.w / b.n} ${o.h})`} fill="#000" shapeRendering="crispEdges" /> }
         if (o.k === 'qr') { const b = qrBits(o.text); return <path key={i} d={qrPath(b)} transform={`translate(${left(o)} ${o.y}) scale(${o.w / b.length})`} fill="#000" shapeRendering="crispEdges" /> }
-        if (o.k === 'mark') return <g key={i} transform={`translate(${left(o)} ${o.y}) scale(${o.w / 32})`}><path d="M10 0H32V22A10 10 0 0 1 22 32H0V10A10 10 0 0 1 10 0Z" fill="#12284c" /><path d="M7 24C12 24 12 16 16 16S20 8 25 8" fill="none" stroke="#fff" strokeWidth="2.4" /><circle cx="25" cy="8" r="3" fill="#f5a524" /></g>
+        if (o.k === 'mark') return image ? <image key={i} href={image} x={left(o)} y={o.y} width={o.w} height={o.h} preserveAspectRatio={rtl ? 'xMaxYMid' : 'xMinYMid'} /> : <g key={i} transform={`translate(${left(o)} ${o.y}) scale(${o.w / 140})`}><path d={MARK.leaf} fill="#12284c" /><g transform="translate(-9.2 -9.2) scale(1.32)"><path d={MARK.path} fill="none" stroke="#fff" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round" />{MARK.dots.map(([x, y]) => <circle key={x} cx={x} cy={y} r="7.5" fill="#f5a524" />)}</g></g>
         const right = (o.align === 'start') === rtl, x = o.align === 'center' ? left(o) + o.w / 2 : right ? left(o) + o.w : left(o)
-        return <text key={i} x={x} y={o.y + o.size * 0.98} fontSize={o.size} fontWeight={o.bold ? 700 : 400} fill={o.color} textAnchor={o.align === 'center' ? 'middle' : o.align === 'start' ? 'start' : 'end'}>{o.s}</text>
+        return <text key={i} x={x} y={o.y + o.size * 0.98} fontSize={o.size} fontWeight={o.bold ? 700 : 400} fill={o.color} direction={reads(o.s, rtl) ? 'rtl' : 'ltr'} textAnchor={o.align === 'center' ? 'middle' : right === reads(o.s, rtl) ? 'start' : 'end'}>{o.s}</text>
       })}
     </svg>
   )
@@ -147,7 +148,7 @@ export function OutputDialog({ code, title, build, name, csv, onClose }: { code:
     return toPaper(s, o, code, company, print, stamp)
   }))), [specs, JSON.stringify(o), company, print, past?.times])
   const sheets = useMemo(() => (loaded ? papers.map((p) => ({ p, ...layout(p, o.paper, o.turn ? o.turn === 'landscape' : !!p.landscape, measure) })) : []), [papers, loaded, o.paper, o.turn])
-  const pages = sheets.flatMap((s, i) => Array.from({ length: s.pages }, (_, n) => ({ k: `${i}-${n}`, ops: s.ops.filter((x) => x.page === n), size: s.size, rtl: s.p.lang === 'ar' })))
+  const pages = sheets.flatMap((s, i) => Array.from({ length: s.pages }, (_, n) => ({ k: `${i}-${n}`, ops: s.ops.filter((x) => x.page === n), size: s.size, rtl: s.p.lang === 'ar', image: s.p.image })))
   const log = (format: string) => { for (const s of specs) if (s.doc) void api('/outputs', 'POST', { output: code, doc_type: s.doc[0], doc_id: s.doc[1], number: s.number, format, copies, lang: o.lang }).catch(() => {}) }
   const go = async (what: string, fn: () => Promise<unknown>) => { setBusy(what); setErr(undefined); try { await fn() } catch (e) { if ((e as Error).name !== 'AbortError') setErr(e) } finally { setBusy('') } }
   const file = fileName(specs.length === 1 && first?.number ? first.number : `${name}-${today()}`)
@@ -193,7 +194,7 @@ export function OutputDialog({ code, title, build, name, csv, onClose }: { code:
 export function Output({ code, title = ['طباعة', 'Print'], build, name, main, label }: { code: string; title?: Label; build: () => Spec | Spec[]; name?: string; main?: boolean; label?: Label }) {
   const [make, setMake] = useState<(() => Spec[]) | null>(null)
   const open = () => setMake(() => () => [build()].flat())
-  return <><button className={`btn no-print ${main ? 'btn-main' : ''}`} onClick={open}><Printer size={16} />{t(label ?? ['طباعة وتصدير', 'Print / export'])}</button><On press="Print" run={open} />{make && <OutputDialog code={code} title={title} build={make} name={name ?? code} onClose={() => setMake(null)} />}</>
+  return <><button data-output className={`btn no-print ${main ? 'btn-main' : ''}`} onClick={open}><Printer size={16} />{t(label ?? ['طباعة وتصدير', 'Print / export'])}</button><On press="Print" run={open} />{make && <OutputDialog code={code} title={title} build={make} name={name ?? code} onClose={() => setMake(null)} />}</>
 }
 /** A list or report as an output: title, filters in words, table. */
 export const listSpec = (title: Label, cols: Col[], rows: readonly Row[], meta: [Label, any][] = [], foot?: Row): Spec => ({ title, plain: true, meta, tables: [{ cols, rows, foot }] })

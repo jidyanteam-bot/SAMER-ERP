@@ -101,7 +101,7 @@ async function mrp(sql: Tx): Promise<Row[]> {
 export function manufacturingRoutes(app: FastifyInstance) {
   const tag = 'Manufacturing', read = 'manufacturing:read', write = 'manufacturing:write'
   route(app, { method: 'GET', url: '/boms', perm: read, tag, summary: 'Bills of materials', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select b.*, p.sku, p.name as product, p.uom, (select json_agg(json_build_object('product_id', l.product_id, 'product', c.name, 'uom', c.uom, 'qty', l.qty::text, 'scrap_pct', l.scrap_pct::text) order by l.id) from bom_lines l join products c on c.id = l.product_id where bom_id = b.id) as lines,
+    list(sql, sql`select b.*, p.sku, p.name as product, p.name_en as product_en, p.uom, (select json_agg(json_build_object('product_id', l.product_id, 'product', c.name, 'uom', c.uom, 'qty', l.qty::text, 'scrap_pct', l.scrap_pct::text) order by l.id) from bom_lines l join products c on c.id = l.product_id where bom_id = b.id) as lines,
       (select coalesce(json_agg(json_build_object('work_center_id', o.work_center_id, 'work_center', w.name, 'name', o.name, 'minutes', o.minutes::text) order by o.id), '[]') from bom_operations o join work_centers w on w.id = o.work_center_id where bom_id = b.id) as operations
       from boms b join products p on p.id = b.product_id where b.active`, query, { search: ['sku', 'product'], filters: ['kind'] }))
   route(app, { method: 'POST', url: '/boms', perm: write, tag, summary: 'Create BOM (replaces the active version)', body: zBom }, (c) => saveBom(c.sql, c.body))
@@ -125,11 +125,11 @@ export function manufacturingRoutes(app: FastifyInstance) {
     return bom
   }
 
-  const orders = (sql: Tx) => sql`select m.*, p.sku, p.name as product, p.uom, p.track_serials, w.name as warehouse from production_orders m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id`
+  const orders = (sql: Tx) => sql`select m.*, p.sku, p.name as product, p.name_en as product_en, p.uom, p.track_serials, w.name as warehouse from production_orders m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id`
   route(app, { method: 'GET', url: '/production', perm: read, tag, summary: 'Production orders', query: zList }, ({ sql, query }) => list(sql, orders(sql), query, { search: ['number', 'sku', 'product'], filters: ['status'] }))
   route(app, { method: 'GET', url: '/production/:id', perm: read, tag, summary: 'Production order' }, async ({ sql, id }) => {
     const m = await one(sql, sql`select * from (${orders(sql)}) x where id = ${id}`)
-    return { ...m, components: await sql`select c.*, p.sku, p.name as product, p.uom, p.track_lots, p.track_serials, coalesce(b.qty, 0) as on_hand from production_components c join products p on p.id = c.product_id left join stock_balances b on b.product_id = c.product_id and b.warehouse_id = ${m.warehouse_id} where production_id = ${id} order by c.id` }
+    return { ...m, components: await sql`select c.*, p.sku, p.name as product, p.name_en as product_en, p.uom, p.track_lots, p.track_serials, coalesce(b.qty, 0) as on_hand from production_components c join products p on p.id = c.product_id left join stock_balances b on b.product_id = c.product_id and b.warehouse_id = ${m.warehouse_id} where production_id = ${id} order by c.id` }
   })
   route(app, { method: 'POST', url: '/production', perm: write, tag, summary: 'Create production order', body: zProduction }, (c) => createProduction(c, c.body))
   route(app, { method: 'PUT', url: '/production/:id', perm: write, tag, summary: 'Change order: everything before materials are issued, only the due date after', body: zProduction }, async ({ sql, id, body: b }) => {

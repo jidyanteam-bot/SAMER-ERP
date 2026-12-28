@@ -6,6 +6,7 @@ import { Action, Alert, Badge, Stat, Table, Title, type Field } from '../ui.tsx'
 import { PrintDoc } from '../forms.tsx'
 import { stamp } from './parts.tsx'
 import { Attachments } from './platform.tsx'
+import { Reserved } from './reservations.tsx'
 import { Card, Wait, useDoc } from './supply.tsx'
 
 const date: Field = { key: 'date', label: ['التاريخ', 'Date'], type: 'date', required: true }
@@ -26,6 +27,7 @@ export function WorkOrder() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label={['التاريخ', 'Date']} value={w.date} tone={w.late ? 'text-bad' : ''} /><Stat label={['ساعات العمل', 'Hours worked']} value={qty(w.hours)} /><Stat label={['ساعات التوقف', 'Downtime hours']} value={qty(w.downtime)} /><Stat label={['قطع الغيار', 'Spare parts']} value={money(w.parts_cost)} /></div>
       <Card title={['العمل', 'Work']}><div className="p-4 space-y-3 whitespace-pre-line"><p>{w.description}</p>{w.employee && <p className="text-mute">{t(['الفني', 'Technician'])}: {w.employee}</p>}{w.notes && <p>{w.notes}</p>}</div></Card>
       {w.parts.length > 0 && <Card title={['قطع الغيار', 'Spare parts']}><Table rows={w.parts} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['القطعة', 'Part'] }, { key: 'warehouse', label: ['المستودع', 'Warehouse'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, { key: 'cost', label: ['التكلفة', 'Cost'], type: 'money' }]} /></Card>}
+      <Reserved by={{ work_order_id: w.id }} init={{ purpose: 'maintenance', work_order_id: w.id, need_date: w.date }} add={w.status === 'open'} />
       <Entries list={w.entries} />
       <Attachments type="work_order" id={w.id} />
     </>

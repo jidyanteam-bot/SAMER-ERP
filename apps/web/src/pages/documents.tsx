@@ -2,7 +2,7 @@ import { TX } from '../tx.ts'
 import { MessageCircle } from 'lucide-react'
 import { useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { ENUM, money, qty, t, useApi, useCan, useLookups, useSend, type Label, type Row } from '../lib.tsx'
+import { ENUM, money, qty, t, useApi, useCan, useLookups, useSend, type Label, type Row, nameOf } from '../lib.tsx'
 import { Codes, countCodes, sendCodes, type Code } from '../codes.tsx'
 import { PrintDoc } from '../forms.tsx'
 import { Attachments } from './platform.tsx'
@@ -12,6 +12,7 @@ import { amendFields, bankField, orderFields } from '../resources.tsx'
 import { Receive } from './supply.tsx'
 import { Action, Alert, Badge, Form, List, Loading, Modal, Stat, Table, Title, type Field, On } from '../ui.tsx'
 import { Work } from '../work.tsx'
+import { Reserved } from './reservations.tsx'
 
 const date: Field = { key: 'date', label: ['التاريخ', 'Date'], type: 'date', required: true }
 const useDoc = (path: string) => { const { id } = useParams(); return { id, ...useApi(`${path}/${id}`) } }
@@ -105,7 +106,7 @@ export function Invoice({ side }: { side: 'sale' | 'purchase' }) {
         <div className="grid sm:grid-cols-2 gap-6">{side === 'sale' ? <>{party(company, ['البائع', 'Seller'])}{party(i.partner_info, ['العميل', 'Customer'])}</> : <>{party(i.partner_info, ['المورد', 'Supplier'])}{party(company, ['المشتري', 'Buyer'])}</>}</div>
         <Table rows={i.lines} cols={[{ key: 'description', label: ['البيان', 'Description'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, { key: 'price', label: ['السعر', 'Price'], type: 'qty' }, { key: 'discount', label: ['خصم', 'Discount'], type: 'pct' }, { key: 'net', label: ['الصافي', 'Net'], type: 'money' }, { key: 'tax_rate', label: ['الضريبة %', 'Tax %'], type: 'pct' }, { key: 'tax', label: ['الضريبة', 'Tax'], type: 'money' }]} />
         <div className="flex flex-wrap items-end justify-between gap-6">{i.qr ? <div><Qr text={i.qr} />{i.einvoice && <div className="text-mute text-xs mt-1">{t(['الفاتورة الإلكترونية رقم', 'E-invoice no.'])} <span className="num">{i.einvoice.icv}</span></div>}</div> : <span />}<dl className="w-full max-w-xs space-y-1">{([[['قبل الضريبة', 'Subtotal'], i.subtotal], [['الضريبة', 'Tax'], i.tax_total], [['الإجمالي', 'Total'], i.total], [['المسدد', 'Settled'], i.settled], [['المتبقي', 'Balance due'], i.open]] as [Label, string][]).map(([l, v], k) => <div key={k} className={`flex justify-between gap-8 ${k === 2 || k === 4 ? 'font-semibold border-t border-line pt-1' : ''}`}><dt>{t(l)}</dt><dd className="num">{money(v)} {i.currency}</dd></div>)}</dl></div>
-        {i.payments.length > 0 && <div className="no-print text-mute">{t(['الدفعات', 'Payments'])}: {i.payments.map((p: Row) => `${p.number} (${money(p.amount)}${p.status === 'void' ? ` ${t(['ملغاة', 'void'])}` : ''})`).join('، ')}</div>}
+        {i.payments.length > 0 && <div className="no-print text-mute">{t(['الدفعات', 'Payments'])}: {i.payments.map((p: Row) => `${p.number} (${money(p.amount)}${p.status === 'void' ? ` ${t(['ملغاة', 'void'])}` : ''})`).join(t(['، ', ', ']))}</div>}
       </article>
       <Attachments type={`${side}_invoice`} id={i.id} />
     </>
@@ -118,7 +119,7 @@ export function Journal() {
   return (
     <>
       <Title sub={<><span className="num">{e.date}</span> · {t(ENUM[e.kind]!)} · {e.creator}{e.reversed_by && ` · ${t(['معكوس بالقيد', 'Reversed by'])} ${e.reversed_by}`}</>} actions={<><PrintDoc kind="journal" row={e} />{can('finance:approve') && <><Action label={['تعديل البيان', 'Edit']} path={`/journal/${e.id}`} method="PUT" initial={e} fields={[{ key: 'memo', label: ['البيان', 'Memo'], required: true, full: true }]} />{e.kind === 'manual' && !e.reversed_by && <Action bad label={['عكس القيد', 'Reverse']} path={`/journal/${e.id}/reverse`} fields={[date]} onDone={(r) => go(`/journal/${r.id}`)} />}</>}</>}>{e.number}</Title>
-      <p className="mb-3">{e.memo}</p>
+      <p className="mb-3">{nameOf(e, 'memo')}</p>
       <section className="card"><Table rows={e.lines} foot={{ code: t(['المجموع', 'Total']), debit: e.total, credit: e.total }} cols={[{ key: 'code', label: ['الرمز', 'Code'] }, { key: 'account', label: ['الحساب', 'Account'] }, { key: 'debit', label: ['مدين', 'Debit'], type: 'money' }, { key: 'credit', label: ['دائن', 'Credit'], type: 'money' }, { key: 'partner', label: ['الطرف', 'Partner'] }, { key: 'cost_center', label: ['مركز التكلفة', 'Cost center'] }, { key: 'project', label: ['المشروع', 'Project'] }]} /></section>
       <Attachments type="journal" id={e.id} />
     </>
@@ -149,7 +150,7 @@ export function Production() {
   const w = can('manufacturing:write'), total = Number(m.material_cost) + Number(m.operation_cost)
   return (
     <>
-      <Title sub={<>{m.product} · {m.warehouse} · <Badge s={m.status} /></>} actions={<><PrintDoc kind="production" row={m} />{w && <>
+      <Title sub={<>{nameOf(m, 'product')} · {nameOf(m, 'warehouse')} · <Badge s={m.status} /></>} actions={<><PrintDoc kind="production" row={m} />{w && <>
         {['draft', 'issued'].includes(m.status) && <Action label={['تعديل', 'Edit']} path={`/production/${m.id}`} method="PUT" initial={{ ...m, qty: Number(m.qty) }} transform={(b) => ({ product_id: m.product_id, warehouse_id: m.warehouse_id, qty: m.qty, date: m.date, ...b })}
           fields={[...(m.status === 'draft' ? [{ key: 'qty', label: ['الكمية', 'Quantity'], type: 'number', required: true }, { key: 'warehouse_id', label: ['المستودع', 'Warehouse'], type: 'select', required: true, options: (l: Record<string, Row[]>) => l.warehouses ?? [] }, date] as Field[] : []), { key: 'due_date', label: ['تاريخ الاستحقاق', 'Due date'], type: 'date' }]} />}
         {m.status === 'draft' && <><Action main label={['صرف المواد', 'Issue materials']} path={`/production/${m.id}/issue`} fields={[date, ...(m.components.some((c: Row) => c.track_lots) ? [picksField(m.components)] : [])]} wide={m.components.some((c: Row) => c.track_lots)} transform={(b) => ({ ...b, picks: b.picks?.length ? b.picks : undefined })} /><Action bad label={['إلغاء', 'Cancel']} path={`/production/${m.id}/cancel`} confirm={['إلغاء أمر الإنتاج؟', 'Cancel this production order?']} /></>}
@@ -157,6 +158,7 @@ export function Production() {
       </>}</>}>{m.number}</Title>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4"><Stat label={['المخطط / المنتج', 'Planned / produced']} value={`${qty(m.qty)} / ${qty(m.produced_qty)}`} /><Stat label={['تكلفة المواد', 'Materials']} value={money(m.material_cost)} /><Stat label={['تكلفة التشغيل', 'Operations']} value={money(m.operation_cost)} /><Stat label={['تكلفة الوحدة', 'Unit cost']} value={Number(m.produced_qty) ? money(total / Number(m.produced_qty)) : '—'} /></div>
       <section className="card"><Table rows={m.components} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['المادة', 'Component'] }, { key: 'qty', label: ['المطلوب', 'Required'], type: 'qty' }, { key: 'uom', label: ['الوحدة', 'Unit'] }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty' }, { key: 'value', label: ['التكلفة المصروفة', 'Issued value'], type: 'money' }]} /></section>
+      <Reserved by={{ production_id: m.id }} init={{ purpose: 'production', production_id: m.id, warehouse_id: m.warehouse_id, need_date: m.due_date }} add={['draft', 'issued'].includes(m.status)} />
     </>
   )
 }
@@ -208,7 +210,7 @@ export function Mrp() {
     <>
       <Title sub={t(['يقارن الطلب من المبيعات والإنتاج بالمخزون والوارد، ثم يقترح ما يُشترى وما يُصنّع.', 'Compares demand from sales and production with stock and supply, then proposes what to buy and make.'])} actions={can('manufacturing:write') && can('purchase:write') && !!data?.length && <Action main label={['إنشاء الأوامر المقترحة', 'Create proposed orders']} path="/mrp/run" onDone={setDone} fields={[{ key: 'warehouse_id', label: ['المستودع', 'Warehouse'], type: 'select', required: true, full: true, options: (l) => l.warehouses ?? [] }]} />}>{t(['تخطيط الاحتياجات (MRP)', 'Material planning (MRP)'])}</Title>
       <Alert error={error} />
-      {done && <p role="status" className="card p-3 mb-3">{t(['أُنشئت المسودات', 'Drafts created'])}: {done.created.join('، ') || '—'}{done.skipped.length > 0 && ` · ${t(['بلا مورد مفضل', 'no preferred supplier'])}: ${done.skipped.join('، ')}`}</p>}
+      {done && <p role="status" className="card p-3 mb-3">{t(['أُنشئت المسودات', 'Drafts created'])}: {done.created.join(t(['، ', ', '])) || '—'}{done.skipped.length > 0 && ` · ${t(['بلا مورد مفضل', 'no preferred supplier'])}: ${done.skipped.join(t(['، ', ', ']))}`}</p>}
       <section className="card">{data ? <Table rows={data} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['المنتج', 'Product'] }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty' }, { key: 'reserved', label: ['محجوز', 'Reserved'], type: 'qty' }, { key: 'incoming', label: ['قادم', 'Incoming'], type: 'qty' }, { key: 'dependent', label: ['احتياج التصنيع', 'Dependent demand'], type: 'qty' }, { key: 'reorder_point', label: ['حد الطلب', 'Reorder point'], type: 'qty' }, { key: 'action', label: ['الإجراء', 'Action'], type: 'enum' }, { key: 'qty', label: ['الكمية المقترحة', 'Proposed'], type: 'qty' }, { key: 'supplier', label: ['المورد', 'Supplier'] }]} /> : <Loading />}</section>
     </>
   )
@@ -225,7 +227,7 @@ export function Users() {
       <Title actions={w && <><button className="btn btn-main" onClick={() => setUser({})}>{t(['مستخدم جديد', 'New user'])}</button><On press="New user" run={() => setUser({})} /><On press="New role" run={() => setRole({ name: '', name_en: '', permissions: [] })} /></>}>{t(['المستخدمون والصلاحيات', 'Users and permissions'])}</Title>
       <List url="/users" name="users" onRow={w ? setUser : undefined} cols={[{ key: 'name', label: ['الاسم', 'Name'] }, { key: 'email', label: ['البريد', 'E-mail'] }, { key: 'role', label: ['الدور', 'Role'] }, { key: 'two_step', label: ['بخطوتين', 'Two-step'], type: 'bool' }, { key: 'active', label: ['نشط', 'Active'], type: 'bool' }]} />
       <div className="mt-6"><Title actions={w && <button className="btn" onClick={() => { send.reset(); setRole({ name: '', name_en: '', permissions: [] }) }}>{t(['دور جديد', 'New role'])}</button>}>{t(['الأدوار', 'Roles'])}</Title></div>
-      <section className="card">{roles && <Table rows={roles.rows} onRow={w ? (r) => { if (!r.permissions.includes('*')) { send.reset(); setRole(r) } } : undefined} cols={[{ key: 'name', label: ['الدور', 'Role'] }, { key: 'users', label: ['المستخدمون', 'Users'], type: 'int' }, { key: 'permissions', label: ['الإدارات', 'Departments'], render: (r) => r.permissions.includes('*') ? t(['كل الصلاحيات', 'Everything']) : MODULES.filter(([m]) => r.permissions.some((p: string) => p.startsWith(`${m}:`))).map(([, l]) => t(l)).join('، ') }]} />}</section>
+      <section className="card">{roles && <Table rows={roles.rows} onRow={w ? (r) => { if (!r.permissions.includes('*')) { send.reset(); setRole(r) } } : undefined} cols={[{ key: 'name', label: ['الدور', 'Role'] }, { key: 'users', label: ['المستخدمون', 'Users'], type: 'int' }, { key: 'permissions', label: ['الإدارات', 'Departments'], render: (r) => r.permissions.includes('*') ? t(['كل الصلاحيات', 'Everything']) : MODULES.filter(([m]) => r.permissions.some((p: string) => p.startsWith(`${m}:`))).map(([, l]) => t(l)).join(t(['، ', ', '])) }]} />}</section>
       {user && <Modal title={t(['مستخدم', 'User'])} onClose={() => setUser(null)}><Form fields={fields} initial={user} action={user.id ? `/users/${user.id}` : '/users'} method={user.id ? 'PUT' : 'POST'} onDone={() => setUser(null)} />{user.two_step && <div className="mt-4 border-t border-line pt-4"><Action label={['إيقاف التحقق بخطوتين لهذا المستخدم', 'Turn off two-step sign-in for this user']} path={`/users/${user.id}/totp-reset`} confirm={['استخدمه فقط بعد التأكد من أن صاحب الحساب فقد جواله.', 'Use this only once you are sure the owner of the account has lost their phone.']} onDone={() => setUser(null)} /></div>}</Modal>}
       {role && <Modal title={t(['الدور وصلاحياته', 'Role and permissions'])} onClose={() => setRole(null)}>
         <form data-save className="space-y-4" onSubmit={(e) => { e.preventDefault(); send.mutate({ path: role.id ? `/roles/${role.id}` : '/roles', method: role.id ? 'PUT' : 'POST', body: { name: role.name, name_en: role.name_en, permissions: role.permissions } }) }}>

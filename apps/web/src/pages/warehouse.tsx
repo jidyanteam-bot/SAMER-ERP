@@ -1,7 +1,7 @@
 import { ArrowDownToLine, Printer } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { api, printPage, qty, saveFile, t, today, useApi, useCan, useLookups, useSend, type Row } from '../lib.tsx'
+import { api, printPage, qty, saveFile, t, today, useApi, useCan, useLookups, useSend, type Row, nameOf } from '../lib.tsx'
 import { PrintDoc } from '../forms.tsx'
 import { Action, Alert, Badge, List, Loading, Modal, Stat, Table, Title, type Field, On } from '../ui.tsx'
 import { ScanBox } from '../codes.tsx'
@@ -28,8 +28,8 @@ export function Putaway() {
       {w && <ScanBox note={['امسح الصنف للوصول إليه', 'Scan an item to find it']} onScan={(r) => { const hit = data?.find((x) => x.product_id === r.id && (!r.lot || x.lot === r.lot)); if (!hit) return t([`${r.name}: لا شيء ينتظر الترفيف`, `${r.name}: nothing waiting`]); setFound(r.sku); setV((s) => ({ ...s, [key(hit)]: { ...s[key(hit)], on: true } })) }} />}
       <Alert error={error ?? send.error} />
       {bins && !active.length && <p className="card p-4 mb-3">{t(['لا توجد رفوف في هذا الموقع.', 'This site has no bins yet.'])} <Link className="text-brand underline" to="/bins">{t(['أنشئها أولاً', 'Create them first'])}</Link></p>}
-      <section className="card">{data ? <Table rows={rows} cols={[...(w ? [{ key: 'on', label: ['اختيار', 'Choose'] as [string, string], render: (r: Row) => <input type="checkbox" className="size-4 accent-brand" aria-label={`${r.product} ${r.lot ?? ''}`} checked={!!v[key(r)]?.on} onChange={(e) => setV({ ...v, [key(r)]: { ...v[key(r)], on: e.target.checked } })} /> }] : []), { key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['الصنف', 'Item'] }, { key: 'lot', label: ['التشغيلة', 'Batch'] }, { key: 'expiry_date', label: ['الصلاحية', 'Expiry'] }, { key: 'qty', label: ['بلا رف', 'Not put away'], type: 'qty' },
-        ...(w ? [{ key: 'q', label: ['تُرفَّف', 'Put away'] as [string, string], render: (r: Row) => <NumBox label={`${t(['الكمية', 'Quantity'])} ${r.product}`} max={Number(r.qty)} value={val(r).qty} onChange={(x) => setV({ ...v, [key(r)]: { ...v[key(r)], qty: x, on: true } })} /> }, { key: 'b', label: ['على رف', 'To bin'] as [string, string], render: (r: Row) => <select className="field min-w-28" aria-label={`${t(['الرف', 'Bin'])} ${r.product}`} value={val(r).bin} onChange={(e) => setV({ ...v, [key(r)]: { ...v[key(r)], bin: e.target.value, on: true } })}><option value="">—</option>{active.map((b) => <option key={b.id} value={b.id}>{b.code}</option>)}</select> }] : [])]} /> : !error && <Loading />}</section>
+      <section className="card">{data ? <Table rows={rows} cols={[...(w ? [{ key: 'on', label: ['اختيار', 'Choose'] as [string, string], render: (r: Row) => <input type="checkbox" className="size-4 accent-brand" aria-label={`${nameOf(r, 'product')} ${r.lot ?? ''}`} checked={!!v[key(r)]?.on} onChange={(e) => setV({ ...v, [key(r)]: { ...v[key(r)], on: e.target.checked } })} /> }] : []), { key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['الصنف', 'Item'] }, { key: 'lot', label: ['التشغيلة', 'Batch'] }, { key: 'expiry_date', label: ['الصلاحية', 'Expiry'] }, { key: 'qty', label: ['بلا رف', 'Not put away'], type: 'qty' },
+        ...(w ? [{ key: 'q', label: ['تُرفَّف', 'Put away'] as [string, string], render: (r: Row) => <NumBox label={`${t(['الكمية', 'Quantity'])} ${nameOf(r, 'product')}`} max={Number(r.qty)} value={val(r).qty} onChange={(x) => setV({ ...v, [key(r)]: { ...v[key(r)], qty: x, on: true } })} /> }, { key: 'b', label: ['على رف', 'To bin'] as [string, string], render: (r: Row) => <select className="field min-w-28" aria-label={`${t(['الرف', 'Bin'])} ${nameOf(r, 'product')}`} value={val(r).bin} onChange={(e) => setV({ ...v, [key(r)]: { ...v[key(r)], bin: e.target.value, on: true } })}><option value="">—</option>{active.map((b) => <option key={b.id} value={b.id}>{b.code}</option>)}</select> }] : [])]} /> : !error && <Loading />}</section>
     </>
   )
 }
@@ -48,7 +48,7 @@ export function BinStock() {
 function MoveBin({ r, done }: { r: Row; done: () => void }) {
   const { data } = useApi(`/bins?warehouse_id=${r.warehouse_id}&limit=500`), [to, setTo] = useState(''), [q, setQ] = useState(qtyOf(r.qty)), send = useSend(done)
   return (
-    <Modal title={`${r.product} — ${r.bin}`} onClose={done}>
+    <Modal title={`${nameOf(r, 'product')} — ${r.bin}`} onClose={done}>
       <div className="grid sm:grid-cols-2 gap-3"><label><span className="text-mute">{t(['إلى رف', 'To bin'])}</span><select className="field mt-1" value={to} onChange={(e) => setTo(e.target.value)}><option value="">{t(['إنزال من الرف', 'Take off the shelf'])}</option>{data?.rows.filter((b: Row) => b.active && b.id !== r.bin_id).map((b: Row) => <option key={b.id} value={b.id}>{b.code}</option>)}</select></label>
         <label><span className="text-mute">{t(['الكمية', 'Quantity'])}</span><input className="field num text-end mt-1" type="number" step="any" min={0} max={Number(r.qty)} value={q} onChange={(e) => setQ(e.target.value)} /></label></div>
       <div className="my-3"><Alert error={send.error} /></div><button className="btn btn-main" disabled={send.isPending || !(Number(q) > 0)} onClick={() => send.mutate({ path: '/putaway', body: { warehouse_id: r.warehouse_id, lines: [{ product_id: r.product_id, lot_id: r.lot_id, from_bin_id: r.bin_id, to_bin_id: Number(to) || null, qty: q }] } })}>{t(['نقل', 'Move'])}</button>
@@ -70,7 +70,7 @@ export function Shipment() {
   )
   return (
     <>
-      <Title sub={<><span className="num">{s.date}</span> · {s.partner} · {s.warehouse} · <Link className="text-brand underline" to={`/${s.side === 'sale' ? 'sales' : 'purchases'}/orders/${s.order_id}`}>{s.order_number}</Link></>} actions={<>
+      <Title sub={<><span className="num">{s.date}</span> · {s.partner} · {nameOf(s, 'warehouse')} · <Link className="text-brand underline" to={`/${s.side === 'sale' ? 'sales' : 'purchases'}/orders/${s.order_id}`}>{s.order_number}</Link></>} actions={<>
         {s.reversed_by && <span className="text-bad">{t(['عُكس بالمستند', 'Reversed by'])} {s.reversed_by}</span>}
         {s.delivery_id && <Link className="btn" to={`/deliveries/${s.delivery_id}?t=VL02N`}>{t(['تعديل التسليم', 'Change delivery'])}</Link>}
         {s.kind === 'receipt' && w && <Action label={['تعديل', 'Edit']} path={`/shipments/${s.id}`} method="PUT" fields={[{ key: 'delivery_note', label: ['رقم سند التسليم من المورد', "Supplier's delivery note"], full: true }]} initial={s} />}
@@ -118,8 +118,8 @@ export function Inspection() {
   const failed = i.results.some(bad), accepted = ok ?? (failed ? '0' : String(Number(i.qty))), numBox = (r: Row, k: string, l: [string, string]) => <label className="inline-flex items-center gap-1.5"><span className="text-mute">{t(l)}</span><input className="field num text-end w-24" type="number" step="any" aria-label={`${t(l)} ${r.name}`} value={v[r.id]?.[k] ?? ''} onChange={(e) => put(r.id, { [k]: e.target.value })} /></label>
   return (
     <>
-      <Title sub={<>{i.sku} · {i.product} · {i.warehouse} · <Badge s={i.status} /></>} actions={<PrintDoc kind="inspection" row={i} />}>{i.number}</Title>
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3"><Stat label={['الكمية المحجوزة للفحص', 'Held for inspection']} value={<><span className="num">{qty(i.qty)}</span> {i.uom}</>} /><Stat label={['حجم العينة', 'Sample size']} value={qty(i.sample_size)} /><Stat label={['أقصى معيب مقبول في العينة', 'Defects allowed in sample']} value={String(i.accept_number)} /><Stat label={['المستند', 'Document']} value={i.document ?? '—'} /><Stat label={['التشغيلة / المورد', 'Batch / supplier']} value={[i.lot, i.partner].filter(Boolean).join(' · ') || '—'} /></div>
+      <Title sub={<>{i.sku} · {nameOf(i, 'product')} · {nameOf(i, 'warehouse')} · <Badge s={i.status} /></>} actions={<PrintDoc kind="inspection" row={i} />}>{i.number}</Title>
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3"><Stat label={['الكمية المحجوزة للفحص', 'Held for inspection']} value={<><span className="num">{qty(i.qty)}</span> {nameOf(i, 'uom')}</>} /><Stat label={['حجم العينة', 'Sample size']} value={qty(i.sample_size)} /><Stat label={['أقصى معيب مقبول في العينة', 'Defects allowed in sample']} value={String(i.accept_number)} /><Stat label={['المستند', 'Document']} value={i.document ?? '—'} /><Stat label={['التشغيلة / المورد', 'Batch / supplier']} value={[i.lot, i.partner].filter(Boolean).join(' · ') || '—'} /></div>
       <Card title={['بنود الفحص', 'Checks']}><Table rows={i.results} cols={[{ key: 'name', label: ['البند', 'Check'] }, { key: 'limits', label: ['الحدود', 'Limits'], render: (r) => (r.kind === 'measure' ? <span className="num">{r.min === null ? '…' : qty(r.min)} – {r.max === null ? '…' : qty(r.max)} {r.unit}</span> : t(['مطابق أو معيب', 'Pass or fail'])) },
         { key: 'x', label: ['النتيجة', 'Result'], render: (r) => (open ? (r.kind === 'measure' ? <div className="flex flex-wrap gap-3">{numBox(r, 'low', ['أقل قراءة', 'Lowest'])}{numBox(r, 'high', ['أعلى قراءة', 'Highest'])}</div> : numBox(r, 'failed', ['عدد المعيب', 'Defects'])) : r.kind === 'measure' ? <span className="num">{qty(r.low)} – {qty(r.high)}</span> : n(r.failed)) },
         { key: 'ok', label: ['الحكم', 'Verdict'], render: (r) => (open ? (v[r.id] ? <span className={bad(r) ? 'text-bad' : 'text-good'}>{bad(r) ? t(['خارج الحدود', 'Out of limits']) : t(['ضمن الحدود', 'Within limits'])}</span> : '—') : r.ok === null ? '—' : <span className={r.ok ? 'text-good' : 'text-bad'}>{r.ok ? t(['ناجح', 'Passed']) : t(['راسب', 'Failed'])}</span>) }]} /></Card>

@@ -29,6 +29,7 @@ export function Receipt({ r }: { r: Row }) {
 
 type Line = { id: number; qty: string; discount: string; codes: Code[] }
 const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), (x) => x.toString(16).padStart(2, '0')).join('') // randomUUID is missing on plain http
+const AR = /[\u0600-\u06ff]/
 export function Till() {
   const me = useContext(UserContext), { data, error } = useApi('/pos/registers?limit=100'), [cash, setCash] = useState('0'), open = useSend(), can = useCan(), [reg, setReg] = useState<number>()
   if (!data) return <Wait error={error} />
@@ -39,7 +40,7 @@ export function Till() {
     <>
       <Title>{t(['نقطة البيع', 'Point of sale'])}</Title>
       <section className="card p-5 max-w-md space-y-3">
-        {free.length ? <><label className="block"><span className="text-mute">{t(['نقطة البيع', 'Register'])}</span><select className="field mt-1" value={chosen} onChange={(e) => setReg(Number(e.target.value))}>{free.map((r) => <option key={r.id} value={r.id}>{r.name} — {r.warehouse}</option>)}</select></label>
+        {free.length ? <><label className="block"><span className="text-mute">{t(['نقطة البيع', 'Register'])}</span><select className="field mt-1" value={chosen} onChange={(e) => setReg(Number(e.target.value))}>{free.map((r) => <option key={r.id} value={r.id}>{r.name} — {nameOf(r, 'warehouse')}</option>)}</select></label>
           <label className="block"><span className="text-mute">{t(['النقد في الدرج الآن', 'Cash in the drawer now'])}</span><input className="field num text-end mt-1" type="number" min={0} step="0.01" value={cash} onChange={(e) => setCash(e.target.value)} /></label>
           <Alert error={open.error} /><button className="btn btn-main" disabled={open.isPending || !can('sales:write')} onClick={() => open.mutate({ path: '/pos/sessions', body: { register_id: chosen, opening_cash: cash || '0' } })}>{t(['فتح الوردية', 'Open session'])}</button></>
           : <p className="text-mute">{data.rows.length ? t(['كل نقاط البيع مفتوحة لدى زملائك.', 'Every register is in use by a colleague.']) : t(['لم تُعرّف نقطة بيع بعد. أضفها من «نقاط البيع».', 'No register is set up yet. Add one under Registers.'])}</p>}
@@ -70,6 +71,7 @@ function Selling({ reg }: { reg: Row }) {
     setQ('')
     const plain = items.find((x) => x.barcode === code || x.sku.toLowerCase() === code.toLowerCase())
     if (plain) return add(plain)
+    if (AR.test(code) || code.includes(' ')) { const named = items.filter((x) => `${x.name} ${x.name_en ?? ''}`.toLowerCase().includes(code.toLowerCase())); if (named.length === 1) return add(named[0]!); if (named.length) return setQ(raw) } // a name: several items match, so they stay on the screen to choose from
     try { const r = await api(`/scan?code=${encodeURIComponent(code)}`), x = by.get(r.id); if (!x) setMsg(t([`${r.name}: لا يُباع هنا`, `${r.name}: not sold here`])); else add(x, Number(r.qty), x.track_serials ? r.lot : undefined) } catch (e) { setMsg((e as Error).message) }
   }
   const gross = (l: Line) => Math.round(Number(l.qty || 0) * Number(by.get(l.id)!.shelf) * (100 - Number(l.discount || 0))) / 100, total = Math.round(cart.reduce((s, l) => s + gross(l), 0) * 100) / 100
@@ -78,7 +80,7 @@ function Selling({ reg }: { reg: Row }) {
   if (slip) return <><div className="no-print flex justify-center gap-2 mb-4"><button autoFocus className="btn btn-main" onClick={() => setSlip(null)}>{t(['بيع جديد', 'New sale'])}</button><button className="btn" onClick={printPage}><Printer size={16} />{t(['طباعة الإيصال', 'Print receipt'])}</button></div>{slip.kind === 'invoice' && Number(slip.change) > 0 && <p className="no-print text-center text-xl font-semibold mb-3">{t(['الباقي للعميل', 'Change due'])}: <span className="num">{money(slip.change)}</span></p>}<Receipt r={slip} /></>
   return (
     <>
-      <Title sub={<>{reg.warehouse} · {reg.cashier}</>} actions={<>
+      <Title sub={<>{nameOf(reg, 'warehouse')} · {reg.cashier}</>} actions={<>
         <button className="btn" onClick={() => setRefunding(true)}>{t(['مرتجع', 'Refund'])}</button><On press="Refund" run={() => setRefunding(true)} />
         <Action label={['إيداع / سحب نقدي', 'Cash in / out']} path={`/pos/sessions/${reg.session_id}/cash`} fields={[{ key: 'direction', label: ['العملية', 'Operation'], type: 'select', required: true, options: ['out', 'in'] }, { key: 'amount', label: ['المبلغ', 'Amount'], type: 'number', required: true }, { key: 'account_id', label: ['الحساب المقابل', 'Other account'], type: 'select', required: true, options: (l) => (l.accounts ?? []).filter((a) => !a.is_group && !a.is_control) }, { key: 'memo', label: ['البيان', 'Memo'], required: true }]} transform={({ direction, ...b }) => ({ ...b, amount: String(direction === 'out' ? -Number(b.amount) : b.amount) })} />
         <Action label={['إغلاق الوردية', 'Close session']} path={`/pos/sessions/${reg.session_id}/close`} fields={[{ key: 'counted_cash', label: ['النقد المعدود في الدرج', 'Cash counted in the drawer'], type: 'number', required: true, full: true }]} /></>}>{reg.name}</Title>

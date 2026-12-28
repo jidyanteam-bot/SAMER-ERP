@@ -281,7 +281,7 @@ const zDelivery = z.object({ order_id: zId, date: zDate.default(today), lines: z
 export const zDeliveryChange = z.object({ date: zDate.optional(), lines: zDeliveryLines.optional(), ...shipTo })
 
 /** Lines of the order with what is delivered, and what this and other open deliveries hold. */
-const deliverable = (sql: Tx, order: number, delivery: number | null) => sql`select l.id, l.id as order_line_id, l.product_id, l.description, l.qty as ordered, l.moved_qty, p.sku, p.name as product, p.uom, p.type, p.weight, p.track_lots, p.track_serials, a.wave_id, coalesce(a.qty, 0) as allocated, coalesce(b.qty, 0) as on_hand,
+const deliverable = (sql: Tx, order: number, delivery: number | null) => sql`select l.id, l.id as order_line_id, l.product_id, l.description, l.qty as ordered, l.moved_qty, p.sku, p.name as product, p.name_en as product_en, p.uom, p.type, p.weight, p.track_lots, p.track_serials, a.wave_id, coalesce(a.qty, 0) as allocated, coalesce(b.qty, 0) as on_hand,
   coalesce(x.qty, 0) as qty, x.picks, l.qty - l.moved_qty - coalesce((select sum(y.qty) from delivery_lines y join deliveries d on d.id = y.delivery_id where y.order_line_id = l.id and d.status = 'open' and d.id is distinct from ${delivery}::int), 0) as open
   from order_lines l join orders o on o.id = l.order_id join products p on p.id = l.product_id left join allocations a on a.order_line_id = l.id left join stock_balances b on b.product_id = l.product_id and b.warehouse_id = o.warehouse_id
   left join delivery_lines x on x.order_line_id = l.id and x.delivery_id = ${delivery}::int where l.order_id = ${order} order by l.id`
@@ -599,7 +599,7 @@ export function tradeRoutes(app: FastifyInstance) {
     route(app, { method: 'GET', url: `/${path}/orders/:id`, perm: read, tag, summary: 'Order with lines and document flow' }, async ({ sql, id }) => {
       const order = await one(sql, sql`select * from (${orders(sql)}) x where id = ${id}`)
       const [lines, shipments, invoices, payments, deliveries] = await Promise.all([
-        sql`select l.*, p.sku, p.name as product, p.uom, p.type, p.track_lots, p.track_serials, p.shelf_life_days, coalesce(b.qty, 0) as on_hand, coalesce(a.qty, 0) as allocated,
+        sql`select l.*, p.sku, p.name as product, p.name_en as product_en, p.uom, p.type, p.track_lots, p.track_serials, p.shelf_life_days, coalesce(b.qty, 0) as on_hand, coalesce(a.qty, 0) as allocated,
           coalesce((select sum(x.qty) from delivery_lines x join deliveries d on d.id = x.delivery_id where x.order_line_id = l.id and d.status = 'open'), 0) as waiting from order_lines l join products p on p.id = l.product_id left join allocations a on a.order_line_id = l.id left join stock_balances b on b.product_id = l.product_id and b.warehouse_id = ${order.warehouse_id} where order_id = ${id} order by l.id`,
         sql`select s.*, (select sum(value) from shipment_lines where shipment_id = s.id) as value, (select sum(damaged_qty) from shipment_lines where shipment_id = s.id) as damaged,
           (select string_agg(distinct t.code, ', ') from stock_moves m join lot_moves lm on lm.move_id = m.id join lots t on t.id = lm.lot_id where m.source_type = 'shipment' and m.source_id = s.id) as lots from shipments s where order_id = ${id} order by id`,

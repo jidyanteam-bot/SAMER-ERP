@@ -24,10 +24,12 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Arabic"
 !insertmacro MUI_LANGUAGE "English"
-VIProductVersion "0.6.0.0"
+LangString LAN ${LANG_ARABIC} "السماح للجوال وأجهزة الشبكة"
+LangString LAN ${LANG_ENGLISH} "Allow phones and computers on the network"
+VIProductVersion "0.7.0.0"
 VIAddVersionKey ProductName "SAM ERP"
 VIAddVersionKey FileDescription "SAM ERP Setup"
-VIAddVersionKey FileVersion "0.6.0"
+VIAddVersionKey FileVersion "0.7.0"
 VIAddVersionKey LegalCopyright "Apache-2.0"
 
 Function .onInit
@@ -86,11 +88,11 @@ Section "SAM ERP"
   CreateShortcut "$DESKTOP\SAM ERP.lnk" "$INSTDIR\SAM ERP.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "${KEY}" DisplayName "SAM ERP"
-  WriteRegStr HKLM "${KEY}" DisplayVersion "0.6.0"
+  WriteRegStr HKLM "${KEY}" DisplayVersion "0.7.0"
   WriteRegStr HKLM "${KEY}" DisplayIcon "$INSTDIR\SAM ERP.exe"
   WriteRegStr HKLM "${KEY}" UninstallString '"$INSTDIR\uninstall.exe"'
 SectionEnd
-Section /o "السماح للجوال وأجهزة الشبكة (Phones / LAN)" LAN
+Section /o "$(LAN)" SecLan
   FileOpen $0 "$INSTDIR\lan.enabled" w
   FileClose $0
   nsExec::Exec 'netsh advfirewall firewall add rule name="SAM ERP" dir=in action=allow protocol=TCP localport=3939 profile=private,domain remoteip=localsubnet'

@@ -5,6 +5,7 @@ import rateLimit from '@fastify/rate-limit'
 import serveStatic from '@fastify/static'
 import swagger from '@fastify/swagger'
 import scalar from '@scalar/fastify-api-reference'
+import { explainInput, explainKey } from './messages.ts'
 import Fastify, { type FastifyInstance } from 'fastify'
 import { hasZodFastifySchemaValidationErrors, jsonSchemaTransform, serializerCompiler, validatorCompiler } from 'fastify-type-provider-zod'
 import { AppError } from './core.ts'
@@ -57,14 +58,10 @@ const MESSAGES: [RegExp, string, string][] = [
 /** Database guard rails surface as readable messages; anything unexpected is logged and hidden. */
 function describe(e: any): [number, string, string] {
   if (e instanceof AppError) return [e.status, e.ar, e.message]
-  if (hasZodFastifySchemaValidationErrors(e)) {
-    const d = e.validation.map((v) => `${v.instancePath.replace(/^\//, '').replaceAll('/', '.')}: ${v.message}`).join('; ')
-    return [400, `بيانات غير صالحة — ${d}`, `Invalid input — ${d}`]
-  }
-  if (e?.name === 'ZodError') return [400, 'بيانات غير صالحة', 'Invalid input']
+  if (hasZodFastifySchemaValidationErrors(e)) { const x = explainInput(e.validation.map((v: any) => ({ ...v.params?.issue, code: v.keyword, ...v.params, message: v.message, path: v.instancePath.split('/').slice(1).map((k: string) => k.replaceAll('~1', '/')) }))); return [400, x.ar, x.en] }
+  if (e?.name === 'ZodError' || e?.name === '$ZodError') { const x = explainInput(e.issues ?? []); return [400, x.ar, x.en] }
   if (e?.code === 'P0001') for (const [re, ar, en] of MESSAGES) { const m = re.exec(e.message); if (m) return [422, ar.replace('$1', m[1] ?? ''), en.replace('$1', m[1] ?? '')] }
-  if (e?.code === '23505') return [409, `القيمة مستخدمة مسبقاً (${e.constraint_name})`, `Already exists (${e.constraint_name})`]
-  if (e?.code === '23503') return [422, 'مرجع غير موجود', `Referenced record does not exist (${e.constraint_name})`]
+  if (e?.code === '23505' || e?.code === '23503') { const x = explainKey(e, e.code); return [e.code === '23505' ? 409 : 422, x.ar, x.en] }
   if (e?.code === '23514') return [422, `قيمة مخالفة للقواعد (${e.constraint_name})`, `Rule violated (${e.constraint_name})`]
   if (e?.code === '22003') return [422, 'رقم خارج النطاق', 'Number out of range']
   if (e?.statusCode && e.statusCode < 500) return [e.statusCode, e.statusCode === 429 ? 'محاولات كثيرة، انتظر دقيقة' : 'طلب غير صالح', e.message]

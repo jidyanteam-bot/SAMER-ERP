@@ -1,7 +1,7 @@
 import { PackageCheck, Save, Truck } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
-import { ENUM, qty, t, unsaved, useCan, useSend, type Row } from '../lib.tsx'
+import { ENUM, qty, t, unsaved, useCan, useSend, type Row, nameOf } from '../lib.tsx'
 import { Codes, sendCodes, type Code } from '../codes.tsx'
 import { PrintDoc } from '../forms.tsx'
 import { Action, Alert, Badge, Stat, Table, Title, type Field } from '../ui.tsx'
@@ -32,7 +32,7 @@ function Sheet({ d }: { d: Row }) {
   const left = lines.reduce((s, l) => s + Number(q[l.id] || 0) * Number(l.weight ?? 0), 0)
   return (
     <>
-      <Title sub={<>{d.partner} · {d.warehouse} · <Link className="text-brand underline" to={`/sales/orders/${d.order_id}`}>{d.order_number}</Link> · <Badge s={d.status} /></>} actions={<>
+      <Title sub={<>{d.partner} · {nameOf(d, 'warehouse')} · <Link className="text-brand underline" to={`/sales/orders/${d.order_id}`}>{d.order_number}</Link> · <Badge s={d.status} /></>} actions={<>
         <PrintDoc kind="delivery" row={d} />
         {head && <button type="submit" form="delivery" className="btn" disabled={send.isPending || !dirty}><Save size={15} />{t(['حفظ', 'Save'])}</button>}
         {open && <Action main label={['ترحيل صرف البضاعة', 'Post goods issue']} path={`/deliveries/${d.id}/post`} fields={[when]} initial={{ date: h.date }} transform={(b) => ({ ...body(), ...b })} />}
@@ -47,9 +47,9 @@ function Sheet({ d }: { d: Row }) {
           {text('date', 'تاريخ التسليم', 'Delivery date', { type: 'date', off: !open })}{text('contact', 'المستلم', 'Contact')}{text('phone', 'هاتف المستلم', 'Phone', { hint: d.to_phone ?? '' })}{text('ship_to', 'عنوان التسليم', 'Ship to', { hint: d.address ?? '' })}{text('notes', 'ملاحظات', 'Notes', { full: true })}</div></Card>
         <Card title={['البنود', 'Lines']}><div className="overflow-x-auto"><table className="grid-table">
           <thead><tr><th>{t(['الصنف', 'Item'])}</th><th className="end">{t(['المطلوب', 'Ordered'])}</th><th className="end">{t(['المتاح للتسليم', 'Open'])}</th><th className="end">{t(['الرصيد', 'On hand'])}</th><th>{t(['كمية التسليم', 'Delivery quantity'])}</th><th>{t(['التشغيلة / التسلسلي', 'Batch / serial'])}</th></tr></thead>
-          <tbody>{lines.map((l) => { const short = open && l.type !== 'service' && Number(q[l.id] || 0) > Number(l.on_hand); return <tr key={l.id}><td><b className="font-medium">{l.product}</b><div className="text-mute">{l.sku}</div></td><td className="end"><span className="num">{qty(l.ordered)}</span></td><td className="end"><span className="num">{qty(l.open)}</span></td><td className={`end ${short ? 'text-bad' : ''}`}><span className="num">{l.type === 'service' ? '—' : qty(l.on_hand)}</span></td>
-            <td>{open && !l.wave_id ? <NumBox label={`${t(['الكمية', 'Quantity'])} ${l.product}`} value={q[l.id]} max={Number(l.open)} onChange={(v) => { setQ({ ...q, [l.id]: v }); touch() }} /> : <span className="num">{qty(l.qty)}</span>} {l.uom}{l.wave_id && <div className="text-warn">{t(['ضمن موجة صرف', 'In a picking wave'])}</div>}</td>
-            <td>{!l.track_lots ? '—' : open ? <Codes serial={l.track_serials} name={l.product} product={l.product_id} from={d.warehouse_id} need={Number(q[l.id] || 0)} value={c[l.id]} onChange={(v) => { setC({ ...c, [l.id]: v }); touch() }} /> : (l.picks ?? []).map((p: Row) => p.code).join('، ') || t(['تلقائي: الأقرب انتهاءً', 'Automatic: first to expire'])}</td></tr> })}</tbody></table></div></Card>
+          <tbody>{lines.map((l) => { const short = open && l.type !== 'service' && Number(q[l.id] || 0) > Number(l.on_hand); return <tr key={l.id}><td><b className="font-medium">{nameOf(l, 'product')}</b><div className="text-mute">{l.sku}</div></td><td className="end"><span className="num">{qty(l.ordered)}</span></td><td className="end"><span className="num">{qty(l.open)}</span></td><td className={`end ${short ? 'text-bad' : ''}`}><span className="num">{l.type === 'service' ? '—' : qty(l.on_hand)}</span></td>
+            <td>{open && !l.wave_id ? <NumBox label={`${t(['الكمية', 'Quantity'])} ${nameOf(l, 'product')}`} value={q[l.id]} max={Number(l.open)} onChange={(v) => { setQ({ ...q, [l.id]: v }); touch() }} /> : <span className="num">{qty(l.qty)}</span>} {nameOf(l, 'uom')}{l.wave_id && <div className="text-warn">{t(['ضمن موجة صرف', 'In a picking wave'])}</div>}</td>
+            <td>{!l.track_lots ? '—' : open ? <Codes serial={l.track_serials} name={nameOf(l, 'product')} product={l.product_id} from={d.warehouse_id} need={Number(q[l.id] || 0)} value={c[l.id]} onChange={(v) => { setC({ ...c, [l.id]: v }); touch() }} /> : (l.picks ?? []).map((p: Row) => p.code).join(t(['، ', ', '])) || t(['تلقائي: الأقرب انتهاءً', 'Automatic: first to expire'])}</td></tr> })}</tbody></table></div></Card>
       </form>
       {d.issues.length > 0 && <Card title={['حركات صرف البضاعة', 'Goods issues']}><Table rows={d.issues} cols={[{ key: 'number', label: ['المستند', 'Document'], render: (r) => <Link className="text-brand underline" to={`/shipments/${r.id}`}>{r.number}</Link> }, { key: 'kind', label: ['النوع', 'Type'], render: (r) => t(ENUM[r.kind]!) }, { key: 'date', label: ['التاريخ', 'Date'] }]} /></Card>}
       <Attachments type="delivery" id={d.id} />

@@ -68,6 +68,9 @@ select n.code, n.name, n.name_en, n.type, (select id from accounts where code = 
 insert into account_map (key, label, label_en, account_id) select n.key, n.name, n.name_en, a.id from accounts_006 n join accounts a on a.code = n.code;
 insert into settings (key, value) select 'print', '{"paper":"A4","lang":"screen","footer":"","terms":"","signatures":true,"logo":true}' where exists (select 1 from settings) on conflict do nothing;
 
+-- Stock set aside is called blocked; "held" now belongs to reservations
+update warehouses set name = replace(name, ' – محجوز (تالف/منتهي)', ' – معزول (تالف/منتهي)') where kind = 'blocked';
+
 do $$
 declare t text;
 begin

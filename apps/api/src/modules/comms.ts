@@ -64,10 +64,11 @@ export function startMailer(log: (e: unknown) => void) {
 async function invoiceMail({ sql }: Ctx, id: number) {
   const i = await one(sql, sql`select i.*, p.name as partner, p.email from invoices i join partners p on p.id = i.partner_id where i.id = ${id} and side = 'sale'`)
   const c = await setting(sql, 'company'), lines = await sql`select * from invoice_lines where invoice_id = ${id} order by id`, td = 'style="padding:6px 10px;border-bottom:1px solid #ddd"'
-  const title = i.kind === 'credit' ? 'إشعار دائن' : 'فاتورة ضريبية'
-  const html = `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:640px"><h2>${esc(c.name)}</h2><p>الرقم الضريبي: ${esc(c.tax_number)}</p><h3>${title} ${esc(i.number)}</h3><p>العميل: ${esc(i.partner)}<br>التاريخ: ${i.date} — الاستحقاق: ${i.due_date}</p>
-    <table style="border-collapse:collapse;width:100%"><tr><th ${td}>البيان</th><th ${td}>الكمية</th><th ${td}>السعر</th><th ${td}>الصافي</th><th ${td}>الضريبة</th></tr>${lines.map((l) => `<tr><td ${td}>${esc(l.description)}</td><td ${td}>${D(l.qty)}</td><td ${td}>${D(l.price)}</td><td ${td}>${l.net}</td><td ${td}>${l.tax}</td></tr>`).join('')}</table>
-    <p><b>الإجمالي شامل الضريبة: ${i.total} ${esc(i.currency)}</b></p></div>`
+  const word = (ar: string, en: string) => `${ar} / ${en}`, title = i.kind === 'credit' ? word('إشعار دائن', 'Credit note') : word('فاتورة ضريبية', 'Tax invoice') // whoever receives it may read either language
+  const head = [word('البيان', 'Description'), word('الكمية', 'Qty'), word('السعر', 'Price'), word('الصافي', 'Net'), word('الضريبة', 'Tax')]
+  const html = `<div dir="rtl" style="font-family:Tahoma,Arial,sans-serif;max-width:680px"><h2>${esc(c.name)}</h2><p>${word('الرقم الضريبي', 'Tax number')}: ${esc(c.tax_number)}</p><h3>${title} <span dir="ltr">${esc(i.number)}</span></h3><p>${word('العميل', 'Customer')}: ${esc(i.partner)}<br>${word('التاريخ', 'Date')}: ${i.date}<br>${word('الاستحقاق', 'Due date')}: ${i.due_date}</p>
+    <table style="border-collapse:collapse;width:100%"><tr>${head.map((h) => `<th ${td}>${h}</th>`).join('')}</tr>${lines.map((l) => `<tr><td ${td}>${esc(l.description)}</td><td ${td}>${D(l.qty)}</td><td ${td}>${D(l.price)}</td><td ${td}>${l.net}</td><td ${td}>${l.tax}</td></tr>`).join('')}</table>
+    <p><b>${word('الإجمالي شامل الضريبة', 'Total including tax')}: ${i.total} ${esc(i.currency)}</b></p></div>`
   const [e] = await sql`select xml from einvoices where invoice_id = ${id}`
   return { to: i.email as string | null, subject: `${title} ${i.number} — ${c.name}`, html, files: e ? [{ name: `${i.number}.xml`, type: 'application/xml', content: e.xml as string }] : [] }
 }

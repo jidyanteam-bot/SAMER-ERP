@@ -6,7 +6,7 @@ export type Cell = { s: string; n?: number }
 export type PTable = { title?: string; cols: { label: string; num: boolean; style: Style; grow?: boolean }[]; rows: Cell[][]; foot?: Cell[] }
 export type Paper = {
   lang: 'ar' | 'en'; title: string; code?: string; number?: string; stamp?: string // stamp: COPY, DRAFT…
-  company?: { name: string; lines: string[] }; logo?: boolean
+  company?: { name: string; lines: string[] }; logo?: boolean; image?: string
   meta: [string, string][]; parties: { title: string; lines: string[] }[]; tables: PTable[]; totals: [string, string, boolean][]
   qr?: string; barcode?: string; notes: { title: string; text: string }[]; signs: string[]; footer?: string; printed: string; page: [string, string] // page: "Page" and "of"
   landscape?: boolean
@@ -21,7 +21,7 @@ export type Op =
   | { k: 'rect'; page: number; x: number; y: number; w: number; h: number; color: string }
   | { k: 'bars'; page: number; x: number; y: number; w: number; h: number; bars: number[] }
   | { k: 'qr'; page: number; x: number; y: number; w: number; text: string }
-  | { k: 'mark'; page: number; x: number; y: number; w: number }
+  | { k: 'mark'; page: number; x: number; y: number; w: number; h: number }
 export type Measure = (s: string, size: number, bold: boolean) => number
 const MM = 72 / 25.4, INK = '#141b26', MUTE = '#5b6b82', NAVY = '#12284c', LINE = '#d5dce6', HEAD = '#eef2f8', AMBER = '#f5a524'
 
@@ -45,9 +45,14 @@ export function wrap(s: string, width: number, size: number, bold: boolean, m: M
   return out
 }
 
+/** The sign of SAM ERP, printed where a company has not chosen a picture of its own. Drawn on 140 × 140; the path inside is scaled by 1.32. */
+export const MARK = { leaf: 'M52 0H122A18 18 0 0 1 140 18V88A52 52 0 0 1 88 140H18A18 18 0 0 1 0 122V52A52 52 0 0 1 52 0Z', path: 'M66 34H50A13 13 0 0 0 50 60H70A13 13 0 0 1 70 86H54', dots: [[88, 34], [32, 86]] as const }
+/** Width against height of a PNG in a data address, read from its header. */
+export const shape = (png: string) => { const b = atob(png.slice(png.indexOf(',') + 1, png.indexOf(',') + 45)), n = (i: number) => ((b.charCodeAt(i) << 24) | (b.charCodeAt(i + 1) << 16) | (b.charCodeAt(i + 2) << 8) | b.charCodeAt(i + 3)) >>> 0; return n(16) / (n(20) || 1) || 1 }
+
 /** Column widths: numbers get what they need, text shares the rest. */
 export function widths(t: PTable, avail: number, size: number, m: Measure): number[] {
-  const pad = 8, sample = t.rows.length > 400 ? t.rows.filter((_, i) => i % Math.ceil(t.rows.length / 400) === 0) : t.rows
+  const pad = 8.5, sample = t.rows.length > 400 ? t.rows.filter((_, i) => i % Math.ceil(t.rows.length / 400) === 0) : t.rows
   const longest = (s: string, bold: boolean) => Math.max(...s.split(/\s+/).map((w) => m(w, size, bold)), 0)
   const want = t.cols.map((c, i) => Math.max(m(c.label, size, true), ...sample.map((r) => m(r[i]?.s ?? '', size, false)), m(t.foot?.[i]?.s ?? '', size, true)) + pad)
   const least = t.cols.map((c, i) => (c.num ? Math.max(longest(c.label, true), m(t.foot?.[i]?.s ?? '', size, true), ...sample.map((r) => m(r[i]?.s ?? '', size, false))) : Math.min(140, Math.max(longest(c.label, true), ...sample.map((r) => longest(r[i]?.s ?? '', false))))) + pad)
@@ -80,10 +85,10 @@ export function layout(p: Paper, paper: string, landscape: boolean, m: Measure):
     for (const [k, v] of p.meta) { block(`${k}: ${v}`, 0, inner, base) }
     for (const x of p.parties) block(`${x.title}: ${x.lines[0] ?? ''}`, 0, inner, base)
   } else {
-    const top = y, half = inner * 0.56, side = p.logo ? 40 : 0
-    if (p.logo) ops.push({ k: 'mark', page, x: M, y: top, w: 32 })
+    const top = y, half = inner * 0.56, mark = p.image ? Math.max(20, Math.min(110, 36 * shape(p.image))) : 32, side = p.logo ? mark + 8 : 0
+    if (p.logo) ops.push({ k: 'mark', page, x: M, y: top, w: mark, h: p.image ? 36 : 32 })
     if (p.company) { block(p.company.name, side, half - side, 13, { bold: true, color: NAVY }); for (const l of p.company.lines) block(l, side, half - side, 8, { color: MUTE }) }
-    const left = Math.max(y, top + (p.logo ? 34 : 0)); y = top
+    const left = Math.max(y, top + (p.logo ? 38 : 0)); y = top
     const x = p.company || p.logo ? half + 10 : 0, w = inner - x, al = p.company || p.logo ? 'end' as const : 'start' as const
     block(p.title, x, w, p.company ? 15 : 14, { bold: true, align: al, color: NAVY })
     if (p.number) block(p.number, x, w, 11, { align: al, bold: true })

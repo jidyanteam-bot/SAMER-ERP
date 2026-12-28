@@ -58,10 +58,22 @@ const PRINT: Field[] = [
   { key: 'paper', label: ['الورق المعتاد', 'Usual paper'], type: 'select', required: true, options: ['A4', 'A5', 'Letter', '80mm'] }, { key: 'lang', label: ['لغة المستندات', 'Language of documents'], type: 'select', required: true, options: ['screen', 'ar', 'en'], valueLabels: { screen: ['لغة الشاشة', 'As on screen'] } },
   { key: 'logo', label: ['إظهار الشعار', 'Show the logo'], type: 'bool' }, { key: 'signatures', label: ['إظهار خانات التوقيع', 'Show signature lines'], type: 'bool' },
   { key: 'footer', label: ['تذييل كل صفحة', 'Foot of every page'], full: true }, { key: 'terms', label: ['الشروط والأحكام المطبوعة', 'Terms and conditions printed'], type: 'textarea' }]
+/** Any picture the user picks becomes a PNG of at most 480 × 240, so that every document stays light. */
+async function toLogo(f: File): Promise<string> {
+  const url = URL.createObjectURL(f)
+  try {
+    const img = new Image(); await new Promise((ok, no) => { img.onload = ok; img.onerror = () => no(new Error(t(['تعذر فتح الصورة', 'The picture could not be opened']))); img.src = url })
+    for (let size = 480; size >= 90; size *= 0.75) {
+      const k = Math.min(1, size / img.width, size / 2 / img.height), c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k)); c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
+      const png = c.toDataURL('image/png'); if (png.length < 190_000) return png
+    }
+    throw new Error(t(['الصورة كبيرة جداً', 'The picture is too large']))
+  } finally { URL.revokeObjectURL(url) }
+}
 export function PrintSettings() {
-  const { data: s, error } = useApi('/settings'), can = useCan()
+  const { data: s, error } = useApi('/settings'), can = useCan(), [image, setImage] = useState<string | null>(null), [bad, setBad] = useState<unknown>(), may = can('admin:write'), logo = image ?? s?.print?.image ?? ''
   return <><Title sub={t(['ما يبدأ به كل مستخدم؛ ويمكنه تغييره عند كل طباعة.', 'Where everybody starts from; each user can change it when printing.'])}>{t(['إعدادات الطباعة', 'Print settings'])}</Title><Alert error={error} />
-    {s && <section className="card p-5 max-w-3xl"><Form fields={PRINT} initial={s.print} readOnly={!can('admin:write')} action="/settings" method="PUT" transform={(b) => ({ print: { ...b, footer: b.footer ?? '', terms: b.terms ?? '' } })} onDone={() => {}} /></section>}</>
+    {s && <section className="card p-5 max-w-3xl"><Alert error={bad} /><div className="flex flex-wrap items-center gap-4 mb-5 pb-5 border-b border-line"><div className="grid place-items-center w-40 h-20 rounded-lg border border-line bg-white p-2">{logo ? <img src={logo} alt={t(['شعار الشركة', 'Company logo'])} className="max-w-full max-h-full" /> : <span className="text-mute text-xs text-center">{t(['لا يوجد شعار؛ يُطبع رمز SAM ERP', 'No logo; the SAM ERP sign is printed'])}</span>}</div><div><p className="font-medium mb-2">{t(['شعار شركتك على المستندات', 'Your company logo on documents'])}</p>{may && <div className="flex gap-2"><label className="btn cursor-pointer">{t(['اختيار صورة', 'Choose picture'])}<input type="file" accept="image/*" className="sr-only" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void toLogo(f).then((x) => { setImage(x); setBad(undefined) }, setBad) }} /></label>{logo && <button type="button" className="btn btn-quiet" onClick={() => setImage('')}>{t(['إزالة', 'Remove'])}</button>}</div>}<p className="text-mute text-xs mt-2">{t(['احفظ الإعدادات بعد الاختيار.', 'Save the settings after choosing.'])}</p></div></div><Form fields={PRINT} initial={s.print} readOnly={!can('admin:write')} action="/settings" method="PUT" transform={(b) => ({ print: { ...b, image: logo, footer: b.footer ?? '', terms: b.terms ?? '' } })} onDone={() => {}} /></section>}</>
 }
 
 /** Barcode labels for items, batches, shelves and equipment. */

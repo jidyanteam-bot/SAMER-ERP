@@ -122,7 +122,7 @@ export function financeRoutes(app: FastifyInstance) {
   })
 
   // ── Payments ──
-  const payments = (sql: Tx) => sql`select p.*, p.unallocated > 0 as has_advance, x.name as partner, a.name as bank from payments p join partners x on x.id = p.partner_id join accounts a on a.id = p.bank_account_id`
+  const payments = (sql: Tx) => sql`select p.*, p.unallocated > 0 as has_advance, x.name as partner, a.name as bank, a.name_en as bank_en from payments p join partners x on x.id = p.partner_id join accounts a on a.id = p.bank_account_id`
   route(app, { method: 'GET', url: '/payments', perm: 'finance:read', tag, summary: 'Receipts and payments', query: zList }, ({ sql, query }) => list(sql, payments(sql), query, { search: ['number', 'partner', 'reference'], filters: ['direction', 'status', 'partner_id', 'has_advance'] }))
   route(app, { method: 'GET', url: '/payments/:id', perm: 'finance:read', tag, summary: 'Payment details' }, async ({ sql, id }) => ({
     ...(await one(sql, sql`select * from (${payments(sql)}) x where id = ${id}`)),
@@ -173,7 +173,7 @@ export function financeRoutes(app: FastifyInstance) {
   })
 
   // ── Account determination ──
-  route(app, { method: 'GET', url: '/account-map', perm: 'finance:read', tag, summary: 'Which account each business event posts to' }, ({ sql }) => sql`select m.*, a.code, a.name as account from account_map m join accounts a on a.id = m.account_id order by a.code`)
+  route(app, { method: 'GET', url: '/account-map', perm: 'finance:read', tag, summary: 'Which account each business event posts to' }, ({ sql }) => sql`select m.*, a.code, a.name as account, a.name_en as account_en from account_map m join accounts a on a.id = m.account_id order by a.code`)
   route(app, { method: 'PUT', url: '/account-map/:key', perm: 'admin:write', tag, summary: 'Change account determination', body: z.object({ account_id: zId }) }, async ({ sql, params, body }) => {
     const m = await one(sql, sql`select m.*, a.type, a.is_control from account_map m join accounts a on a.id = m.account_id where key = ${params.key} for no key update of m`)
     const n = await one(sql, sql`select * from accounts where id = ${body.account_id}`)

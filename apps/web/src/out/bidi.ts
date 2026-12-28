@@ -4,6 +4,9 @@ const AR = /[\u0590-\u08ff\ufb1d-\ufdff\ufe70-\ufefc]/, LTR = /[A-Za-z\u00c0-\u0
 const MIRROR: Record<string, string> = { '(': ')', ')': '(', '[': ']', ']': '[', '{': '}', '}': '{', '<': '>', '>': '<', '«': '»', '»': '«' }
 export const isArabic = (s: string) => AR.test(s)
 
+/** Which way a text reads: a line keeps the direction of its paper unless it is wholly in the other language or starts with it. */
+export const reads = (s: string, rtl: boolean) => (rtl ? AR.test(s) || !LTR.test(s) : AR.test(s) && ![...s].slice(0, [...s].findIndex((c) => AR.test(c))).some((c) => LTR.test(c)))
+
 export function runs(line: string, base: boolean): Run[] {
   const c = [...line.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')]
   // R: Arabic, L: Latin, N: number, '': decided by the neighbours

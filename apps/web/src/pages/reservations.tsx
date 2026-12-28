@@ -2,7 +2,7 @@ import { ArrowUpFromLine } from 'lucide-react'
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { PrintDoc } from '../forms.tsx'
-import { ENUM, money, qty, query, t, today, useApi, useCan, type Row } from '../lib.tsx'
+import { ENUM, money, qty, query, t, today, useApi, useCan, type Row, nameOf } from '../lib.tsx'
 import { Output } from '../output.tsx'
 import { reservationFields } from '../resources.tsx'
 import { Action, Alert, Badge, Loading, On, Table, Title, type Col } from '../ui.tsx'
@@ -16,7 +16,7 @@ export function Reservation() {
   const may = MAY_RESERVE.some((p) => can(p)), open = r.status === 'open', store = can('inventory:write'), action = r.purpose === 'transfer' ? 'transfer' : 'issue'
   if (edit) return <><Title actions={<button className="btn" onClick={() => setEdit(false)}>{t(['رجوع', 'Back'])}</button>}>{t(['تغيير حجز', 'Change reservation'])} · {r.number}</Title>
     <Work kind="reservations" fields={reservationFields.map((f) => f.key === 'lines' ? { ...f, fields: [...f.fields!.slice(0, 3), { key: 'closed', label: ['مغلق', 'Closed'], type: 'bool' }, ...f.fields!.slice(3)] } : f)} initial={{ ...r, hold: true, lines: r.lines.map((l: Row) => ({ id: l.id, product_id: l.product_id, qty: Number(l.qty), note: l.note, closed: l.closed })) }} action={`/reservations/${r.id}`} method="PUT" onDone={() => setEdit(false)} /></>
-  const short = r.lines.filter((l: Row) => Number(l.open) > Math.max(0, Number(l.free))), facts: [[string, string], any][] = [[['الغرض', 'Purpose'], t(ENUM[r.purpose]!)], [['لصالح', 'For'], r.project_id ? <Link className="text-brand underline" to="/projects">{r.target}</Link> : r.production_id ? <Link className="text-brand underline" to={`/production/${r.production_id}`}>{r.target}</Link> : r.work_order_id ? <Link className="text-brand underline" to={`/work-orders/${r.work_order_id}`}>{r.target}</Link> : r.target], [['المستلم', 'Recipient'], r.recipient], [['يُصرف من', 'Issue from'], r.warehouse], [['مطلوب في', 'Needed on'], <span className={r.late ? 'text-bad' : ''}>{r.need_date}</span>], [['الأولوية', 'Priority'], r.priority], [['تاريخ الحجز', 'Reserved on'], r.date], [['أنشأه', 'Created by'], r.creator], [['ملاحظات', 'Notes'], r.notes]]
+  const short = r.lines.filter((l: Row) => Number(l.open) > Math.max(0, Number(l.free))), facts: [[string, string], any][] = [[['الغرض', 'Purpose'], t(ENUM[r.purpose]!)], [['لصالح', 'For'], r.project_id ? <Link className="text-brand underline" to="/projects">{r.target}</Link> : r.production_id ? <Link className="text-brand underline" to={`/production/${r.production_id}`}>{r.target}</Link> : r.work_order_id ? <Link className="text-brand underline" to={`/work-orders/${r.work_order_id}`}>{r.target}</Link> : r.target], [['المستلم', 'Recipient'], r.recipient], [['يُصرف من', 'Issue from'], nameOf(r, 'warehouse')], [['مطلوب في', 'Needed on'], <span className={r.late ? 'text-bad' : ''}>{r.need_date}</span>], [['الأولوية', 'Priority'], r.priority], [['تاريخ الحجز', 'Reserved on'], r.date], [['أنشأه', 'Created by'], r.creator], [['ملاحظات', 'Notes'], r.notes]]
   return (
     <>
       <Title sub={<><Badge s={r.state} />{r.late && <> <Badge s="overdue" /></>} · {r.target}</>} actions={<>
@@ -28,11 +28,18 @@ export function Reservation() {
         {open && may && <Action bad label={['إغلاق الحجز', 'Close reservation']} path={`/reservations/${r.id}/cancel`} confirm={['يُلغى ما لم يُصرف ويعود المخزون المحجوز متاحاً.', 'What is not issued is cancelled, and stock held for it is free again.']} />}
       </>}>{t(['حجز', 'Reservation'])} {r.number}</Title>
       <section className="card p-4"><dl className="facts">{facts.filter(([, v]) => v).map(([k, v]) => <div key={k[1]}><dt>{t(k)}</dt><dd>{v}</dd></div>)}</dl></section>
-      <Card title={['الأصناف', 'Items']}><Table rows={r.lines} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['الصنف', 'Item'], render: (l) => <>{l.product}{l.note && <div className="text-mute text-xs">{l.note}</div>}</> }, { key: 'bin', label: ['الرف', 'Bin'] }, { key: 'qty', label: ['المطلوب', 'Required'], type: 'qty' }, { key: 'issued_qty', label: ['المصروف', 'Issued'], type: 'qty' }, { key: 'open', label: ['المتبقي', 'Open'], type: 'qty' }, { key: 'allocated', label: ['المحجوز', 'Held'], type: 'qty' }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty' }, { key: 'uom', label: ['الوحدة', 'Unit'] },
+      <Card title={['الأصناف', 'Items']}><Table rows={r.lines} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['الصنف', 'Item'], render: (l) => <>{nameOf(l, 'product')}{l.note && <div className="text-mute text-xs">{l.note}</div>}</> }, { key: 'bin', label: ['الرف', 'Bin'] }, { key: 'qty', label: ['المطلوب', 'Required'], type: 'qty' }, { key: 'issued_qty', label: ['المصروف', 'Issued'], type: 'qty' }, { key: 'open', label: ['المتبقي', 'Open'], type: 'qty' }, { key: 'allocated', label: ['المحجوز', 'Held'], type: 'qty' }, { key: 'on_hand', label: ['الرصيد', 'On hand'], type: 'qty' }, { key: 'uom', label: ['الوحدة', 'Unit'] },
         { key: 's', label: ['الحالة', 'Status'], render: (l) => <Badge s={l.closed ? 'closed' : Number(l.open) <= 0 ? 'done' : Number(l.allocated) >= Number(l.open) ? 'held' : Number(l.free) >= Number(l.open) ? 'open' : 'short'} /> }]} /></Card>
       {r.docs.length > 0 && <Card title={['مستندات الصرف والإرجاع', 'Issues and returns']}><Table rows={r.docs} cols={[{ key: 'number', label: ['المستند', 'Document'], render: (x) => <Link className="text-brand underline" to={`/material-docs/inventory/${x.id}`}>{x.number}</Link> }, { key: 'date', label: ['التاريخ', 'Date'] }, { key: 'kind', label: ['النوع', 'Type'], type: 'enum' }, { key: 'value', label: ['القيمة', 'Value'], render: (x) => <span className="num">{money(Math.abs(Number(x.value)))}</span> }, { key: 'creator', label: ['سجّله', 'Posted by'] }]} /></Card>}
     </>
   )
+}
+
+/** The reservations of one order or project, and a new one already filled in for it. */
+export function Reserved({ by, init, add = true }: { by: Row; init: Row; add?: boolean }) {
+  const can = useCan(), go = useNavigate(), { data } = useApi(can('inventory:read') ? `/reservations${query({ ...by, limit: 50 })}` : null), may = add && MAY_RESERVE.some((p) => can(p)), rows: Row[] = data?.rows ?? []
+  if (!may && !rows.length) return null
+  return <Card title={['المواد المحجوزة', 'Reserved material']} side={may && <button type="button" className="btn" onClick={() => go('/reservations?t=MB21', { state: { init } })}>{t(['حجز مواد', 'Reserve material'])}</button>}>{rows.length ? <Table rows={rows} onRow={(r) => go(`/reservations/${r.id}`)} cols={[{ key: 'number', label: ['الحجز', 'Reservation'] }, { key: 'need_date', label: ['مطلوب في', 'Needed on'] }, { key: 'recipient', label: ['المستلم', 'Recipient'] }, { key: 'items', label: ['الأصناف', 'Items'], type: 'int' }, { key: 'open', label: ['المتبقي', 'Open'], type: 'qty' }, { key: 'held', label: ['المحجوز', 'Held'], type: 'qty' }, { key: 'state', label: ['الحالة', 'Status'], type: 'status' }]} /> : <p className="p-4 text-mute">{t(['لا توجد مواد محجوزة.', 'No material is reserved.'])}</p>}</Card>
 }
 
 /** Everything reserved and not yet issued, line by line, in walking order. */

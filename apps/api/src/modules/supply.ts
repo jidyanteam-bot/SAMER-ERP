@@ -87,7 +87,7 @@ const lockTransfer = (sql: Tx, id: number) => one(sql, sql`select * from transfe
 const stoView = (sql: Tx) => sql`select t.*, f.name as from_site, d.name as to_site, u.name as creator, x.items, x.qty, x.shipped, x.in_transit, case when t.status = 'confirmed' and x.in_transit > 0 then 'in_transit' else t.status end as state
   from transfers t join warehouses f on f.id = t.from_id join warehouses d on d.id = t.to_id left join users u on u.id = t.created_by
   cross join lateral (select count(*)::int as items, sum(qty) as qty, sum(shipped_qty) as shipped, sum(shipped_qty - received_qty - damaged_qty - lost_qty) as in_transit from transfer_lines where transfer_id = t.id) x`
-const stoLines = (sql: Tx, id: number) => sql`select l.*, p.sku, p.name as product, p.uom, p.type, p.track_lots, p.track_serials, a.id as allocation_id, coalesce(a.qty, 0) as allocated, a.wave_id, coalesce(b.qty, 0) as on_hand,
+const stoLines = (sql: Tx, id: number) => sql`select l.*, p.sku, p.name as product, p.name_en as product_en, p.uom, p.type, p.track_lots, p.track_serials, a.id as allocation_id, coalesce(a.qty, 0) as allocated, a.wave_id, coalesce(b.qty, 0) as on_hand,
   (select string_agg(t.code || coalesce(' (' || t.expiry_date || ')', ''), ', ') from transfer_lots x join lots t on t.id = x.lot_id where x.line_id = l.id and x.qty > 0) as lots
   from transfer_lines l join transfers t on t.id = l.transfer_id join products p on p.id = l.product_id left join allocations a on a.transfer_line_id = l.id left join stock_balances b on b.product_id = l.product_id and b.warehouse_id = t.from_id where l.transfer_id = ${id} order by l.product_id`
 
@@ -414,7 +414,7 @@ export function supplyRoutes(app: FastifyInstance) {
   route(app, { method: 'GET', url: '/requisitions', perm: 'purchase:read', tag, summary: 'Purchase requisitions', query: zList }, ({ sql, query }) => list(sql, prView(sql), query, { search: ['number', 'warehouse', 'department', 'reason'], filters: ['status', 'origin', 'warehouse_id'] }))
   route(app, { method: 'GET', url: '/requisitions/:id', perm: 'purchase:read', tag, summary: 'Requisition with its purchase orders' }, async ({ sql, id }) => ({
     ...(await one(sql, sql`select * from (${prView(sql)}) x where id = ${id}`)),
-    lines: await sql`select l.*, p.sku, p.name as product, p.uom, coalesce(l.supplier_id, p.supplier_id) as supplier_id, v.name as supplier from requisition_progress l join products p on p.id = l.product_id left join partners v on v.id = coalesce(l.supplier_id, p.supplier_id) where requisition_id = ${id} order by l.id`,
+    lines: await sql`select l.*, p.sku, p.name as product, p.name_en as product_en, p.uom, coalesce(l.supplier_id, p.supplier_id) as supplier_id, v.name as supplier from requisition_progress l join products p on p.id = l.product_id left join partners v on v.id = coalesce(l.supplier_id, p.supplier_id) where requisition_id = ${id} order by l.id`,
     orders: await sql`select o.id, o.number, o.status, o.total, o.currency, p.name as partner from orders o join partners p on p.id = o.partner_id where o.requisition_id = ${id} order by o.id`,
   }))
   const requester = (c: Ctx) => { if (!can(c.user, 'purchase:write') && !can(c.user, write)) need(c.user, 'purchase:write') } // storekeepers may ask, buyers decide
@@ -454,7 +454,7 @@ export function supplyRoutes(app: FastifyInstance) {
   route(app, { method: 'GET', url: '/transfers', perm: read, tag, summary: 'Stock transfer orders', query: zList }, ({ sql, query }) => list(sql, stoView(sql), query, { search: ['number', 'from_site', 'to_site', 'notes'], filters: ['state', 'from_id', 'to_id', 'origin'] }))
   route(app, { method: 'GET', url: '/transfers/:id', perm: read, tag, summary: 'Transfer with lines' }, async ({ sql, id }) => ({
     ...(await one(sql, sql`select * from (${stoView(sql)}) x where id = ${id}`)), lines: await stoLines(sql, id),
-    moves: await sql`select m.id, m.date, m.qty, m.value, p.sku, p.name as product, w.name as warehouse from stock_moves m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id where m.source_type = 'transfer' and m.source_id = ${id} order by m.id`,
+    moves: await sql`select m.id, m.date, m.qty, m.value, p.sku, p.name as product, p.name_en as product_en, w.name as warehouse from stock_moves m join products p on p.id = m.product_id join warehouses w on w.id = m.warehouse_id where m.source_type = 'transfer' and m.source_id = ${id} order by m.id`,
   }))
   route(app, { method: 'POST', url: '/transfers', perm: write, tag, summary: 'Create transfer order', body: zSto }, (c) => saveTransfer(c, c.body))
   route(app, { method: 'PUT', url: '/transfers/:id', perm: write, tag, summary: 'Change transfer: anything on a draft; dates and unshipped quantities after that', body: zSto }, (c) => saveTransfer(c, c.body, c.id))
@@ -475,7 +475,7 @@ export function supplyRoutes(app: FastifyInstance) {
 
   // Allocation
   route(app, { method: 'GET', url: '/allocations', perm: read, tag, summary: 'Open demand of a site and the stock promised to it', query: z.object({ warehouse_id: zId }) }, async ({ sql, query: q }) =>
-    sql`select d.*, p.sku, p.name as product, p.uom, w.number as wave, coalesce(b.qty, 0) as on_hand, coalesce(b.qty, 0) - coalesce((select sum(qty) from allocations where product_id = d.product_id and warehouse_id = ${q.warehouse_id}), 0) as free
+    sql`select d.*, p.sku, p.name as product, p.name_en as product_en, p.uom, w.number as wave, coalesce(b.qty, 0) as on_hand, coalesce(b.qty, 0) - coalesce((select sum(qty) from allocations where product_id = d.product_id and warehouse_id = ${q.warehouse_id}), 0) as free
       from (${demand(sql, zAllocate.parse({ warehouse_id: q.warehouse_id }))}) d join products p on p.id = d.product_id left join waves w on w.id = d.wave_id left join stock_balances b on b.product_id = d.product_id and b.warehouse_id = ${q.warehouse_id} order by d.priority, d.expected_date nulls last, d.number, p.sku`)
   route(app, { method: 'POST', url: '/allocations/run', perm: write, tag, summary: 'Allocate free stock to open demand', body: zAllocate }, (c) => allocate(c, c.body))
   route(app, { method: 'POST', url: '/allocations/release', perm: write, tag, summary: 'Give promised stock back', body: z.object({ order_id: zId.nullish(), transfer_id: zId.nullish(), reservation_id: zId.nullish() }).refine((b) => b.order_id || b.transfer_id || b.reservation_id, 'order_id, transfer_id or reservation_id is required') }, ({ sql, body: b }) =>
@@ -516,7 +516,7 @@ export function supplyRoutes(app: FastifyInstance) {
       cross join lateral (select count(*)::int as lines, count(picked_qty)::int as picked, round(100.0 * count(picked_qty) / greatest(count(*), 1)) as progress, sum(qty) as qty from wave_lines where wave_id = w.id) x`, query, { search: ['number', 'warehouse'], filters: ['status', 'warehouse_id'] }))
   route(app, { method: 'GET', url: '/waves/:id', perm: read, tag, summary: 'Pick list in walking order' }, async ({ sql, id }) => ({
     ...(await one(sql, sql`select w.*, s.name as warehouse from waves w join warehouses s on s.id = w.warehouse_id where w.id = ${id}`)),
-    lines: await sql`select l.*, p.sku, p.name as product, p.uom, p.barcode, t.code as lot, t.expiry_date, coalesce(bn.code, sp.bin) as bin, p.track_serials, a.name as assignee, coalesce(o.number, tr.number) as document, coalesce(pa.name, d.name) as party, u.name as picker
+    lines: await sql`select l.*, p.sku, p.name as product, p.name_en as product_en, p.uom, p.barcode, t.code as lot, t.expiry_date, coalesce(bn.code, sp.bin) as bin, p.track_serials, a.name as assignee, coalesce(o.number, tr.number) as document, coalesce(pa.name, d.name) as party, u.name as picker
       from wave_lines l join waves w on w.id = l.wave_id join products p on p.id = l.product_id left join lots t on t.id = l.lot_id left join site_products sp on sp.product_id = l.product_id and sp.warehouse_id = w.warehouse_id
       left join order_lines ol on ol.id = l.order_line_id left join orders o on o.id = ol.order_id left join partners pa on pa.id = o.partner_id left join transfer_lines tl on tl.id = l.transfer_line_id left join transfers tr on tr.id = tl.transfer_id left join warehouses d on d.id = tr.to_id
       left join users u on u.id = l.picked_by left join users a on a.id = l.assigned_to left join bins bn on bn.id = l.bin_id where l.wave_id = ${id} order by bn.seq nulls last, bn.code, sp.bin nulls last, p.sku, l.id`,
@@ -569,7 +569,7 @@ export function supplyRoutes(app: FastifyInstance) {
 
   // Knock-down kits
   route(app, { method: 'GET', url: '/kd', perm: read, tag, summary: 'Kit assembly and disassembly', query: zList }, ({ sql, query }) =>
-    list(sql, sql`select k.*, p.sku, p.name as product, w.name as warehouse, (select json_agg(json_build_object('product', c.name, 'uom', c.uom, 'qty', l.qty::text, 'value', l.value::text) order by l.id) from kd_lines l join products c on c.id = l.product_id where kd_id = k.id) as lines
+    list(sql, sql`select k.*, p.sku, p.name as product, p.name_en as product_en, w.name as warehouse, (select json_agg(json_build_object('product', c.name, 'uom', c.uom, 'qty', l.qty::text, 'value', l.value::text) order by l.id) from kd_lines l join products c on c.id = l.product_id where kd_id = k.id) as lines
       from kd_orders k join products p on p.id = k.product_id join warehouses w on w.id = k.warehouse_id`, query, { search: ['number', 'sku', 'product'], filters: ['direction'] }))
   route(app, { method: 'POST', url: '/kd', perm: write, tag, summary: 'Assemble or disassemble a kit', body: zKd }, (c) => runKd(c, c.body))
 

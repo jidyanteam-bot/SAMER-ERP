@@ -48,3 +48,13 @@ test('amounts in words', () => {
   assert.equal(ar(1234567), 'مليون ومئتان وأربعة وثلاثون ألفاً وخمسمئة وسبعة وستون ريال سعودي'); assert.equal(ar(200000), 'مئتا ألف ريال سعودي'); assert.equal(ar(3000), 'ثلاثة آلاف ريال سعودي')
   assert.equal(inWords(21350.07, 'USD', 'en'), 'Twenty-one thousand three hundred and fifty US dollars and 07/100 only')
 })
+test('a line reads in its own direction, whatever the paper', async () => {
+  const { reads, runs } = await import('../src/out/bidi.ts'), seen = (s: string, rtl: boolean) => runs(s, reads(s, rtl)).map((r) => r.text).join('|')
+  assert.equal(reads('ملمّع خشب 500 مل', false), true); assert.equal(reads('Desk مكتب', false), false); assert.equal(reads('Euro Office GmbH (1)', true), false); assert.equal(reads('1,289.00', true), true); assert.equal(reads('FG-1 · مكتب', true), true)
+  assert.equal(seen('شركة (تجربة)', false), 'شركة )تجربة(') // one run, its brackets mirrored
+})
+test('a company logo is printed in place of the sign, at its own shape', async () => {
+  const { MARK, layout, shape } = await import('../src/out/paper.ts'), png = 'data:image/png;base64,' + Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 1, 0x2c, 0, 0, 0, 0x64, 8, 6, 0, 0]).toString('base64')
+  assert.equal(shape(png), 3); assert.equal(MARK.dots.length, 2)
+  const p: any = { lang: 'ar', title: 'x', code: 'X', logo: true, image: png, company: { name: 'x', lines: [] }, meta: [], parties: [], tables: [], totals: [], notes: [], signs: [], printed: '', page: ['', ''] }, mark: any = layout(p, 'A4', false, (s, z) => s.length * z * 0.5).ops.find((o) => o.k === 'mark'); assert.equal(Math.round(mark.w), 108)
+})

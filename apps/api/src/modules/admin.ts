@@ -177,7 +177,7 @@ export function adminRoutes(app: FastifyInstance) {
       ...Object.fromEntries(['street', 'building', 'district', 'city', 'postal', 'cr_number', 'gln', 'zero_code', 'zero_reason'].map((k) => [k, z.string().max(200).optional()])) }),
     einvoicing: z.boolean(), email_notifications: z.boolean(), smtp: z.object({ host: z.string().trim().max(200), port: z.coerce.number().int().min(1).max(65535), secure: z.boolean(), user: z.string().max(200), from: z.string().max(200) }), smtp_password: z.string().max(500),
     four_eyes: z.boolean(), po_approval_limit: z.coerce.number().min(0), price_tolerance_pct: pct, insurance_employee_pct: pct, insurance_employer_pct: pct, overtime_factor: z.coerce.number().min(1).max(5),
-    print: z.object({ paper: z.enum(['A4', 'A5', 'Letter', '80mm']), lang: z.enum(['screen', 'ar', 'en']), footer: z.string().max(1000), terms: z.string().max(4000), signatures: z.boolean(), logo: z.boolean() }),
+    print: z.object({ paper: z.enum(['A4', 'A5', 'Letter', '80mm']), lang: z.enum(['screen', 'ar', 'en']), footer: z.string().max(1000), terms: z.string().max(4000), signatures: z.boolean(), logo: z.boolean(), image: z.string().max(200_000).regex(/^(data:image\/png;base64,[A-Za-z0-9+/=]+)?$/).default('') }),
   }).partial().strict()
   route(app, { method: 'GET', url: '/settings', perm: read, tag, summary: 'Settings' }, async ({ sql }) => ({ ...Object.fromEntries((await sql`select * from settings`).map((r) => [r.key, r.value])), lan_addresses: lanAddresses(), phone_app: hasPhoneApp() }))
   route(app, { method: 'PUT', url: '/settings', perm: write, tag, summary: 'Update settings', body: zSettings }, async ({ sql, body: { smtp_password, ...body } }) => {
