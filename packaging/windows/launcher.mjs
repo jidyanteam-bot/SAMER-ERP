@@ -57,7 +57,7 @@ async function main() {
   if (pg('pg_ctl', ['start', '-D', pgdata, '-w', '-l', join(data, 'postgres.log'), '-o', `-p ${port} -c listen_addresses=127.0.0.1`]) !== 0) throw new Error('PostgreSQL did not start; see postgres.log')
   server = spawn(process.execPath, [join(root, 'app', 'apps', 'api', 'src', 'server.ts')], {
     cwd: join(root, 'app'), stdio: ['ignore', out, out], windowsHide: true,
-    env: { ...process.env, NODE_ENV: 'production', DATABASE_URL: `postgres://sserp:${c.db}@127.0.0.1:${port}/postgres`, PORT: String(PORT), HOST: lan ? '0.0.0.0' : '127.0.0.1', SHOW_LAN: String(lan), ...(c.admin && { ADMIN_PASSWORD: c.admin }) },
+    env: { ...process.env, NODE_ENV: 'production', DATABASE_URL: `postgres://sserp:${c.db}@127.0.0.1:${port}/postgres`, PORT: String(PORT), HOST: lan ? '0.0.0.0' : '127.0.0.1', SHOW_LAN: String(lan), TRIAL: '1', ...(c.admin && { ADMIN_PASSWORD: c.admin }) },
   })
   let dead = false
   server.on('exit', () => { dead = true })

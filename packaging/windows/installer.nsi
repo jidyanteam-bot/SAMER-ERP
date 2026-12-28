@@ -26,10 +26,10 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "English"
 LangString LAN ${LANG_ARABIC} "السماح للجوال وأجهزة الشبكة"
 LangString LAN ${LANG_ENGLISH} "Allow phones and computers on the network"
-VIProductVersion "0.7.0.0"
+VIProductVersion "0.7.1.0"
 VIAddVersionKey ProductName "SAM ERP"
 VIAddVersionKey FileDescription "SAM ERP Setup"
-VIAddVersionKey FileVersion "0.7.0"
+VIAddVersionKey FileVersion "0.7.1"
 VIAddVersionKey LegalCopyright "Apache-2.0"
 
 Function .onInit
@@ -88,7 +88,7 @@ Section "SAM ERP"
   CreateShortcut "$DESKTOP\SAM ERP.lnk" "$INSTDIR\SAM ERP.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "${KEY}" DisplayName "SAM ERP"
-  WriteRegStr HKLM "${KEY}" DisplayVersion "0.7.0"
+  WriteRegStr HKLM "${KEY}" DisplayVersion "0.7.1"
   WriteRegStr HKLM "${KEY}" DisplayIcon "$INSTDIR\SAM ERP.exe"
   WriteRegStr HKLM "${KEY}" UninstallString '"$INSTDIR\uninstall.exe"'
 SectionEnd

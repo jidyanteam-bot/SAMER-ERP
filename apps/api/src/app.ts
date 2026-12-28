@@ -40,6 +40,7 @@ import { supplyRoutes } from './modules/supply.ts'
 import { deliveryRoutes, tradeRoutes } from './modules/trade.ts'
 import { treasuryRoutes } from './modules/treasury.ts'
 import { warehouseRoutes } from './modules/warehouse.ts'
+import { trialRoutes } from './trial.ts'
 
 const MESSAGES: [RegExp, string, string][] = [
   [/ERP_PERIOD_CLOSED: (.*)/, 'الفترة المالية $1 مقفلة', 'Fiscal period $1 is closed'],
@@ -83,13 +84,14 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SAM ERP API', version: '0.7.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SAM ERP API', version: '0.7.1', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
     for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, deliveryRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
       sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes, reservationRoutes, movementRoutes, outputRoutes]) r(api)
     api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
   })
+  await app.register(trialRoutes)
   const web = process.env.WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url))
   if (existsSync(web)) await app.register(serveStatic, { root: web })
   // open to everyone on the network: a new phone has nobody signed in yet, and the program holds no data

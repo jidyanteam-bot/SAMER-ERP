@@ -7,6 +7,9 @@ export type Label = [ar: string, en: string]
 export type Lang = 'ar' | 'en'
 
 /** Arabic until the user chooses; inside the Android app, the language of the device until then. */
+// the sample company opens at an address of its own and is told the language of the window it came from
+const told = new URLSearchParams(location.search).get('lang')
+if (told === 'ar' || told === 'en') localStorage.setItem('lang', told)
 export let lang: Lang = (localStorage.getItem('lang') ?? ((window as any).SSERPAndroid && !navigator.language.startsWith('ar') ? 'en' : 'ar')) === 'en' ? 'en' : 'ar'
 /** Runs `fn` as if the screen were in another language: a document can be printed in the language of whoever receives it. */
 export function inLang<T>(l: Lang, fn: () => T): T { const was = lang; lang = l; try { return fn() } finally { lang = was } }

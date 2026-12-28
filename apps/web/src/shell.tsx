@@ -1,4 +1,4 @@
-import { ArrowLeft, Building2, ChartPie, Check, ChevronRight, CircleCheck, CircleHelp, CircleX, Factory, FileText, Folder, Gauge, House, KeyRound, Landmark, Languages, LayoutGrid, ListTree, LogOut, Monitor, Package, Printer, RefreshCw, Save, Search, Server, Settings, ShoppingCart, SquareKanban, SquarePlus, Star, TriangleAlert, Users, Warehouse, Headset, Wallet, Wrench, X, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, FlaskConical, Building2, ChartPie, Check, ChevronRight, CircleCheck, CircleHelp, CircleX, Factory, FileText, Folder, Gauge, House, KeyRound, Landmark, Languages, LayoutGrid, ListTree, LogOut, Monitor, Package, Printer, RefreshCw, Save, Search, Server, Settings, ShoppingCart, SquareKanban, SquarePlus, Star, TriangleAlert, Users, Warehouse, Headset, Wallet, Wrench, X, type LucideIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { ApiError, UserContext, android, api, hush, lang, nameOf, printPage, query, queryClient, say, saveFile, setLang, t, unsaved, useApi, useCan, useMessage, type Label, type Row, type User } from './lib.tsx'
@@ -27,10 +27,47 @@ function Logo({ size = 22, name, light }: { size?: number; name?: boolean; light
 /** The S of the mark as a large quiet drawing on navy panels. */
 const Path = () => <svg viewBox="22 20 76 80" aria-hidden className="brand-path" fill="none" strokeLinecap="round" strokeLinejoin="round"><path d="M66 34H50a13 13 0 0 0 0 26H70a13 13 0 0 1 0 26H54" stroke="#fff" strokeOpacity={0.09} strokeWidth={14} /><circle cx={88} cy={34} r={6} fill="#f5a524" /><circle cx={32} cy={86} r={6} fill="#f5a524" /></svg>
 
+// ───────────── Sample company ─────────────
+type Demo = { mode: 'none' } | { mode: 'offer'; exists: boolean } | { mode: 'demo'; home: string | null; password: string; users: { email: string; name: string; role: string; role_en: string }[] }
+const useDemo = () => useApi('/demo', { staleTime: Infinity, retry: false }).data as Demo | undefined
+const openDemo = async (fresh = false) => location.assign(`${(await api<{ url: string }>('/demo', 'POST', { fresh })).url}/?demo&lang=${lang}`)
+/** Opens the sample company beside the real one; it is made on the first use, so its dates are always recent. */
+function Offer({ exists }: { exists: boolean }) {
+  const [busy, setBusy] = useState(false), [error, setError] = useState<unknown>()
+  const go = async (fresh: boolean) => {
+    if (fresh && !confirm(t(['سيُمسح ما غيّرته في الشركة التجريبية وتبدأ من جديد بتواريخ اليوم. بياناتك الحقيقية لا تتأثر.', 'What you changed in the sample company is erased and it starts again with today’s dates. Your real data is not affected.']))) return
+    setBusy(true); setError(undefined)
+    try { await openDemo(fresh) } catch (e) { setError(e); setBusy(false) }
+  }
+  return (
+    <div className="border-t border-line pt-4 space-y-2">
+      <button type="button" className="btn field-lg w-full justify-center" disabled={busy} onClick={() => void go(false)}><FlaskConical size={18} />{t(['تجربة ببيانات جاهزة', 'Try with sample data'])}</button>
+      <p className="text-mute text-xs text-center" role="status">{busy ? t(['يجري تجهيز الشركة التجريبية… قد يستغرق ذلك دقيقة في المرة الأولى.', 'Preparing the sample company… The first time can take a minute.']) : <>{t(['شركة أثاث بستة أشهر من النشاط، منفصلة تماماً عن بياناتك.', 'A furniture company with six months of activity, fully separate from your data.'])}{exists && <> <button type="button" className="underline" onClick={() => void go(true)}>{t(['ابدأ التجربة من جديد', 'Start the sample again'])}</button></>}</>}</p>
+      <Alert error={error} />
+    </div>
+  )
+}
+/** Who to be in the sample company: every role sees its own system. */
+function DemoLogon({ demo }: { demo: Extract<Demo, { mode: 'demo' }> }) {
+  const [error, setError] = useState<unknown>(), [busy, setBusy] = useState(() => new URLSearchParams(location.search).has('demo'))
+  const enter = async (email: string) => { setBusy(true); try { await api('/auth/login', 'POST', { email, password: demo.password }); store.set('client', '001'); queryClient.clear(); location.replace('/') } catch (e) { setError(e); setBusy(false) } }
+  const once = useRef(false)
+  useEffect(() => { if (busy && !once.current) { once.current = true; void enter(demo.users[0]!.email) } }, [])
+  return (
+    <div className="p-6 sm:p-10 space-y-4 self-center">
+      <div className="flex items-center justify-between gap-3"><h1 className="text-2xl font-semibold">{t(['الشركة التجريبية', 'Sample company'])}</h1><button type="button" className="btn btn-quiet" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}><Languages size={16} />{lang === 'ar' ? 'English' : 'العربية'}</button></div>
+      <p className="text-mute">{t(['ادخل بأي وظيفة لترى ما يراه صاحبها. لا تحتاج إلى كلمة مرور.', 'Enter as any role to see what that person sees. No password is needed.'])}</p>
+      <div className="grid gap-2">{demo.users.map((u, i) => <button key={u.email} type="button" disabled={busy} className={`btn justify-between ${i ? '' : 'btn-main'}`} onClick={() => void enter(u.email)}><b>{t([u.role, u.role_en])}</b><span className="opacity-75">{u.name}</span></button>)}</div>
+      <Alert error={error} />
+      {demo.home && <a className="btn btn-quiet w-full justify-center" href={demo.home}>{t(['العودة إلى نظامك الحقيقي', 'Back to your real system'])}</a>}
+    </div>
+  )
+}
+
 // ───────────── Logon ─────────────
 /** The system on one side, who you are on the other. */
 export function Logon() {
-  const [error, setError] = useState<Error>(), [busy, setBusy] = useState(false), [second, setSecond] = useState(false)
+  const [error, setError] = useState<Error>(), [busy, setBusy] = useState(false), [second, setSecond] = useState(false), demo = useDemo()
   return (
     <main className="sap-desktop">
       <section className="logon">
@@ -40,7 +77,7 @@ export function Logon() {
             <p className="opacity-85">{t(['اكتب كود العملية مثل VA01، أو ابحث باسمها.', 'Type a transaction code such as VA01, or search by name.'])}</p></div>
           <div className="logon-system"><Monitor size={20} className="shrink-0" /><div className="min-w-0"><b>{t(['نظام SAM ERP', 'SAM ERP system'])}</b><div className="num truncate opacity-85">SAM · {location.host}</div></div>{android && <button type="button" className="ms-auto rounded-full p-2 hover:bg-white/15" aria-label={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} title={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} onClick={() => android!.changeServer()}><Server size={18} /></button>}</div>
         </aside>
-        <form id="logon" className="p-6 sm:p-10 space-y-4 self-center" onSubmit={async (e) => {
+        {demo?.mode === 'demo' ? <DemoLogon demo={demo} /> : <form id="logon" className="p-6 sm:p-10 space-y-4 self-center" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setError(undefined)
           const f = new FormData(e.currentTarget), id = Number(f.get('client'))
           try {
@@ -56,7 +93,8 @@ export function Logon() {
           <label className="block"><span className="text-mute">{t(['رقم الشركة', 'Client'])}</span><input name="client" inputMode="numeric" pattern="0*[1-9][0-9]*" maxLength={6} required dir="ltr" defaultValue={store.get('client') ?? '001'} className="field field-lg mt-1" title={t(['001 للشركة الأولى', '001 is the first company'])} /></label>
           <Alert error={error} />
           <button className="btn btn-main field-lg w-full justify-center" disabled={busy}>{t(['دخول', 'Log on'])}</button>
-        </form>
+          {demo?.mode === 'offer' && <Offer exists={demo.exists} />}
+        </form>}
       </section>
     </main>
   )
@@ -162,9 +200,11 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
 
   const Tool = ({ icon: Icon, label, hint, run, tone = '' }: { icon: LucideIcon; label: Label; hint?: string; run: () => void; tone?: string }) => <button type="button" className={`tool ${tone}`} aria-label={t(label)} title={`${t(label)}${hint ? ` (${hint})` : ''}`} onClick={run}><Icon /></button>
   const module = loc.pathname === '/' ? new URLSearchParams(loc.search).get('m') : MODULES.find((m) => tx && m.folders.some(([, l]) => l.includes(tx)))?.key
+  const demo = useDemo()
   const starred = !!tx && favs.includes(tx.code)
   return (
     <div className="sap-frame">
+      {demo?.mode === 'demo' && <div className="no-print flex flex-wrap items-center justify-center gap-x-4 px-4 py-1 text-sm font-medium" style={{ background: '#f5a524', color: '#12284c' }}><span>{t(['شركة تجريبية: بيانات غير حقيقية، منفصلة عن بياناتك', 'Sample company: data that is not real, separate from yours'])}</span><button type="button" className="underline" onClick={logoff}>{t(['تبديل الوظيفة', 'Change role'])}</button>{android ? <button type="button" className="underline" onClick={() => android!.changeServer()}>{t(['الخروج من التجربة', 'Leave the sample'])}</button> : demo.home && <a className="underline" href={demo.home}>{t(['العودة إلى نظامك', 'Back to your system'])}</a>}</div>}
       <header className="shell no-print">
         <Link to="/" className="flex items-center gap-2 shrink-0 rounded-lg" aria-label={t(['الرئيسية', 'Home'])} onClick={(e) => { e.preventDefault(); home() }}><span className="lg:hidden"><Logo size={32} light /></span><span className="hidden lg:block"><Logo size={26} name light /></span></Link>
         <Tool icon={ArrowLeft} label={['رجوع', 'Back']} hint="F3" run={back} tone={`rtl:-scale-x-100 ${loc.pathname === '/' ? 'max-sm:hidden' : ''}`} />
@@ -174,7 +214,7 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
           <Tool icon={CircleHelp} label={['الأكواد والاختصارات', 'Codes and shortcuts']} hint="F1" run={() => open('/codes')} tone="max-md:hidden" /><Bell />
         </div>
         <UserMenu user={user} items={[
-          [['لوحة المتابعة', 'Dashboard'], () => open('/dashboard'), 'ZDASH', Gauge], [['دليل الأكواد', 'Transaction codes'], () => open('/codes'), 'F1', CircleHelp], [['بياناتي وكلمة المرور', 'Own data'], () => open('/profile'), 'SU3', KeyRound], ...(android ? [[['الاتصال والنسخ الاحتياطي', 'Connection and backup'], () => android!.changeServer(), '', Server] as Entry] : []), null,
+          [['لوحة المتابعة', 'Dashboard'], () => open('/dashboard'), 'ZDASH', Gauge], [['دليل الأكواد', 'Transaction codes'], () => open('/codes'), 'F1', CircleHelp], [['بياناتي وكلمة المرور', 'Own data'], () => open('/profile'), 'SU3', KeyRound], ...(android ? [[['الاتصال والنسخ الاحتياطي', 'Connection and backup'], () => android!.changeServer(), '', Server] as Entry] : []), ...(demo?.mode === 'offer' ? [[['تجربة ببيانات جاهزة', 'Try with sample data'], () => { if (!keep()) return; say('W', t(['يجري تجهيز الشركة التجريبية…', 'Preparing the sample company…'])); void openDemo().catch((e) => say('E', e.message)) }, undefined, FlaskConical] as Entry] : []), null,
           [['بحث في الشاشة', 'Find on screen'], find, undefined, Search], [['طباعة', 'Print'], printNow, 'Ctrl+P', Printer], ...(android ? [] : [[['نافذة جديدة', 'New session'], () => window.open('/'), '/o', SquarePlus] as Entry]), [lang === 'ar' ? ['English', 'English'] : ['العربية', 'العربية'], () => keep() && setLang(lang === 'ar' ? 'en' : 'ar'), undefined, Languages],
           ...(user.companies.length > 1 ? [null, ...user.companies.map((c): Entry => [[c.name, c.name], () => company(c.id), client(c.id), c.id === user.company_id ? Check : Building2])] : []), null, [['تسجيل الخروج', 'Log off'], logoff, '/nex', LogOut]]} />
       </header>

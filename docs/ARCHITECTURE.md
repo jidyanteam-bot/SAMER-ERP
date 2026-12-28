@@ -72,6 +72,10 @@ Issued inside the invoice's transaction: UBL XML, TLV QR and a hash that include
 
 `embedded.ts` runs PostgreSQL compiled to WebAssembly (PGlite) inside the server process, with the same migrations and triggers. The Android app uses it: `Engine.java` starts Node.js from the app's library folder, bound to 127.0.0.1. It serves one connection at a time, so it suits one person or a small shop. The engine versions and checksums are pinned in `packaging/android/engine.txt`.
 
+## Sample company
+
+"Try with sample data" never shares anything with the real books. On the desktop `trial.ts` creates a second database (`<name>_demo`), fills it with `demo.ts` and serves it from a child process on the loopback address; the child ends when its stdin closes. On the phone the app stops the real engine and starts `embedded.ts` with `DEMO=1` on another folder. A filling that was cut short is thrown away and started again.
+
 ## Automatic postings
 
 | Event | Debit | Credit |

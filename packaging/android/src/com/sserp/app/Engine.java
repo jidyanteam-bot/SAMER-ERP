@@ -22,30 +22,40 @@ final class Engine {
   private static volatile Process process;
   private static int port;
 
-  static File data(Context c) { return new File(c.getFilesDir(), "data"); }
+  private static boolean demo; // which of the two is running
+
+  static File data(Context c) { return data(c, false); }
+  /** The sample company lives in a folder of its own and never touches the real data. */
+  private static File data(Context c, boolean demo) { return new File(c.getFilesDir(), demo ? "demo" : "data"); }
   /** Written after the first successful start, so an interrupted first use begins again instead of locking its owner out. */
-  private static File ready(Context c) { return new File(data(c), "ready"); }
-  static boolean hasData(Context c) { return ready(c).exists(); }
+  private static File ready(Context c, boolean demo) { return new File(data(c, demo), "ready"); }
+  static boolean hasData(Context c) { return hasData(c, false); }
+  static boolean hasData(Context c, boolean demo) { return ready(c, demo).exists(); }
   static boolean supported(Context c) { return new File(c.getApplicationInfo().nativeLibraryDir, "libnode.so").exists(); }
   static boolean running() { Process p = process; return p != null && alive(p); }
+  static boolean running(boolean demo) { return running() && Engine.demo == demo; }
+  private static String address() { return (demo ? "http://localhost:" : "http://127.0.0.1:") + port; } // two names, so that each keeps its own sign-in
   private static boolean alive(Process p) { try { p.exitValue(); return false; } catch (IllegalThreadStateException e) { return true; } }
 
   /** Starts the system unless it is running, and returns its address. The sign-in is used only when there is no data yet. */
-  static synchronized String start(Context c, String email, String password) throws Exception {
-    if (running()) return "http://127.0.0.1:" + port;
+  static synchronized String start(Context c, boolean demo, String email, String password) throws Exception {
+    if (running(demo)) return address();
+    stop(); // one at a time: a phone has no memory for two
+    Engine.demo = demo;
     File app = unpack(c);
-    if (!hasData(c)) {
-      delete(data(c));
-      try (InputStream in = c.getAssets().open("database.zip")) { unzip(in, data(c)); }
+    if (!hasData(c, demo)) {
+      delete(data(c, demo));
+      try (InputStream in = c.getAssets().open("database.zip")) { unzip(in, data(c, demo)); }
     }
     ProcessBuilder b = new ProcessBuilder(c.getApplicationInfo().nativeLibraryDir + "/libnode.so", "--use-bundled-ca", "--liftoff-only", "--max-semi-space-size=8", "apps/api/src/embedded.ts");
     b.directory(new File(app, "app")).redirectErrorStream(true);
     b.environment().put("LD_LIBRARY_PATH", new File(app, "lib").getPath());
     b.environment().put("HOME", c.getFilesDir().getPath());
     b.environment().put("TMPDIR", c.getCacheDir().getPath());
-    b.environment().put("DATA_DIR", data(c).getPath());
+    b.environment().put("DATA_DIR", data(c, demo).getPath());
     b.environment().put("NODE_ENV", "production");
     b.environment().put("WITH_PARENT", "1");
+    if (demo) b.environment().put("DEMO", "1");
     if (password != null) { b.environment().put("ADMIN_EMAIL", email); b.environment().put("ADMIN_PASSWORD", password); }
     process = b.start();
     BufferedReader out = new BufferedReader(new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8));
@@ -53,11 +63,11 @@ final class Engine {
     for (String line; (line = out.readLine()) != null; ) {
       if (line.startsWith("READY ")) {
         port = Integer.parseInt(line.substring(6).trim());
-        if (!hasData(c) && !ready(c).createNewFile()) throw new IOException("cannot write");
+        if (!hasData(c, demo) && !ready(c, demo).createNewFile()) throw new IOException("cannot write");
         Thread t = new Thread(() -> { try { while (out.readLine() != null) { } } catch (IOException ignored) { } }); // an unread pipe would stop the process
         t.setDaemon(true);
         t.start();
-        return "http://127.0.0.1:" + port;
+        return address();
       }
       if (last.size() == 12) last.removeFirst();
       last.add(line.length() > 300 ? line.substring(0, 300) : line);
@@ -94,6 +104,13 @@ final class Engine {
     String lib = new File(c.getApplicationInfo().nativeLibraryDir).getName(), abi = lib.equals("arm64") ? "arm64-v8a" : lib.equals("arm") ? "armeabi-v7a" : lib;
     for (String f : c.getAssets().list("")) if (f.equals("lib-" + abi + ".zip")) return abi;
     throw new IOException("unsupported processor: " + lib + " " + Build.SUPPORTED_ABIS[0]);
+  }
+
+  /** Forgets the sample company; the next start makes a new one with recent dates. */
+  static synchronized void forgetDemo(Context c) throws Exception {
+    if (running(true)) stop();
+    if (hasData(c, true) && !ready(c, true).delete()) throw new IOException("cannot write"); // first, so that a partly deleted folder is never used
+    delete(data(c, true));
   }
 
   static void backup(Context c, OutputStream to) throws Exception {

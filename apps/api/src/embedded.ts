@@ -35,6 +35,8 @@ if (import.meta.main) {
   let port = Number(process.env.PORT ?? 3939)
   while (!(await free(port))) port++
   Object.assign(process.env, { PORT: String(port), HOST: '127.0.0.1' })
+  // the sample company of the phone app, in a folder of its own; the app deletes the folder when the first start is cut short
+  if (process.env.DEMO && !existsSync(join(dir, 'ready'))) await (await import('./demo.ts')).fill((await import('./trial.ts')).DEMO_PASSWORD)
   const server = await import('./server.ts')
   let stopping = false
   const stop = async () => { if (stopping) return; stopping = true; await server.stop(); await base.stop(); process.exit(0) }

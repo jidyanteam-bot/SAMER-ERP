@@ -46,7 +46,8 @@ public class MainActivity extends Activity {
   static String tr(String ar, String en) { return ARABIC ? ar : en; }
   private FrameLayout root;
   private WebView web;
-  private static final String LOCAL = "local"; // stored in place of an address: the system runs on this device
+  private static final String LOCAL = "local", DEMO = "demo"; // stored in place of an address: the system, or its sample company, runs on this device
+  private boolean here() { return LOCAL.equals(choice) || DEMO.equals(choice); }
   private String choice; // LOCAL or the address of a server
   private String server; // scheme://host[:port] of what is shown now
   private Thread work;
@@ -69,8 +70,8 @@ public class MainActivity extends Activity {
 
   private void choose(String c) { choice = c; getPreferences(MODE_PRIVATE).edit().putString("server", c).apply(); begin(); }
   private void begin() {
-    if (!LOCAL.equals(choice)) { server = choice; open(); }
-    else if (!Engine.hasData(this)) firstUse(null);
+    if (!here()) { server = choice; open(); }
+    else if (LOCAL.equals(choice) && !Engine.hasData(this)) firstUse(null);
     else startLocal(null, null);
   }
 
@@ -89,12 +90,13 @@ public class MainActivity extends Activity {
     work.start();
   }
   private void startLocal(String email, String password) {
-    background(password == null ? tr("يجري تشغيل النظام…", "Starting the system…") : tr("يجري تجهيز النظام على جهازك للمرة الأولى. قد يستغرق ذلك دقيقة أو أكثر…", "Preparing the system on your device for the first time. This can take a minute or more…"), () -> server = Engine.start(getApplicationContext(), email, password), this::open, tr("تعذر تشغيل النظام على هذا الجهاز.", "Could not start the system on this device."));
+    boolean demo = DEMO.equals(choice);
+    background(demo && !Engine.hasData(this, true) ? tr("يجري تجهيز الشركة التجريبية: ستة أشهر من النشاط بتواريخ حديثة. قد يستغرق ذلك دقائق في المرة الأولى، فأبقِ التطبيق مفتوحاً…", "Preparing the sample company: six months of activity with recent dates. The first time can take some minutes. Keep the app open…") : password == null ? tr("يجري تشغيل النظام…", "Starting the system…") : tr("يجري تجهيز النظام على جهازك للمرة الأولى. قد يستغرق ذلك دقيقة أو أكثر…", "Preparing the system on your device for the first time. This can take a minute or more…"), () -> server = Engine.start(getApplicationContext(), demo, email, password), this::open, tr("تعذر تشغيل النظام على هذا الجهاز.", "Could not start the system on this device."));
   }
   /** Android may have stopped the system while another app was in front. */
   @Override protected void onResume() {
     super.onResume();
-    if (LOCAL.equals(choice) && web != null && work == null && !Engine.running()) startLocal(null, null);
+    if (here() && web != null && work == null && !Engine.running(DEMO.equals(choice))) startLocal(null, null);
   }
 
   private LinearLayout page() {
@@ -155,6 +157,13 @@ public class MainActivity extends Activity {
     if (can) {
       box.addView(text(tr("على هذا الجهاز: النظام كاملاً مع بياناته في جوالك، ويعمل بلا إنترنت.", "On this device: the whole system and its data on your phone. Works without internet."), 15, 0xFF55647D));
       button(box, tr("استخدام النظام على هذا الجهاز", "Use the system on this device"), () -> choose(LOCAL));
+      button(box, tr("تجربة ببيانات جاهزة", "Try with sample data"), () -> {
+        if (!Engine.hasData(this, true)) { choose(DEMO); return; }
+        new AlertDialog.Builder(this).setMessage(tr("لديك شركة تجريبية على هذا الجهاز. البدء من جديد يمسح ما غيّرته فيها ويجدد تواريخها، ولا يمس بياناتك الحقيقية.", "There is a sample company on this device. Starting again erases your changes in it and renews its dates; your real data is not touched."))
+          .setPositiveButton(tr("متابعة", "Continue"), (d, w) -> choose(DEMO))
+          .setNegativeButton(tr("من جديد", "Start again"), (d, w) -> background(tr("يجري المسح…", "Erasing…"), () -> Engine.forgetDemo(getApplicationContext()), () -> choose(DEMO), tr("تعذر المسح.", "Could not erase."))).show();
+      });
+      box.addView(text(tr("شركة تجريبية بستة أشهر من النشاط، منفصلة تماماً عن بياناتك.", "A sample company with six months of activity, fully separate from your data."), 13, 0xFF55647D));
     }
     box.addView(text(tr("مع فريق العمل: اتصل بخادم الشركة ليعمل الجميع على البيانات نفسها.", "With your team: connect to the company server so that everyone works on the same data."), 15, 0xFF55647D));
     button(box, tr("الاتصال بخادم", "Connect to a server"), () -> askServer(null));
@@ -193,7 +202,7 @@ public class MainActivity extends Activity {
     LinearLayout box = page();
     box.addView(text(tr("اكتب عنوان خادم SAM ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", "Enter the address of the SAM ERP server. You find it on the Settings screen of the computer."), 15, 0xFF55647D));
     EditText input = input(box, tr("عنوان الخادم", "Server address"), "http://192.168.1.10:3939", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-    if (choice != null && !LOCAL.equals(choice)) input.setText(choice);
+    if (choice != null && !here()) input.setText(choice);
     if (error != null) box.addView(text(error, 14, 0xFFB3261E));
     button(box, tr("اتصال", "Connect"), () -> {
       String s = input.getText().toString().trim();
@@ -235,11 +244,11 @@ public class MainActivity extends Activity {
       @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
         if (!r.isForMainFrame() || failed) return;
         failed = true;
-        root.post(() -> { if (v != web) return; if (LOCAL.equals(choice)) startLocal(null, null); else askServer(tr("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(", "Cannot reach the server. Check that it is running and that the phone is on the same network.\n(") + e.getDescription() + ")"); });
+        root.post(() -> { if (v != web) return; if (here()) startLocal(null, null); else askServer(tr("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(", "Cannot reach the server. Check that it is running and that the phone is on the same network.\n(") + e.getDescription() + ")"); });
       }
       // without this, Android closes the whole app when it reclaims or loses the page's process
       @android.annotation.TargetApi(26) @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-        if (v != web) v.destroy(); else if (LOCAL.equals(choice)) startLocal(null, null); else askServer(tr("توقفت الصفحة. اضغط «اتصال» لفتحها من جديد.", "The page stopped. Press “Connect” to open it again."));
+        if (v != web) v.destroy(); else if (here()) startLocal(null, null); else askServer(tr("توقفت الصفحة. اضغط «اتصال» لفتحها من جديد.", "The page stopped. Press “Connect” to open it again."));
         return true;
       }
       @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
@@ -267,7 +276,7 @@ public class MainActivity extends Activity {
       return;
     }
     root.addView(web, new FrameLayout.LayoutParams(-1, -1));
-    web.loadUrl(server + "/");
+    web.loadUrl(server + (DEMO.equals(choice) ? "/?demo" : "/")); // the sample company signs you in by itself
   }
 
   @Override public void onBackPressed() {
