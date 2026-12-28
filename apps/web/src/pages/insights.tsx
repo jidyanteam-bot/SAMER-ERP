@@ -1,3 +1,4 @@
+import { upright } from '../out/bidi.ts'
 import { CircleAlert, CircleCheck, Info, TriangleAlert } from 'lucide-react'
 import { Link } from 'react-router'
 import { money, qty, t, useApi, type Label, type Row } from '../lib.tsx'
@@ -18,7 +19,7 @@ export function Advisor() {
       {!data.length && <p className="card p-6 flex items-center gap-2"><CircleCheck className="text-good shrink-0" />{t(['لا شيء يحتاج انتباهك الآن.', 'Nothing needs your attention right now.'])}</p>}
       <div className="space-y-3 max-w-5xl">{data.map((x) => { const [Icon, tone, word] = LEVEL[x.level as keyof typeof LEVEL], keys = Object.keys(HEAD).filter((k) => x.rows?.some((r: Row) => r[k] != null)); return (
         <section key={x.key} className="card p-4" data-insight={x.key}>
-          <div className="flex gap-3"><Icon className={`${tone} shrink-0 mt-0.5`} size={22} /><div className="grow min-w-0"><div className="flex flex-wrap items-baseline gap-x-3"><h2 className="font-semibold text-base">{t(x.title)}</h2><span className="text-mute">{t(word as unknown as Label)}</span>{x.amount && <span className="num font-medium ms-auto">{money(x.amount)}</span>}</div><p className="mt-1">{t(x.detail)}</p></div></div>
+          <div className="flex gap-3"><Icon className={`${tone} shrink-0 mt-0.5`} size={22} /><div className="grow min-w-0"><div className="flex flex-wrap items-baseline gap-x-3"><h2 className="font-semibold text-base">{t(x.title)}</h2><span className="text-mute">{t(word as unknown as Label)}</span>{x.amount && <span className="num font-medium ms-auto">{money(x.amount)}</span>}</div><p className="mt-1">{upright(t(x.detail))}</p></div></div>
           <div className="flex flex-wrap items-start gap-3 mt-3 ps-9"><Link className="btn" to={x.link}>{t(['فتح', 'Open'])}</Link>
             {x.rows && <details className="grow min-w-0"><summary className="btn">{t(['التفاصيل', 'Details'])}</summary><div className="mt-2 overflow-x-auto"><Table rows={x.rows} cols={keys.map((k) => ({ key: k, label: HEAD[k]!, ...(cash.includes(k) ? { type: 'money' as const } : plain.includes(k) ? {} : { type: 'qty' as const }) }))} /></div></details>}</div>
         </section>) })}</div>

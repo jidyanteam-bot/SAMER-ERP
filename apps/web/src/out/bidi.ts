@@ -30,3 +30,5 @@ export function runs(line: string, base: boolean): Run[] {
   }
   return base ? out.reverse() : out
 }
+/** Keeps dates, times and document numbers whole when a browser sets them after Arabic text: 2026-03-10 would otherwise turn round. */
+export const upright = (s: string) => (AR.test(s) ? s.replace(/[A-Za-z0-9]+(?:[-/:.,][A-Za-z0-9]+)+/g, '\u2066$&\u2069') : s)

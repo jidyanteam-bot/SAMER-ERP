@@ -4,7 +4,7 @@ import { isValidElement, useEffect, useMemo, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom'
 import { ENUM, STATUS, android, api, inLang, lang, money, nameOf, printPage, qty, saveFile, say, t, today, useApi, useLookups, whole, type Label, type Lang, type Row } from './lib.tsx'
 import { code128 } from './out/code128.ts'
-import { reads } from './out/bidi.ts'
+import { reads, upright } from './out/bidi.ts'
 import { LABELS, MARK, SIZES, layout, toSheet, type Cell, type Label1, type Op, type PTable, type Paper } from './out/paper.ts'
 import type { Style } from './out/xlsx.ts'
 import { Alert, Modal, On, numeric, type Col } from './ui.tsx'
@@ -95,7 +95,7 @@ function PageSvg({ ops, size: [W, H], rtl, image }: { ops: Op[]; size: [number, 
         if (o.k === 'qr') { const b = qrBits(o.text); return <path key={i} d={qrPath(b)} transform={`translate(${left(o)} ${o.y}) scale(${o.w / b.length})`} fill="#000" shapeRendering="crispEdges" /> }
         if (o.k === 'mark') return image ? <image key={i} href={image} x={left(o)} y={o.y} width={o.w} height={o.h} preserveAspectRatio={rtl ? 'xMaxYMid' : 'xMinYMid'} /> : <g key={i} transform={`translate(${left(o)} ${o.y}) scale(${o.w / 140})`}><path d={MARK.leaf} fill="#12284c" /><g transform="translate(-9.2 -9.2) scale(1.32)"><path d={MARK.path} fill="none" stroke="#fff" strokeWidth="14" strokeLinecap="round" strokeLinejoin="round" />{MARK.dots.map(([x, y]) => <circle key={x} cx={x} cy={y} r="7.5" fill="#f5a524" />)}</g></g>
         const right = (o.align === 'start') === rtl, x = o.align === 'center' ? left(o) + o.w / 2 : right ? left(o) + o.w : left(o)
-        return <text key={i} x={x} y={o.y + o.size * 0.98} fontSize={o.size} fontWeight={o.bold ? 700 : 400} fill={o.color} direction={reads(o.s, rtl) ? 'rtl' : 'ltr'} textAnchor={o.align === 'center' ? 'middle' : right === reads(o.s, rtl) ? 'start' : 'end'}>{o.s}</text>
+        return <text key={i} x={x} y={o.y + o.size * 0.98} fontSize={o.size} fontWeight={o.bold ? 700 : 400} fill={o.color} direction={reads(o.s, rtl) ? 'rtl' : 'ltr'} textAnchor={o.align === 'center' ? 'middle' : right === reads(o.s, rtl) ? 'start' : 'end'}>{upright(o.s)}</text>
       })}
     </svg>
   )

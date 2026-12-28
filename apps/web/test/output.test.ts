@@ -58,3 +58,7 @@ test('a company logo is printed in place of the sign, at its own shape', async (
   assert.equal(shape(png), 3); assert.equal(MARK.dots.length, 2)
   const p: any = { lang: 'ar', title: 'x', code: 'X', logo: true, image: png, company: { name: 'x', lines: [] }, meta: [], parties: [], tables: [], totals: [], notes: [], signs: [], printed: '', page: ['', ''] }, mark: any = layout(p, 'A4', false, (s, z) => s.length * z * 0.5).ops.find((o) => o.k === 'mark'); assert.equal(Math.round(mark.w), 108)
 })
+test('dates and numbers after Arabic text do not turn round on the screen', async () => {
+  const { upright } = await import('../src/out/bidi.ts')
+  assert.equal(upright('التاريخ: 2026-03-10'), 'التاريخ: \u20662026-03-10\u2069'); assert.equal(upright('Date: 2026-03-10'), 'Date: 2026-03-10')
+})
