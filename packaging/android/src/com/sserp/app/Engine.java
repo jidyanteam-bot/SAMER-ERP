@@ -23,7 +23,9 @@ final class Engine {
   private static int port;
 
   static File data(Context c) { return new File(c.getFilesDir(), "data"); }
-  static boolean hasData(Context c) { return new File(data(c), "database/PG_VERSION").exists(); }
+  /** Written after the first successful start, so an interrupted first use begins again instead of locking its owner out. */
+  private static File ready(Context c) { return new File(data(c), "ready"); }
+  static boolean hasData(Context c) { return ready(c).exists(); }
   static boolean supported(Context c) { return new File(c.getApplicationInfo().nativeLibraryDir, "libnode.so").exists(); }
   static boolean running() { Process p = process; return p != null && alive(p); }
   private static boolean alive(Process p) { try { p.exitValue(); return false; } catch (IllegalThreadStateException e) { return true; } }
@@ -32,8 +34,11 @@ final class Engine {
   static synchronized String start(Context c, String email, String password) throws Exception {
     if (running()) return "http://127.0.0.1:" + port;
     File app = unpack(c);
-    data(c).mkdirs();
-    ProcessBuilder b = new ProcessBuilder(c.getApplicationInfo().nativeLibraryDir + "/libnode.so", "--use-bundled-ca", "apps/api/src/embedded.ts");
+    if (!hasData(c)) {
+      delete(data(c));
+      try (InputStream in = c.getAssets().open("database.zip")) { unzip(in, data(c)); }
+    }
+    ProcessBuilder b = new ProcessBuilder(c.getApplicationInfo().nativeLibraryDir + "/libnode.so", "--use-bundled-ca", "--liftoff-only", "--max-semi-space-size=8", "apps/api/src/embedded.ts");
     b.directory(new File(app, "app")).redirectErrorStream(true);
     b.environment().put("LD_LIBRARY_PATH", new File(app, "lib").getPath());
     b.environment().put("HOME", c.getFilesDir().getPath());
@@ -48,6 +53,7 @@ final class Engine {
     for (String line; (line = out.readLine()) != null; ) {
       if (line.startsWith("READY ")) {
         port = Integer.parseInt(line.substring(6).trim());
+        if (!hasData(c) && !ready(c).createNewFile()) throw new IOException("cannot write");
         Thread t = new Thread(() -> { try { while (out.readLine() != null) { } } catch (IOException ignored) { } }); // an unread pipe would stop the process
         t.setDaemon(true);
         t.start();
@@ -100,7 +106,7 @@ final class Engine {
     File fresh = new File(c.getFilesDir(), "restore"), old = new File(c.getFilesDir(), "before-restore");
     delete(fresh);
     try { unzip(from, fresh); } catch (Exception e) { delete(fresh); throw e; }
-    if (!new File(fresh, "database/PG_VERSION").exists() || !new File(fresh, "database/global/pg_control").exists()) { delete(fresh); throw new IOException("الملف ليس نسخة احتياطية من SAM ERP"); }
+    if (!new File(fresh, "ready").exists() || !new File(fresh, "database/global/pg_control").exists()) { delete(fresh); throw new IOException("الملف ليس نسخة احتياطية من SAM ERP"); }
     delete(old);
     if (data(c).exists() && !data(c).renameTo(old)) throw new IOException("cannot replace");
     if (!fresh.renameTo(data(c))) { old.renameTo(data(c)); throw new IOException("cannot replace"); }

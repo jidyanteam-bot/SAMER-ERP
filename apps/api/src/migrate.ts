@@ -36,6 +36,7 @@ export async function migrate() {
     })
   }
   await db`alter table public.sessions add column if not exists company_id int not null default 1 references public.companies`
+  if (process.env.TEMPLATE) return // an empty database to ship with the phone app: no company data, no sign-in
 
   const given = process.env.ADMIN_PASSWORD
   const password = given || randomBytes(9).toString('base64url')

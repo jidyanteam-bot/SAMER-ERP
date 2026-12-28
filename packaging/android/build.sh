@@ -40,6 +40,16 @@ cp -r "$repo"/apps/api/{package.json,src,migrations} "$s/apps/api/"; cp -r "$rep
 (cd "$s" && npm ci --omit=dev -w @nasaq/api --silent)
 (cd "$w/stage" && zip -qr9 -X "$w/assets/app.zip" app -x 'app/node_modules/@nasaq/*' '*/.bin/*' '*/test/*' '*/tests/*' '*.map' '*.d.ts' '*.d.cts' '*.d.mts' '*.md')
 
+# an empty database with every table in place, so the first start on a phone has little left to do
+(cd "$s" && TEMPLATE=1 DATA_DIR="$w/template" node --input-type=module -e "
+  import { startDatabase } from './apps/api/src/embedded.ts'
+  const base = await startDatabase(process.env.DATA_DIR, process.env.DATA_DIR + '/database')
+  await (await import('./apps/api/src/migrate.ts')).migrate()
+  await (await import('./apps/api/src/db.ts')).db.end()
+  await base.stop()")
+rm -f "$w/template/database/postmaster.pid"
+(cd "$w/template" && zip -qr9 -X "$w/assets/database.zip" database)
+
 # ── the package
 "$BUILD_TOOLS/aapt2" compile --dir "$here/res" -o "$w/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$here/AndroidManifest.xml" --java "$w/gen" -A "$w/assets" -0 zip -o "$w/app.apk" "$w/res.zip"
