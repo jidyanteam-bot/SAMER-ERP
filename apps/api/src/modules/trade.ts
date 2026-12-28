@@ -593,7 +593,7 @@ export function tradeRoutes(app: FastifyInstance) {
   for (const side of ['sale', 'purchase'] as const) {
     const { mod, path, tag } = cfg[side]
     const read = `${mod}:read`, write = `${mod}:write`, approve = `${mod}:approve`
-    const orders = (sql: Tx) => sql`select o.*, p.name as partner, u.name as creator, r.number as requisition from orders o join partners p on p.id = o.partner_id left join requisitions r on r.id = o.requisition_id left join users u on u.id = o.created_by where o.side = ${side}`
+    const orders = (sql: Tx) => sql`select o.*, p.name as partner, u.name as creator, r.number as requisition, w.name as warehouse, e.name as approver from orders o join warehouses w on w.id = o.warehouse_id left join users e on e.id = o.approved_by join partners p on p.id = o.partner_id left join requisitions r on r.id = o.requisition_id left join users u on u.id = o.created_by where o.side = ${side}`
 
     route(app, { method: 'GET', url: `/${path}/orders`, perm: read, tag, summary: 'List orders', query: zList }, ({ sql, query }) => list(sql, orders(sql), query, { search: ['number', 'partner', 'notes'], filters: ['status', 'partner_id', 'project_id'] }))
     route(app, { method: 'GET', url: `/${path}/orders/:id`, perm: read, tag, summary: 'Order with lines and document flow' }, async ({ sql, id }) => {
@@ -609,7 +609,8 @@ export function tradeRoutes(app: FastifyInstance) {
       ])
       const entries = await sql`select e.id, e.number, e.date, e.memo, (select sum(debit) from journal_lines where entry_id = e.id) as total from journal_entries e
         where (source_type = 'shipment' and source_id = any(${shipments.map((s) => s.id)}::int[])) or (source_type = 'invoice' and source_id = any(${invoices.map((s) => s.id)}::int[])) or (source_type = 'payment' and source_id = any(${payments.map((s) => s.id)}::int[])) order by e.id`
-      return { ...order, lines, flow: { deliveries, shipments, invoices, payments, entries } }
+      const partner_info = await one(sql, sql`select name, code, tax_number, address, phone, email from partners where id = ${order.partner_id}`)
+      return { ...order, partner_info, lines, flow: { deliveries, shipments, invoices, payments, entries } }
     })
     route(app, { method: 'GET', url: `/${path}/price`, perm: read, tag, summary: 'Price that applies to a partner, quantity and date', query: z.object({ partner_id: zId, product_id: zId, qty: zQty.default('1'), currency: z.string().length(3).optional(), date: zDate.default(today) }) }, async ({ sql, query: q }) => {
       const partner = await one(sql, sql`select * from partners where id = ${q.partner_id}`), product = await one(sql, sql`select * from products where id = ${q.product_id}`), currency = q.currency ?? partner.currency

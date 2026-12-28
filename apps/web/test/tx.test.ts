@@ -5,7 +5,7 @@ import { page } from '../../../scripts/transactions.ts'
 import { ALL, TX, allowed, codeOf, current, hrefOf, parse } from '../src/tx.ts'
 
 const src = new URL('../src/', import.meta.url), read = (f: string) => readFileSync(new URL(f, src), 'utf8')
-const screens = readdirSync(new URL('pages/', src)).map((f) => read(`pages/${f}`)).join('\n') + read('resources.tsx')
+const screens = readdirSync(new URL('pages/', src)).map((f) => read(`pages/${f}`)).join('\n') + read('resources.tsx') + read('forms.tsx') + read('output.tsx')
 
 test('every code is unique and written the way the command field reads it', () => {
   assert.equal(Object.keys(TX).length, ALL.length)

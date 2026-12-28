@@ -1,8 +1,10 @@
-import { ArrowDownToLine, ChevronLeft, ChevronRight, Plus, Save, Search, Trash2, X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Plus, Printer, Save, Search, Trash2, X } from 'lucide-react'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { ENUM, STATUS, api, money, nameOf, qty, query, saveFile, t, today, unsaved, useApi, useLookups, useSend, whole, type Label, type Row } from './lib.tsx'
 import { TX, codeOf } from './tx.ts'
+import { OutputDialog, listSpec } from './output.tsx'
+import { Work } from './work.tsx'
 
 // ───────────── Small pieces ─────────────
 export const Badge = ({ s }: { s: string }) => {
@@ -48,8 +50,8 @@ export function Modal({ title, onClose, children, wide }: { title: string; onClo
 }
 
 // ───────────── Tables ─────────────
-export type Col = { key: string; label: Label; type?: 'money' | 'qty' | 'int' | 'status' | 'enum' | 'bool' | 'pct'; render?: (r: Row) => ReactNode }
-const numeric = new Set(['money', 'qty', 'int', 'pct'])
+export type Col = { key: string; label: Label; type?: 'money' | 'qty' | 'int' | 'status' | 'enum' | 'bool' | 'pct'; render?: (r: Row) => ReactNode; text?: (r: Row) => string | number | null | undefined; priced?: boolean } // text: what `render` says, for paper and files; priced: hidden on papers without prices
+export const numeric = new Set(['money', 'qty', 'int', 'pct'])
 export const cell = (c: Col, r: Row): ReactNode => {
   if (c.render) return c.render(r)
   const v = r[c.key]
@@ -94,7 +96,7 @@ const cellText = (s: string) => t([STATUS[s]![0], STATUS[s]![1]])
 
 export type Filter = { key: string; label: Label; options: string[] }
 /** Server-side searched, filtered and paged list. */
-export function List({ url, cols, filters = [], preset: given = {}, onRow, actions, name }: { url: string; cols: Col[]; filters?: Filter[]; preset?: Row; onRow?: (r: Row) => void; actions?: (r: Row) => ReactNode; name: string }) {
+export function List({ url, cols, filters = [], preset: given = {}, onRow, actions, name, title }: { title?: Label; url: string; cols: Col[]; filters?: Filter[]; preset?: Row; onRow?: (r: Row) => void; actions?: (r: Row) => ReactNode; name: string }) {
   const asked = new URLSearchParams(useLocation().search).get('q') ?? ''
   const [q, setQ] = useState(asked), [typed, setTyped] = useState(asked), [page, setPage] = useState(0), [f, setF] = useState<Row>(given), [err, setErr] = useState<unknown>()
   useEffect(() => { setTyped(asked); setQ(asked) }, [asked])
@@ -103,12 +105,14 @@ export function List({ url, cols, filters = [], preset: given = {}, onRow, actio
   const [path, preset] = url.split('?')
   const link = (page: Row) => path + query({ ...Object.fromEntries(new URLSearchParams(preset)), q, ...f, ...page })
   const { data, error } = useApi(link({ limit: size, offset: page * size }), { placeholderData: (p: any) => p })
-  const exportAll = async () => {
+  const [out, setOut] = useState<Row[] | null>(null), [reading, setReading] = useState(false)
+  const readAll = async () => {
+    setReading(true); setErr(undefined)
     try {
       const rows: Row[] = []
       for (;;) { const r = await api(link({ limit: 500, offset: rows.length })); rows.push(...r.rows); if (!r.rows.length || rows.length >= r.total) break }
-      downloadCsv(name, cols, rows)
-    } catch (e) { setErr(e) }
+      setOut(rows)
+    } catch (e) { setErr(e) } finally { setReading(false) }
   }
   const total = data?.total ?? 0
   return (
@@ -121,8 +125,10 @@ export function List({ url, cols, filters = [], preset: given = {}, onRow, actio
             {x.options.map((o) => <option key={o} value={o}>{STATUS[o] ? cellText(o) : ENUM[o] ? t(ENUM[o]!) : o}</option>)}
           </select>
         ))}
-        <button className="btn ms-auto" onClick={exportAll}><ArrowDownToLine size={16} />{t(['تصدير CSV', 'Export CSV'])}</button>
+        <button className="btn ms-auto" disabled={reading} onClick={readAll}><Printer size={16} />{t(['طباعة وتصدير', 'Print / export'])}</button>
       </div>
+      {out && <OutputDialog code={TX[new URLSearchParams(location.search).get('t') ?? '']?.code ?? codeOf(location.pathname.slice(1), 'go') ?? 'LIST'} title={title ?? ['قائمة', 'List']} name={name} csv={() => downloadCsv(name, cols, out)} onClose={() => setOut(null)}
+        build={() => [listSpec(title ?? ['قائمة', 'List'], cols, out, [[['بحث', 'Search'], q], ...filters.filter((x) => f[x.key]).map((x): [Label, any] => [x.label, STATUS[f[x.key]] ? cellText(f[x.key]) : ENUM[f[x.key]] ? t(ENUM[f[x.key]]!) : f[x.key]]), [['عدد السجلات', 'Records'], whole(out.length)]])]} />}
       {(error || err) ? <div className="p-3"><Alert error={error ?? err} /></div> : null}
       {data ? <Table cols={cols} rows={data.rows} onRow={onRow} actions={actions} /> : !error && <Loading />}
       {total > size && (
@@ -148,7 +154,7 @@ export type Field = {
   valueLabels?: Record<string, Label> // other words for the options than the usual ones
   onPick?: (row: Row, line: Row) => Row // copy defaults from the chosen record
 }
-const optLabel = (o: Row) => [o.sku ?? o.code, nameOf(o)].filter(Boolean).join(' · ')
+export const optLabel = (o: Row) => [o.sku ?? o.code, nameOf(o)].filter(Boolean).join(' · ')
 
 /** Type-to-filter picker; stays usable with thousands of records. */
 function Combo({ id, options, value, valueKey, onChange, required, label }: { id?: string; options: Row[]; value: any; valueKey: string; onChange: (r: Row | null) => void; required?: boolean; label: string }) {
@@ -183,7 +189,7 @@ function Suggest({ id, f, v, onChange }: { id?: string; f: Field; v: any; onChan
   const list = useId(), { data } = useApi<string[]>('/me/categories'), all = [...new Set([...(f.options as string[]), ...(data ?? [])])]
   return <><input id={id} aria-label={t(f.label)} className="field" list={list} required={f.required} value={v ?? ''} onChange={(e) => onChange(e.target.value)} /><datalist id={list}>{all.map((o) => <option key={o} value={o} />)}</datalist></>
 }
-function Input({ f, form, set, id }: { f: Field; form: Row; set: (patch: Row) => void; id?: string }) {
+export function Input({ f, form, set, id }: { f: Field; form: Row; set: (patch: Row) => void; id?: string }) {
   const look = useLookups()
   const v = form[f.key]
   const label = t(f.label)
@@ -201,9 +207,9 @@ function Input({ f, form, set, id }: { f: Field; form: Row; set: (patch: Row) =>
 }
 
 /** Columns of a line table; hidden ones only travel along, such as the id of the line being changed. */
-const shown = (f: Field) => f.fields!.filter((x) => x.type !== 'hidden')
-const blank = (fields: Field[]): Row => Object.fromEntries(fields.map((f) => [f.key, f.type === 'lines' ? [blank(f.fields!)] : typeof f.def === 'function' ? f.def() : f.def ?? (f.type === 'bool' ? false : f.type === 'date' && f.required ? today() : f.type === 'select' && Array.isArray(f.options) && f.required ? f.options[0] : null)]))
-const tidy = (fields: Field[], form: Row): Row => Object.fromEntries(fields.filter((f) => !f.show || f.show(form)).flatMap((f) => {
+export const shown = (f: Field) => f.fields!.filter((x) => x.type !== 'hidden')
+export const blank = (fields: Field[]): Row => Object.fromEntries(fields.map((f) => [f.key, f.type === 'lines' ? [blank(f.fields!)] : typeof f.def === 'function' ? f.def() : f.def ?? (f.type === 'bool' ? false : f.type === 'date' && f.required ? today() : f.type === 'select' && Array.isArray(f.options) && f.required ? f.options[0] : null)]))
+export const tidy = (fields: Field[], form: Row): Row => Object.fromEntries(fields.filter((f) => !f.show || f.show(form)).flatMap((f) => {
   const v = form[f.key]
   if (f.type === 'lines') return [[f.key, (v as Row[]).filter((l) => l[f.fields!.find((x) => x.required)!.key]).map((l) => tidy(f.fields!, l))]]
   return v === '' || v === null || v === undefined ? (f.type === 'number' ? [] : [[f.key, null]]) : [[f.key, v]]
@@ -277,11 +283,11 @@ export function ResourcePage({ k, r, can }: { k: string; r: Resource; can: (p?: 
   return (
     <>
       {mode && r.fields && <><Title>{t(tx!.title)}{row && <> · {row.number ?? row.code ?? row.sku ?? nameOf(row)}</>}</Title>
-        {mode === 'new' && !writable ? <Alert error={new Error(t(['لا تملك صلاحية هذه العملية', 'You are not authorized for this transaction']))} /> : <section className={`card p-4 ${r.wide ? '' : 'max-w-4xl'}`}>
+        {mode === 'new' && !writable ? <Alert error={new Error(t(['لا تملك صلاحية هذه العملية', 'You are not authorized for this transaction']))} /> : r.wide && ((mode !== 'new' && r.editFields) || r.fields).some((f) => f.type === 'lines') ? <Work key={loc.key} kind={k} fields={(mode !== 'new' && r.editFields) || r.fields} initial={row ?? tx!.init} readOnly={locked} action={r.url.split('?')[0] + (row ? `/${row[id]}` : '')} method={row ? 'PUT' : 'POST'} transform={r.transform} onDone={(x) => { if (r.to && x?.id && !row) go(r.to(x), { replace: true }); else leave() }} /> : <section className={`card p-4 ${r.wide ? '' : 'max-w-4xl'}`}>
           <Form key={loc.key} fields={(mode !== 'new' && r.editFields) || r.fields} initial={row ?? tx!.init} readOnly={locked} action={r.url.split('?')[0] + (row ? `/${row[id]}` : '')} method={row ? 'PUT' : 'POST'} transform={r.transform} onDone={(x) => { if (r.to && x?.id && !row) go(r.to(x), { replace: true }); else leave() }} /></section>}</>}
       <div className={mode ? 'hidden' : ''}>
         <Title sub={r.note && t(r.note)} actions={<>{writable && code.new && <button className="btn btn-main" onClick={() => go(`/${k}?t=${encodeURIComponent(code.new!)}`)}><Plus size={15} />{t(r.add ?? ['إضافة', 'New'])}</button>}{r.extra}</>}>{t(r.title)}</Title>
-        <List key={r.url} url={r.url} cols={r.cols} filters={r.filters} name={r.url.slice(1).split('?')[0]!.replaceAll('/', '-')} onRow={r.to ? (x) => go(r.to!(x)) : code.edit || code.show ? open : undefined} actions={r.actions} />
+        <List key={r.url} title={r.title} url={r.url} cols={r.cols} filters={r.filters} name={r.url.slice(1).split('?')[0]!.replaceAll('/', '-')} onRow={r.to ? (x) => go(r.to!(x)) : code.edit || code.show ? open : undefined} actions={r.actions} />
       </div>
     </>
   )

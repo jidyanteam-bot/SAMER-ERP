@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { ENUM, money, qty, t, useCan, useSend, type Row } from '../lib.tsx'
 import { claim, ticket, workOrder } from '../resources.tsx'
 import { Action, Alert, Badge, Stat, Table, Title, type Field } from '../ui.tsx'
+import { PrintDoc } from '../forms.tsx'
 import { stamp } from './parts.tsx'
 import { Attachments } from './platform.tsx'
 import { Card, Wait, useDoc } from './supply.tsx'
@@ -16,12 +17,12 @@ export function WorkOrder() {
   const open = w.status === 'open' && can('assets:write')
   return (
     <>
-      <Title sub={<>{w.equipment_code} · {w.equipment} · {t(ENUM[w.kind]!)} · <Badge s={w.status} /></>} actions={open && <>
+      <Title sub={<>{w.equipment_code} · {w.equipment} · {t(ENUM[w.kind]!)} · <Badge s={w.status} /></>} actions={<><PrintDoc kind="work_order" row={w} />{open && <>
         <Action label={['تعديل', 'Edit']} path={`/work-orders/${w.id}`} method="PUT" fields={workOrder} initial={w} />
         <Action main wide label={['إنجاز', 'Complete']} path={`/work-orders/${w.id}/complete`} fields={[date, { key: 'hours', label: ['ساعات العمل', 'Hours worked'], type: 'number', def: 0 }, { key: 'downtime', label: ['ساعات توقف المعدة', 'Hours out of service'], type: 'number', def: 0 }, { key: 'warehouse_id', label: ['مستودع قطع الغيار', 'Spare parts from'], type: 'select', options: (l) => l.warehouses ?? [] }, { key: 'notes', label: ['ما تم عمله', 'What was done'], type: 'textarea' },
           ...(can('inventory:write') ? [{ key: 'parts', label: ['قطع الغيار المستخدمة', 'Spare parts used'], type: 'lines', fields: [{ key: 'product_id', label: ['القطعة', 'Part'], type: 'select', required: true, options: (l) => (l.products ?? []).filter((p) => p.type !== 'service') }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'number', required: true }, { key: 'lot', label: ['التشغيلة (إن وجدت)', 'Batch, if any'] }] } satisfies Field] : [])]} />
         <Action bad label={['إلغاء الأمر', 'Cancel order']} path={`/work-orders/${w.id}/cancel`} confirm={['يُلغى أمر الصيانة. لم تُصرف له أي قطعة.', 'The order is cancelled. No part was issued for it.']} />
-      </>}>{t(['أمر صيانة', 'Maintenance order'])} {w.number}</Title>
+      </>}</>}>{t(['أمر صيانة', 'Maintenance order'])} {w.number}</Title>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label={['التاريخ', 'Date']} value={w.date} tone={w.late ? 'text-bad' : ''} /><Stat label={['ساعات العمل', 'Hours worked']} value={qty(w.hours)} /><Stat label={['ساعات التوقف', 'Downtime hours']} value={qty(w.downtime)} /><Stat label={['قطع الغيار', 'Spare parts']} value={money(w.parts_cost)} /></div>
       <Card title={['العمل', 'Work']}><div className="p-4 space-y-3 whitespace-pre-line"><p>{w.description}</p>{w.employee && <p className="text-mute">{t(['الفني', 'Technician'])}: {w.employee}</p>}{w.notes && <p>{w.notes}</p>}</div></Card>
       {w.parts.length > 0 && <Card title={['قطع الغيار', 'Spare parts']}><Table rows={w.parts} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['القطعة', 'Part'] }, { key: 'warehouse', label: ['المستودع', 'Warehouse'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, { key: 'cost', label: ['التكلفة', 'Cost'], type: 'money' }]} /></Card>}
@@ -63,6 +64,7 @@ export function Claim() {
   return (
     <>
       <Title sub={<>{x.employee} · <span className="num">{x.date}</span> · <Badge s={x.status} /></>} actions={<>
+        <PrintDoc kind="claim" row={x} />
         {pending && <Action wide label={['تعديل', 'Edit']} path={`/claims/${x.id}`} method="PUT" fields={claim} initial={x} />}
         {pending && can('hr:approve') && <><Action main label={['اعتماد', 'Approve']} path={`/claims/${x.id}/decide`} fields={[date]} transform={(b) => ({ ...b, approve: true })} /><Action bad label={['رفض', 'Reject']} path={`/claims/${x.id}/decide`} fields={[{ key: 'reason', label: ['السبب', 'Reason'], required: true, full: true }]} transform={(b) => ({ ...b, approve: false })} /></>}
         {x.status === 'approved' && can('finance:write') && <Action main label={['صرف للموظف', 'Pay employee']} path={`/claims/${x.id}/pay`} fields={[date, { key: 'bank_account_id', label: ['من حساب', 'From account'], type: 'select', required: true, options: (l) => (l.accounts ?? []).filter((a) => a.is_bank) }]} />}

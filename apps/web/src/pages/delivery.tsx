@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { ENUM, qty, t, unsaved, useCan, useSend, type Row } from '../lib.tsx'
 import { Codes, sendCodes, type Code } from '../codes.tsx'
+import { PrintDoc } from '../forms.tsx'
 import { Action, Alert, Badge, Stat, Table, Title, type Field } from '../ui.tsx'
 import { TX } from '../tx.ts'
 import { Attachments } from './platform.tsx'
@@ -32,6 +33,7 @@ function Sheet({ d }: { d: Row }) {
   return (
     <>
       <Title sub={<>{d.partner} · {d.warehouse} · <Link className="text-brand underline" to={`/sales/orders/${d.order_id}`}>{d.order_number}</Link> · <Badge s={d.status} /></>} actions={<>
+        <PrintDoc kind="delivery" row={d} />
         {head && <button type="submit" form="delivery" className="btn" disabled={send.isPending || !dirty}><Save size={15} />{t(['حفظ', 'Save'])}</button>}
         {open && <Action main label={['ترحيل صرف البضاعة', 'Post goods issue']} path={`/deliveries/${d.id}/post`} fields={[when]} initial={{ date: h.date }} transform={(b) => ({ ...body(), ...b })} />}
         {open && <Action bad label={['إلغاء التسليم', 'Cancel delivery']} path={`/deliveries/${d.id}/cancel`} confirm={['يُلغى التسليم وتعود كمياته متبقية في أمر البيع. لم تخرج أي بضاعة.', 'The delivery is cancelled and its quantities return to the order. No goods have left.']} />}

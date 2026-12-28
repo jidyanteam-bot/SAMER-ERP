@@ -229,7 +229,7 @@ async function giveBackPart(sql: Tx, order: number, product: number, site: numbe
 
 const view = (sql: Tx) => sql`select r.*, w.name as warehouse, t.name as to_warehouse, c.name as cost_center, j.name as project, m.number as production, o.number as work_order, e.name as equipment, u.name as creator,
   coalesce(c.name, j.name, m.number, o.number || ' · ' || e.name, t.name) as target, x.items, x.qty, x.issued, x.held, x.open, r.status = 'open' and r.need_date < ${today()} as late,
-  case when r.status <> 'open' then r.status when x.issued > 0 then 'partial' when x.open <= x.held then 'held' else 'open' end as state
+  case when r.status <> 'open' then r.status when x.issued > 0 then 'part_issued' when x.open <= x.held then 'held' else 'open' end as state
   from reservations r join warehouses w on w.id = r.warehouse_id left join warehouses t on t.id = r.to_warehouse_id left join cost_centers c on c.id = r.cost_center_id and r.purpose <> 'maintenance' left join projects j on j.id = r.project_id
   left join production_orders m on m.id = r.production_id left join work_orders o on o.id = r.work_order_id left join equipment e on e.id = o.equipment_id left join users u on u.id = r.created_by
   cross join lateral (select count(*)::int as items, sum(l.qty) as qty, sum(l.issued_qty) as issued, coalesce(sum(a.qty), 0) as held, sum(case when l.closed then 0 else l.qty - l.issued_qty end) as open from reservation_lines l left join allocations a on a.reservation_line_id = l.id where l.reservation_id = r.id) x`

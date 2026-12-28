@@ -2,6 +2,7 @@ import { ArrowDownToLine, Printer } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, printPage, qty, saveFile, t, today, useApi, useCan, useLookups, useSend, type Row } from '../lib.tsx'
+import { PrintDoc } from '../forms.tsx'
 import { Action, Alert, Badge, List, Loading, Modal, Stat, Table, Title, type Field, On } from '../ui.tsx'
 import { ScanBox } from '../codes.tsx'
 import { Attachments } from './platform.tsx'
@@ -74,7 +75,7 @@ export function Shipment() {
         {s.delivery_id && <Link className="btn" to={`/deliveries/${s.delivery_id}?t=VL02N`}>{t(['تعديل التسليم', 'Change delivery'])}</Link>}
         {s.kind === 'receipt' && w && <Action label={['تعديل', 'Edit']} path={`/shipments/${s.id}`} method="PUT" fields={[{ key: 'delivery_note', label: ['رقم سند التسليم من المورد', "Supplier's delivery note"], full: true }]} initial={s} />}
         {s.kind === 'delivery' && <FileButton path={`/edi/desadv/${s.id}`} label="EDI DESADV" />}
-        <button className="btn" onClick={printPage}><Printer size={16} />{t(['طباعة سند التسليم', 'Print delivery note'])}</button>
+        <PrintDoc kind="shipment" row={s} />
         {w && <Action main label={['تسليم لناقل', 'Hand to carrier']} path={`/shipments/${s.id}/parcels`} fields={parcelFields} initial={{ weight: weight || null, boxes: 1 }} />}</>}>{s.number}</Title>
       <Card title={['المحتويات', 'Contents']}><Table rows={s.lines} cols={[{ key: 'sku', label: ['الرمز', 'SKU'] }, { key: 'product', label: ['الصنف', 'Item'] }, { key: 'qty', label: ['الكمية', 'Quantity'], type: 'qty' }, { key: 'uom', label: ['الوحدة', 'Unit'] }, { key: 'lots', label: ['التشغيلات / التسلسلي', 'Batches / serials'] }, { key: 'weight', label: ['الوزن', 'Weight'], type: 'qty' }]} /></Card>
       <Parcels rows={s.parcels} onLabel={setLabel} />
@@ -117,7 +118,7 @@ export function Inspection() {
   const failed = i.results.some(bad), accepted = ok ?? (failed ? '0' : String(Number(i.qty))), numBox = (r: Row, k: string, l: [string, string]) => <label className="inline-flex items-center gap-1.5"><span className="text-mute">{t(l)}</span><input className="field num text-end w-24" type="number" step="any" aria-label={`${t(l)} ${r.name}`} value={v[r.id]?.[k] ?? ''} onChange={(e) => put(r.id, { [k]: e.target.value })} /></label>
   return (
     <>
-      <Title sub={<>{i.sku} · {i.product} · {i.warehouse} · <Badge s={i.status} /></>}>{i.number}</Title>
+      <Title sub={<>{i.sku} · {i.product} · {i.warehouse} · <Badge s={i.status} /></>} actions={<PrintDoc kind="inspection" row={i} />}>{i.number}</Title>
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3"><Stat label={['الكمية المحجوزة للفحص', 'Held for inspection']} value={<><span className="num">{qty(i.qty)}</span> {i.uom}</>} /><Stat label={['حجم العينة', 'Sample size']} value={qty(i.sample_size)} /><Stat label={['أقصى معيب مقبول في العينة', 'Defects allowed in sample']} value={String(i.accept_number)} /><Stat label={['المستند', 'Document']} value={i.document ?? '—'} /><Stat label={['التشغيلة / المورد', 'Batch / supplier']} value={[i.lot, i.partner].filter(Boolean).join(' · ') || '—'} /></div>
       <Card title={['بنود الفحص', 'Checks']}><Table rows={i.results} cols={[{ key: 'name', label: ['البند', 'Check'] }, { key: 'limits', label: ['الحدود', 'Limits'], render: (r) => (r.kind === 'measure' ? <span className="num">{r.min === null ? '…' : qty(r.min)} – {r.max === null ? '…' : qty(r.max)} {r.unit}</span> : t(['مطابق أو معيب', 'Pass or fail'])) },
         { key: 'x', label: ['النتيجة', 'Result'], render: (r) => (open ? (r.kind === 'measure' ? <div className="flex flex-wrap gap-3">{numBox(r, 'low', ['أقل قراءة', 'Lowest'])}{numBox(r, 'high', ['أعلى قراءة', 'Highest'])}</div> : numBox(r, 'failed', ['عدد المعيب', 'Defects'])) : r.kind === 'measure' ? <span className="num">{qty(r.low)} – {qty(r.high)}</span> : n(r.failed)) },

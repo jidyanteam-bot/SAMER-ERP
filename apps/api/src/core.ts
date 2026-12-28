@@ -66,6 +66,21 @@ type Spec<B extends z.ZodType, Q extends z.ZodType> = {
 }
 type Input<B extends z.ZodType, Q extends z.ZodType> = Ctx & { body: z.output<B>; query: z.output<Q>; id: number; params: Row }
 
+class Rehearsed extends Error { out: Row; constructor(out: Row) { super('rehearsed'); this.out = out } }
+/** The "Check" button: does the work with every real rule, says what would be posted, and undoes all of it. */
+async function rehearse(user: User, fn: (ctx: Ctx) => Promise<unknown>): Promise<Row> {
+  try {
+    await transact(user, async (ctx) => {
+      const { sql } = ctx, last = (await sql`select coalesce(max(id), 0) as id from journal_entries`)[0]!.id
+      const result = await fn(ctx)
+      await sql`set constraints all immediate`
+      const entries = can(user, 'finance:read') ? await sql`select a.code, a.name, a.name_en, l.debit, l.credit from journal_lines l join accounts a on a.id = l.account_id where l.entry_id > ${last} order by l.id limit 200` : []
+      throw new Rehearsed({ checked: true, total: (result as Row)?.total ?? null, entries })
+    })
+  } catch (e) { if (e instanceof Rehearsed) return e.out; throw e }
+  return { checked: true }
+}
+
 /** Every endpoint goes through here: permission → validation → single transaction. */
 export function route<B extends z.ZodType, Q extends z.ZodType>(app: FastifyInstance, s: Spec<B, Q>, fn: (c: Input<B, Q>) => Promise<unknown>) {
   app.route({
@@ -78,7 +93,9 @@ export function route<B extends z.ZodType, Q extends z.ZodType>(app: FastifyInst
       const params = req.params as Row
       const id = params.id === undefined ? 0 : Number(params.id)
       if (!Number.isInteger(id) || id > 2 ** 31 - 1) notFound()
-      return (await transact(user, (ctx) => fn({ ...ctx, body: req.body as any, query: req.query as any, params, id }))) ?? { ok: true }
+      const run = (ctx: Ctx) => fn({ ...ctx, body: req.body as any, query: req.query as any, params, id })
+      if (s.method !== 'GET' && req.headers['x-rehearse'] === '1') return rehearse(user, run)
+      return (await transact(user, run)) ?? { ok: true }
     },
   })
 }

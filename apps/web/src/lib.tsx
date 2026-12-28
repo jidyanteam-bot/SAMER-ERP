@@ -5,15 +5,18 @@ export type Row = Record<string, any>
 export type Label = [ar: string, en: string]
 export type Lang = 'ar' | 'en'
 
-export const lang: Lang = localStorage.getItem('lang') === 'en' ? 'en' : 'ar'
+export let lang: Lang = localStorage.getItem('lang') === 'en' ? 'en' : 'ar'
+/** Runs `fn` as if the screen were in another language: a document can be printed in the language of whoever receives it. */
+export function inLang<T>(l: Lang, fn: () => T): T { const was = lang; lang = l; try { return fn() } finally { lang = was } }
 export const setLang = (l: Lang) => { localStorage.setItem('lang', l); location.reload() }
 export const t = (l: Label) => (lang === 'ar' ? l[0] : l[1])
 /** Picks the localized name of a record that carries both. */
 export const nameOf = (r: Row, key = 'name') => (lang === 'en' && r[`${key}_en`]) || r[key]
 
 export class ApiError extends Error { status: number; constructor(m: string, s: number) { super(m); this.status = s } }
-export async function api<T = any>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  const r = await fetch(`/api${path}`, { method, ...(body !== undefined && { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }) }).catch(() => {
+/** `check` asks the server to do everything and undo it again: the answer says whether it would work. */
+export async function api<T = any>(path: string, method = 'GET', body?: unknown, check = false): Promise<T> {
+  const r = await fetch(`/api${path}`, { method, headers: { ...(body !== undefined && { 'content-type': 'application/json' }), ...(check && { 'x-rehearse': '1' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) }).catch(() => {
     throw new ApiError(t(['تعذر الاتصال بالخادم', 'Cannot reach the server']), 0)
   })
   const data = await r.json().catch(() => null)
@@ -83,6 +86,7 @@ export const STATUS: Record<string, [...Label, 'good' | 'warn' | 'bad' | 'mute' 
   planned: ['مخطط', 'Planned', 'mute'], todo: ['للتنفيذ', 'To do', 'mute'], doing: ['قيد التنفيذ', 'Doing', 'brand'], review: ['مراجعة', 'Review', 'warn'],
   closed: ['مغلق', 'Closed', 'mute'], awarded: ['تمت الترسية', 'Awarded', 'good'], accepted: ['مقبول', 'Accepted', 'good'], matched: ['مطابق', 'Matched', 'good'], packed: ['جاهز للشحن', 'Packed', 'mute'], shipped: ['مع الناقل', 'With carrier', 'warn'], delivered: ['سُلّم للعميل', 'Delivered', 'good'], returned: ['أعيد', 'Returned', 'bad'], queued: ['في الانتظار', 'Queued', 'warn'], sent: ['أُرسل', 'Sent', 'good'], failed: ['فشل', 'Failed', 'bad'],
   waiting: ['بانتظار العميل', 'Waiting for customer', 'warn'], solved: ['محلولة', 'Solved', 'good'], paused: ['موقوف مؤقتاً', 'Paused', 'warn'], ended: ['منتهٍ', 'Ended', 'mute'], urgent: ['عاجلة', 'Urgent', 'bad'], high: ['مرتفعة', 'High', 'warn'], normal: ['عادية', 'Normal', 'brand'], low: ['منخفضة', 'Low', 'mute'],
+  held: ['محجوز بالكامل', 'Fully held', 'good'], short: ['ناقص', 'Short', 'bad'], part_issued: ['صُرف جزء منه', 'Partly issued', 'warn'],
   new: ['جديدة', 'New', 'mute'], qualified: ['مؤهلة', 'Qualified', 'brand'], proposal: ['عرض سعر', 'Proposal', 'brand'], negotiation: ['تفاوض', 'Negotiation', 'warn'], won: ['مكسوبة', 'Won', 'good'], lost: ['خاسرة', 'Lost', 'bad'],
 }
 export const ENUM: Record<string, Label> = {
@@ -93,11 +97,12 @@ export const ENUM: Record<string, Label> = {
   manual: ['يدوي', 'Manual'], auto: ['آلي', 'Automatic'], reversal: ['عكسي', 'Reversal'], closing: ['إقفال', 'Closing'], invoice: ['فاتورة', 'Invoice'], credit: ['إشعار', 'Credit note'],
   buy: ['شراء', 'Buy'], make: ['تصنيع', 'Make'], insert: ['إضافة', 'Create'], update: ['تعديل', 'Update'], delete: ['حذف', 'Delete'],
   payment: ['مقبوضات ومدفوعات', 'Receipts and payments'], payroll: ['رواتب', 'Payroll'], delivery: ['تسليم', 'Delivery'], receipt: ['استلام', 'Receipt'], sale_return: ['مرتجع مبيعات', 'Sales return'], purchase_return: ['مرتجع للمورد (RTV)', 'Return to vendor (RTV)'],
-  move: ['نقل', 'Transfer'], damage: ['تسجيل تالف', 'Report damage'], restore: ['إعادة للبيع', 'Restore to stock'], scrap: ['إتلاف', 'Scrap'], depot: ['مستودع رئيسي (Depot)', 'Depot'], warehouse: ['مستودع', 'Warehouse'], store: ['فرع / معرض', 'Store'], transit: ['بالطريق', 'In transit'], blocked: ['محجوز', 'Blocked'],
+  move: ['نقل', 'Transfer'], damage: ['تسجيل تالف', 'Report damage'], restore: ['إعادة للبيع', 'Restore to stock'], scrap: ['إتلاف', 'Scrap'], depot: ['مستودع رئيسي (Depot)', 'Depot'], warehouse: ['مستودع', 'Warehouse'], store: ['فرع / معرض', 'Store'], transit: ['بالطريق', 'In transit'], blocked: ['معزول', 'Blocked'],
   bank: ['حساب بنكي', 'Bank account'], savings: ['ادخار', 'Savings'], lent: ['أقرضتُه (لي)', 'I lent (owed to me)'], borrowed: ['اقترضتُه (عليّ)', 'I borrowed (I owe)'], week: ['كل أسبوع', 'Every week'], month: ['كل شهر', 'Every month'], quarter: ['كل 3 أشهر', 'Every 3 months'], year: ['كل سنة', 'Every year'],
   goal_in: ['ادخار لهدف', 'Saved for a goal'], goal_out: ['سحب من هدف', 'Taken from a goal'], lend: ['إقراض', 'Lent'], borrow: ['اقتراض', 'Borrowed'], collect: ['استرداد دين لي', 'Debt collected'], repay: ['سداد دين عليّ', 'Debt repaid'], preventive: ['دورية', 'Preventive'], repair: ['إصلاح عطل', 'Repair'], maintenance: ['صيانة', 'Maintenance'], claim: ['مطالبة مصروفات', 'Expense claim'],
   value: ['حسب القيمة', 'By value'], by_qty: ['حسب الكمية', 'By quantity'], weight: ['حسب الوزن', 'By weight'], measure: ['قياس', 'Measurement'], pass: ['مطابق / معيب', 'Pass / fail'], production: ['إنتاج', 'Production'],
   fixed: ['عدد ثابت', 'Fixed number'], percent: ['نسبة مئوية', 'Percentage'], aql: ['جدول AQL', 'AQL table'], termination: ['إنهاء من صاحب العمل', 'Terminated by employer'], resignation: ['استقالة', 'Resignation'], end_of_contract: ['انتهاء العقد', 'End of contract'], cause: ['فصل لسبب مشروع (م 80)', 'Dismissed for cause (art. 80)'],
+  issue: ['صرف داخلي', 'Goods issue'], issue_return: ['إرجاع صرف', 'Issue returned'], cost_center: ['مركز تكلفة', 'Cost center'], project: ['مشروع', 'Project'], reservation: ['حجز', 'Reservation'], print: ['طباعة', 'Print'], pdf: ['ملف PDF', 'PDF file'], xlsx: ['ملف Excel', 'Excel file'], ar: ['العربية', 'Arabic'], en: ['الإنجليزية', 'English'],
   planning: ['التخطيط', 'Planning'], allocation: ['التوزيع', 'Distribution'], assemble: ['تجميع طقم', 'Assemble'], disassemble: ['تفكيك طقم', 'Disassemble'], kit: ['طقم (KD)', 'Kit (KD)'],
   all: ['الكل', 'All'], sale_only: ['أوامر البيع', 'Sales orders'], transfer_only: ['أوامر النقل', 'Transfers'], priority: ['الأولوية أولاً', 'Priority first'], fair: ['حصص متناسبة', 'Fair share'], need: ['حسب الاحتياج', 'By need'], by_sales: ['حسب المبيعات', 'By sales'], equal: ['بالتساوي', 'Equally'],
 }

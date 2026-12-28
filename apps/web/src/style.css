@@ -109,6 +109,37 @@
   .tile:hover { border-color: var(--brand); box-shadow: var(--lift2); }
   .tile-body { @apply flex flex-col gap-2.5 p-4 min-h-32 h-full rounded-2xl; }
   .tile-icon { @apply grid place-items-center size-10 text-brand; background: var(--pick); border-radius: var(--leaf); }
+  .migo-actions { @apply flex gap-2 overflow-x-auto p-1 -mx-1 mb-3; scrollbar-width: none; }
+  .migo-actions > button { @apply inline-flex items-center gap-2.5 h-12 px-4 rounded-xl border border-line bg-card font-medium whitespace-nowrap text-mute hover:text-brand hover:border-brand transition-colors; }
+  .migo-actions > button[aria-pressed=true] { background: var(--main); border-color: var(--main); color: var(--main-ink); }
+  .tabs { @apply flex gap-1 overflow-x-auto px-3 border-b border-line; scrollbar-width: thin; }
+  .tabs > button { @apply relative inline-flex items-center gap-2 h-11 px-3.5 whitespace-nowrap font-medium text-mute hover:text-brand; }
+  .tabs > button[aria-selected=true] { color: var(--brand); }
+  .tabs > button[aria-selected=true]::after { content: ''; position: absolute; inset: auto .5rem 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--brand); }
+  .tab-count { @apply inline-grid place-items-center min-w-5 h-5 px-1.5 rounded-full text-xs font-medium; background: var(--pick); color: var(--brand); }
+  .work-bar { @apply flex flex-wrap gap-2 mb-4 sticky z-10 py-2 -my-2; top: -1.25rem; background: var(--bg); }
+  .work-top { @apply grid sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-3 p-4; }
+  .work-fields { @apply grid sm:grid-cols-2 xl:grid-cols-3 gap-x-8 gap-y-3; }
+  .card > .work-top + .tabs { @apply border-t border-t-line; }
+  .work-pane { @apply p-4; }
+  .work-tools { @apply flex flex-wrap items-center gap-1 px-4 py-2 border-b border-line; }
+  .work-tools h2 { @apply font-semibold text-[15px] me-3; }
+  .work-scan { @apply ms-auto; }
+  .work-scan > div { @apply mb-0; }
+  .work-grid td { @apply px-2 py-1 align-middle; }
+  .work-grid th { @apply px-2 py-2; }
+  .work-grid .field { @apply rounded-md h-8 px-2; }
+  .work-grid tr[aria-selected=true] > td { background: var(--pick); }
+  .work-grid tbody tr[aria-selected=true] > td:first-child { box-shadow: inset 3px 0 0 var(--brand); }
+  [dir=rtl] .work-grid tbody tr[aria-selected=true] > td:first-child { box-shadow: inset -3px 0 0 var(--brand); }
+  .work-no { @apply inline-flex items-center gap-2 px-2 h-8 text-mute; }
+  .light { @apply size-2 rounded-full; }
+  .work-sum { @apply flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-3 border-t border-line text-mute; }
+  .work-sum b { @apply font-semibold text-ink; }
+  .work-total { @apply text-base; }
+  .facts { @apply grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-x-6 gap-y-3; }
+  .facts dt { @apply text-mute text-[13px]; }
+  .facts dd { @apply font-medium; }
   .sap-desktop { @apply min-h-dvh grid place-items-center p-4; }
   .logon { @apply grid md:grid-cols-2 w-full max-w-4xl md:min-h-[32rem] bg-card border border-line overflow-hidden; box-shadow: var(--lift2); border-radius: 4rem 1rem 4rem 1rem; }
   .logon-brand { @apply flex flex-col justify-between gap-8 relative overflow-hidden isolate p-8 sm:p-12 text-white; background: #12284c; }
@@ -133,6 +164,10 @@
   .card > div:first-child > .grid-table th:first-child { border-start-start-radius: 1rem; }
   .card > div:first-child > .grid-table th:last-child { border-start-end-radius: 1rem; }
   .receipt { width: 72mm; max-width: 100%; }
+  .desk { @apply flex flex-col gap-4 p-4 overflow-auto rounded-xl max-h-[62dvh]; background: var(--desk, #8b97a8); }
+  .paper { display: block; background: #fff; color: #000; box-shadow: 0 2px 10px rgb(0 0 0 / .28); }
+  .label-paper { @apply flex flex-col shrink-0 overflow-hidden; padding: 2mm; }
+  #sheets { display: none; }
 }
 @keyframes rise { from { opacity: 0; translate: 0 8px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
@@ -143,6 +178,11 @@
   .field { font-size: 16px; } /* smaller text makes phones zoom in */
 }
 @media print {
+  body.printing > :not(#sheets) { display: none !important; }
+  body.printing #sheets { display: block; }
+  #sheets .paper { box-shadow: none; break-after: page; break-inside: avoid; overflow: hidden; }
+  #sheets .paper:last-child { break-after: auto; }
+  html:has(body.printing), body.printing { height: auto; overflow: visible; background: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .sap-frame, .sap-frame > div { display: block; height: auto; }
   .sap-frame main { overflow: visible; padding: 0; }
   .sap-head { margin: 0 0 1rem; }

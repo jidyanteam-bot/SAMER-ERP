@@ -81,6 +81,13 @@ export function inventoryRoutes(app: FastifyInstance) {
       left join shipments s on m.source_type = 'shipment' and s.id = m.source_id left join inventory_docs d on m.source_type = 'inventory' and d.id = m.source_id left join production_orders o on m.source_type = 'production' and o.id = m.source_id
       left join transfers t on m.source_type = 'transfer' and t.id = m.source_id left join kd_orders k on m.source_type = 'kd' and k.id = m.source_id left join inspections q on m.source_type = 'inspection' and q.id = m.source_id left join landed_costs c on m.source_type = 'landed' and c.id = m.source_id left join work_orders wo on m.source_type = 'maintenance' and wo.id = m.source_id`,
     query, { search: ['sku', 'product', 'document', 'lots'], filters: ['product_id', 'warehouse_id'] }))
+  route(app, { method: 'GET', url: '/inventory/available', perm: null, tag, summary: 'What some items have at one site and in the whole company', query: z.object({ ids: z.string().max(4000), warehouse_id: zId.optional() }) }, ({ sql, query: q }) => {
+    const ids = q.ids.split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0 && n < 2 ** 31).slice(0, 500), site = q.warehouse_id ?? null
+    return sql`select p.id, p.sku, p.name, p.uom, coalesce(b.qty, 0) as on_hand, coalesce(a.qty, 0) as allocated, coalesce(b.qty, 0) - coalesce(a.qty, 0) as free, sp.bin, v.on_hand as company_on_hand, v.reserved, v.incoming, v.blocked,
+      (select jsonb_agg(jsonb_build_object('warehouse', w.name, 'qty', x.qty) order by x.qty desc) from stock_balances x join warehouses w on w.id = x.warehouse_id where x.product_id = p.id and x.qty > 0 and w.kind not in ('transit', 'blocked')) as sites
+      from products p left join stock_position v on v.product_id = p.id left join stock_balances b on b.product_id = p.id and b.warehouse_id = ${site}::int left join site_products sp on sp.product_id = p.id and sp.warehouse_id = ${site}::int
+      left join lateral (select sum(qty) as qty from allocations where product_id = p.id and warehouse_id = ${site}::int) a on true where p.id = any(${ids}::int[]) and p.type <> 'service'`
+  })
   route(app, { method: 'GET', url: '/inventory/balances', perm: 'inventory:read', tag, summary: 'Stock by site', query: zList }, ({ sql, query }) =>
     list(sql, sql`select b.product_id as id, b.*, p.sku, p.name as product, p.uom, w.name as warehouse, w.kind, round(b.value / b.qty, 4) as unit_cost, sp.bin,
       coalesce((select sum(qty) from allocations a where a.product_id = b.product_id and a.warehouse_id = b.warehouse_id), 0) as allocated

@@ -40,7 +40,7 @@ test('reservation: held at once, changed, issued in parts, given back, closed', 
   assert.match(done.doc.number, /^GI-/)
   assert.equal(await qtyOf(goods), had - 8); assert.equal(await bal('5308'), was + 510)
   r = await admin.get(`/reservations/${r.id}`)
-  assert.equal(r.state, 'partial'); assert.equal(Number(r.held), 12)
+  assert.equal(r.state, 'part_issued'); assert.equal(Number(r.held), 12)
   assert.match(await admin.fails(422, 'PUT', `/reservations/${r.id}`, { ...same, lines: [{ ...g, qty: '7' }, k] }), /cannot go below/)
   assert.match(await admin.fails(422, 'PUT', `/reservations/${r.id}`, { ...same, warehouse_id: shop, lines }), /fixed/)
   // three come back

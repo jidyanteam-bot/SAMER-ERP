@@ -2,6 +2,7 @@ import { Trophy } from 'lucide-react'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { money, qty, t, today, useApi, useCan, useSend, type Row } from '../lib.tsx'
+import { PrintDoc } from '../forms.tsx'
 import { Action, Alert, Badge, Form, List, Modal, Stat, Table, Title, On } from '../ui.tsx'
 import { rfqSuppliers } from '../resources.tsx'
 import { Attachments } from './platform.tsx'
@@ -14,11 +15,11 @@ export function Rfq() {
   const best = Object.fromEntries(lines.flatMap((l) => { const b = l.quotes.find((q: Row) => q.best); return b ? [[l.id, b.partner_id]] : [] })), chosen = lines.filter((l) => pick[l.id])
   return (
     <>
-      <Title sub={<><span className="num">{r.date}</span> · {r.warehouse} · <Badge s={r.status} />{r.requisition && <> · <Link className="text-brand underline" to={`/requisitions/${r.requisition_id}`}>{r.requisition}</Link></>}</>} actions={live && <>
+      <Title sub={<><span className="num">{r.date}</span> · {r.warehouse} · <Badge s={r.status} />{r.requisition && <> · <Link className="text-brand underline" to={`/requisitions/${r.requisition_id}`}>{r.requisition}</Link></>}</>} actions={<><PrintDoc kind="rfq" row={r} />{live && <>
         {Object.keys(best).length > 0 && <button className="btn" onClick={() => setPick(best)}>{t(['اختيار الأرخص لكل صنف', 'Pick the cheapest per item'])}</button>}
         <button className="btn btn-main" disabled={!chosen.length || award.isPending} onClick={() => award.mutate({ path: `/rfqs/${r.id}/award`, body: { awards: chosen.map((l) => ({ rfq_line_id: l.id, partner_id: pick[l.id] })) } })}><Trophy size={16} />{t(['ترسية وإصدار أوامر الشراء', 'Award and create orders'])}</button>
         <Action label={['تعديل', 'Edit']} path={`/rfqs/${r.id}`} method="PUT" fields={rfqSuppliers} initial={{ ...r, suppliers: sup.map((s) => ({ id: s.partner_id })) }} transform={(b) => ({ ...b, suppliers: b.suppliers.map((x: Row) => x.id) })} />
-        <Action bad label={['إلغاء', 'Cancel']} path={`/rfqs/${r.id}/cancel`} confirm={['إلغاء طلب العروض؟', 'Cancel this request?']} /></>}>{r.number}</Title>
+        <Action bad label={['إلغاء', 'Cancel']} path={`/rfqs/${r.id}/cancel`} confirm={['إلغاء طلب العروض؟', 'Cancel this request?']} /></>}</>}>{r.number}</Title>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3"><Stat label={['الأصناف', 'Items']} value={String(lines.length)} /><Stat label={['الموردون', 'Suppliers']} value={String(sup.length)} /><Stat label={['وصلت عروضهم', 'Quoted']} value={String(sup.filter((s) => s.quoted_at).length)} /><Stat label={['آخر موعد', 'Deadline']} value={r.due_date ?? '—'} /></div>
       {r.notes && <p className="mt-3">{r.notes}</p>}
       <div className="mt-3"><Alert error={award.error} /></div>

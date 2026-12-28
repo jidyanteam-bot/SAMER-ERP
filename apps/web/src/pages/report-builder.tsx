@@ -1,7 +1,8 @@
-import { Download, Play, Plus, Printer, X } from 'lucide-react'
+import { Play, Plus, X } from 'lucide-react'
 import { useContext, useState } from 'react'
-import { ENUM, STATUS, UserContext, api, printPage, t, useApi, useCan, useSend, type Label, type Row } from '../lib.tsx'
-import { Action, Alert, Loading, Table, Title, downloadCsv, type Col } from '../ui.tsx'
+import { ENUM, STATUS, UserContext, api, t, useApi, useCan, useSend, type Label, type Row } from '../lib.tsx'
+import { Action, Alert, Loading, Table, Title, type Col } from '../ui.tsx'
+import { Output } from '../output.tsx'
 import { Bars } from './parts.tsx'
 import { Card } from './supply.tsx'
 
@@ -23,7 +24,7 @@ export function ReportBuilder() {
   const run = async (x: Row) => { setBusy(true); setErr(undefined); try { setOut({ q: x, r: await api('/report-builder/run', 'POST', body(x)) }) } catch (e) { setOut(undefined); setErr(e) } finally { setBusy(false) } }
   const load = (r: Row) => { const x = { filters: [], from: '', to: '', period: 'month', ...r.definition }; setOpen(r); setQ(x); void run(x) }
   const from = out && sources.find((x) => x.key === out.q.source)!, groups: string[] = out?.q.group.filter(Boolean) ?? [], name = (v: Row) => `${t(HOW[v.how]!)} ${t(col(v.key, from)!.label)}`
-  const cols: Col[] = out ? [...groups.map((g, i): Col => ({ key: `g${i}`, label: col(g, from)!.label, render: (r) => word(r[`g${i}`]) })), ...out.q.values.map((v: Row, i: number): Col => ({ key: `v${i}`, label: [name(v), name(v)], type: v.how === 'count' ? 'int' : /qty|hours|tickets|rating/.test(v.key) ? 'qty' : 'money' }))] : []
+  const cols: Col[] = out ? [...groups.map((g, i): Col => ({ key: `g${i}`, label: col(g, from)!.label, render: (r) => word(r[`g${i}`]) })), ...out.q.values.map((v: Row, i: number): Col => ({ key: `v${i}`, label: [`${HOW[v.how]![0]} ${col(v.key, from)!.label[0]}`, `${HOW[v.how]![1]} ${col(v.key, from)!.label[1]}`], type: v.how === 'count' ? 'int' : /qty|hours|tickets|rating/.test(v.key) ? 'qty' : 'money' }))] : []
   const pick = (value: any, onChange: (v: string) => void, list: [string, Label][], label: Label) => <select className="field w-auto" aria-label={t(label)} value={value} onChange={(e) => onChange(e.target.value)}>{list.map(([k, l]) => <option key={k} value={k}>{t(l)}</option>)}</select>
   const swap = (key: string, i: number, p: any) => set({ [key]: d[key].map((x: any, j: number) => (j === i ? (typeof p === 'string' ? p : { ...x, ...p }) : x)) }), drop = (key: string, i: number) => <button className="p-1.5 text-mute hover:text-bad" aria-label={t(['إزالة', 'Remove'])} onClick={() => set({ [key]: d[key].filter((_: any, j: number) => j !== i) })}><X size={15} /></button>
   const every = s.cols.map((c: Row) => [c.key, c.label]) as [string, Label][], save = [{ key: 'name', label: ['اسم التقرير', 'Report name'] as Label, required: true }, { key: 'shared', label: ['متاح لزملائي (لمن يملك الصلاحية)', 'For my colleagues too (those with the permission)'] as Label, type: 'bool' as const }]
@@ -42,7 +43,7 @@ export function ReportBuilder() {
         <button className="btn btn-main" disabled={busy} onClick={() => void run(d)}><Play size={15} />{t(['عرض التقرير', 'Run report'])}</button>
       </section>
       <div className="mt-3"><Alert error={err ?? del.error} /></div>
-      {out && <Card title={[`${from!.label[0]}: ${out.r.groups} نتيجة`, `${from!.label[1]}: ${out.r.groups} results`]} side={<span className="flex gap-2 no-print"><button className="btn" onClick={() => downloadCsv(open?.name ?? 'report', cols, out.r.rows.map((r: Row) => ({ ...r, ...Object.fromEntries(groups.map((_, i) => [`g${i}`, word(r[`g${i}`])])) })))}><Download size={15} />CSV</button><button className="btn" onClick={printPage}><Printer size={15} />{t(['طباعة', 'Print'])}</button></span>}>
+      {out && <Card title={[`${from!.label[0]}: ${out.r.groups} نتيجة`, `${from!.label[1]}: ${out.r.groups} results`]} side={<span className="flex gap-2 no-print"><Output code="SQ01" title={['تقرير مخصص', 'Custom report']} name={open?.name ?? 'report'} build={() => ({ title: open ? [open.name, open.name] : from!.label, plain: true, meta: [[['من', 'From'], out.q.from], [['إلى', 'To'], out.q.to]], tables: [{ cols, rows: out.r.rows, foot: groups.length ? out.r.totals : undefined }] })} /></span>}>
         {groups.length > 0 && out.r.rows.length > 1 && <Bars title={`${name(out.q.values[0])} — ${groups.map((g) => t(col(g, from)!.label)).join(' / ')}${out.r.rows.length > 15 ? ` (${t(['أول 15', 'first 15'])})` : ''}`} data={out.r.rows.slice(0, 15).map((r: Row) => ({ label: groups.map((_, i) => word(r[`g${i}`])).join(' / '), value: Number(r.v0) }))} />}
         <Table rows={out.r.rows} cols={cols} foot={groups.length ? out.r.totals : undefined} />
         {out.r.groups > out.r.rows.length && <p className="text-mute px-4 py-2">{t([`يعرض ${out.r.rows.length} من ${out.r.groups}. الإجمالي لكل النتائج.`, `Showing ${out.r.rows.length} of ${out.r.groups}. The total covers all of them.`])}</p>}

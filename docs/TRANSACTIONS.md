@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-358 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAM ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+414 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAM ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -35,7 +35,7 @@
 | `VL09` | عكس صرف البضاعة | Reverse goods issue |
 | `ZVL3` | إلغاء تسليم | Cancel delivery |
 | `ZVL1` | تسليم وترحيل فوري بخطوة واحدة | Deliver and post in one step |
-| `MB03` | عرض سند تسليم أو استلام | Display goods issue or receipt |
+| `ZSH3` | عرض سند تسليم أو استلام | Display goods issue or receipt |
 | `VL06` | قائمة سندات التسليم والاستلام | List of goods issues and receipts |
 | `VT01N` | تسليم شحنة لناقل | Hand a delivery to a carrier |
 | `VT02N` | تغيير بيانات طرد لدى الناقل | Change a carrier parcel |
@@ -54,7 +54,7 @@
 | `VF02` | تغيير فاتورة عميل (الاستحقاق والمرجع) | Change customer invoice (due date, reference) |
 | `VF05` | قائمة فواتير العملاء | List of customer invoices |
 | `ZRE1` | مرتجع مبيعات وإشعار دائن | Sales return and credit note |
-| `VF31` | إرسال فاتورة بالبريد | Send invoice by e-mail |
+| `ZVF9` | إرسال فاتورة بالبريد | Send invoice by e-mail |
 | `EDOC_COCKPIT` | الفواتير الإلكترونية | E-invoices |
 
 ### الاشتراكات
@@ -155,7 +155,8 @@
 
 | الكود | العملية | Transaction |
 |---|---|---|
-| `MIGO` | استلام بضاعة لأمر شراء (GRN) | Goods receipt for purchase order (GRN) |
+| `MB01` | استلام بضاعة لأمر شراء (GRN) | Goods receipt for purchase order (GRN) |
+| `ZGR1` | استلام سريع من شاشة أمر الشراء | Quick receipt on the purchase order |
 | `MB02` | تغيير سند استلام | Change goods receipt |
 | `MIRO` | إدخال فاتورة مورد لأمر شراء | Enter supplier invoice for an order |
 | `FB60` | إدخال فاتورة مصروف | Enter expense bill |
@@ -193,15 +194,54 @@
 | `ZSP3` | عرض حدود صنف في موقع | Display item limits at a site |
 | `ZSP` | قائمة حدود الأصناف في المواقع | List of item limits at sites |
 
+### حركة البضاعة (MIGO)
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `MIGO` | حركة البضاعة: استلام وصرف ونقل وإرجاع | Goods movement: receive, issue, transfer, return |
+| `MIGO_GR` | استلام بضاعة | Goods receipt |
+| `MIGO_GI` | صرف بضاعة | Goods issue |
+| `MIGO_TR` | نقل مخزون | Transfer posting |
+| `MBRE` | إرجاع بضاعة | Return goods |
+| `MB1A` | صرف داخلي بلا حجز | Goods issue without reservation |
+| `MB1B` | نقل مباشر بين موقعين | Direct transfer posting |
+| `MB1C` | استلام آخر بلا مرجع | Other goods receipt |
+| `MB31` | استلام منتج من أمر إنتاج | Goods receipt for production order |
+| `MBGP` | صرف مواد أمر إنتاج | Issue materials to production order |
+| `MBSU` | استلام أمر نقل | Receive a stock transfer |
+| `MBNK` | إرجاع صرف داخلي | Return of an internal issue |
+| `MBSP` | عزل بضاعة | Block stock |
+| `MBUS` | فك عزل بضاعة | Unblock stock |
+| `MBSC` | إتلاف بضاعة معزولة | Scrap blocked stock |
+| `MB03` | عرض مستند مادي | Display material document |
+| `MB59` | قائمة المستندات المادية | List of material documents |
+
+### الحجوزات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `MB21` | إنشاء حجز مواد | Create reservation |
+| `MB22` | تغيير حجز | Change reservation |
+| `MB23` | عرض حجز | Display reservation |
+| `MB25` | قائمة الحجوزات | List of reservations |
+| `MB26` | التقاط وصرف الحجوزات | Pick reservations |
+| `MBGR` | صرف حجز | Issue goods for a reservation |
+| `MBTR` | نقل حجز إلى مستودع آخر | Transfer goods for a reservation |
+| `ZRS1` | حجز المتاح لحجز قائم | Hold free stock for a reservation |
+| `ZRS2` | تحرير مخزون محجوز | Release stock of a reservation |
+| `ZRS4` | طلب شراء نقص الحجز | Request what a reservation lacks |
+| `ZRS9` | إغلاق حجز | Close reservation |
+| `MBVR` | إغلاق الحجوزات القديمة | Close old reservations |
+| `ZPRS` | طباعة سندات الحجز | Print reservations |
+
 ### المخزون وحركاته
 
 | الكود | العملية | Transaction |
 |---|---|---|
 | `MB52` | أرصدة المخزون | Stock balances |
 | `MB51` | حركة المخزون | Stock ledger |
-| `MB1A` | تسوية مخزون | Stock adjustment |
-| `MB1B` | نقل مباشر بين موقعين | Direct transfer posting |
-| `MB1C` | رصيد افتتاحي | Opening stock |
+| `MI04` | تسوية مخزون | Stock adjustment |
+| `ZOPN` | رصيد افتتاحي | Opening stock |
 | `MI10` | جرد فعلي وترحيل الفروق | Physical count and differences |
 | `ZDMG` | تسجيل بضاعة تالفة | Report damaged goods |
 | `ZMB2` | تغيير سبب مستند مخزني | Change the reason of a stock document |
@@ -611,6 +651,37 @@
 | `ZSU1` | إنشاء مستخدم | Create user |
 | `PFCG` | إنشاء دور وصلاحياته | Create role |
 | `SU3` | بياناتي وكلمة المرور | Own data and password |
+
+### الطباعة والمخرجات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `NACE` | مركز الطباعة والمخرجات | Output centre |
+| `ZPVA` | طباعة عروض الأسعار وأوامر البيع | Print quotations and sales orders |
+| `VF31` | طباعة فواتير العملاء | Print customer invoices |
+| `VL71` | طباعة سندات التسليم والاستلام | Print delivery and receipt notes |
+| `VL74` | طباعة أوامر التجهيز والتسليم | Print picking and delivery orders |
+| `ME9F` | طباعة أوامر الشراء | Print purchase orders |
+| `ME9A` | طباعة طلبات عروض الأسعار | Print requests for quotation |
+| `ME9K` | طباعة عقود التوريد | Print supply contracts |
+| `ZPPR` | طباعة طلبات الشراء | Print purchase requisitions |
+| `ZPMR` | طباعة فواتير الموردين | Print supplier invoices |
+| `MB90` | طباعة المستندات المادية | Print material documents |
+| `ZPST` | طباعة أوامر النقل | Print stock transfers |
+| `LT31` | طباعة قوائم الالتقاط | Print pick lists |
+| `ZPQA` | طباعة تقارير الفحص | Print inspection reports |
+| `CO04` | طباعة أوامر الإنتاج | Print production orders |
+| `IW3D` | طباعة أوامر الصيانة | Print maintenance orders |
+| `FBZ5` | طباعة سندات القبض والصرف | Print receipt and payment vouchers |
+| `ZPFB` | طباعة سندات القيد | Print journal vouchers |
+| `ZPPY` | طباعة قسائم الرواتب | Print payslips |
+| `ZPEX` | طباعة مطالبات المصروفات | Print expense claims |
+| `ZPLB` | ملصقات باركود الأصناف | Item barcode labels |
+| `ZPLT` | ملصقات التشغيلات والأرقام التسلسلية | Batch and serial number labels |
+| `ZPBN` | ملصقات الرفوف | Bin labels |
+| `ZPEQ` | ملصقات المعدات | Equipment labels |
+| `SP01` | سجل المخرجات | Output log |
+| `SPAD` | إعدادات الطباعة | Print settings |
 
 ### النظام
 

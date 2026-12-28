@@ -20,6 +20,9 @@ import { Me, Zakat } from './pages/personal.tsx'
 import { ReportBuilder } from './pages/report-builder.tsx'
 import { Claim, Ticket, WorkOrder } from './pages/service.tsx'
 import { resources } from './resources.tsx'
+import { MaterialDoc, Migo } from './pages/migo.tsx'
+import { Labels, OutputLog, Outputs, PrintSettings } from './pages/outputs.tsx'
+import { Picking, Reservation } from './pages/reservations.tsx'
 import { Delivery } from './pages/delivery.tsx'
 import { Codes, EasyAccess, Frame, Initial, Logon, Profile } from './shell.tsx'
 import { Alert, Loading, ResourcePage } from './ui.tsx'
@@ -45,6 +48,8 @@ function Shell({ user }: { user: User }) {
           <Route path="/payments" element={<Payments />} /><Route path="/mrp" element={<Mrp />} /><Route path="/integrity" element={<Integrity />} /><Route path="/periods" element={<Periods />} /><Route path="/users" element={<Users />} /><Route path="/settings" element={<Settings />} />
           <Route path="/me" element={<Me />} /><Route path="/me/zakat" element={<Zakat />} /><Route path="/import" element={<Import />} /><Route path="/advisor" element={<Advisor />} /><Route path="/cash-forecast" element={<CashForecast />} /><Route path="/report-builder" element={<ReportBuilder />} />
           <Route path="/work-orders/:id" element={<WorkOrder />} /><Route path="/tickets/:id" element={<Ticket />} /><Route path="/claims/:id" element={<Claim />} />
+          <Route path="/migo" element={<Migo />} /><Route path="/material-docs/:source/:id" element={<MaterialDoc />} /><Route path="/reservations/:id" element={<Reservation />} /><Route path="/picking" element={<Picking />} />
+          <Route path="/outputs" element={<Outputs />} /><Route path="/output-log" element={<OutputLog />} /><Route path="/print-settings" element={<PrintSettings />} /><Route path="/labels" element={<Labels />} />
           <Route path="*" element={<p>{t(['الصفحة غير موجودة', 'Page not found'])}</p>} />
         </Routes>
     </Frame>

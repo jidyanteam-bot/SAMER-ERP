@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
-import { T, client, db, masters, start, user, type Client } from './helpers.ts'
+import { T, client, db, login, masters, start, user, type Client } from './helpers.ts'
 
 let env: Awaited<ReturnType<typeof start>>, a: Client, m: Awaited<ReturnType<typeof masters>>
 before(async () => { env = await start(); a = env.admin; m = await masters(a) })
@@ -61,4 +61,13 @@ test('duplicate supplier invoice is rejected', async () => {
 test('master data: what a form reads back can be saved unchanged', async () => {
   const { id } = await a.post('/products', { sku: 'SAVE', name: 'صنف', type: 'goods' })
   for (const [url, pick] of [['/products?q=SAVE', id]] as const) { const row = (await a.get(url)).rows.find((x: any) => x.id === pick); await a.put(`/products/${pick}`, row) }
+})
+
+test('a rehearsal follows every rule and leaves nothing behind', async () => {
+  const count = async () => (await db`select (select count(*) from partners)::int as partners, (select count(*) from audit_log)::int as audit`)[0]
+  const sid = await login(env.app, 'admin@example.com', 'admin-password')
+  const body = { code: 'REH-1', name: 'تجربة', is_customer: true, currency: 'SAR' }, send = (b: object, check: boolean) => env.app.inject({ method: 'POST', url: '/api/partners', cookies: { sid }, headers: check ? { 'x-rehearse': '1' } : {}, payload: b })
+  const before = await count(), ok = await send(body, true)
+  assert.equal(ok.statusCode, 200, ok.body); assert.equal(ok.json().checked, true); assert.deepEqual(await count(), before)
+  assert.equal((await send({ name: 'بلا رمز' }, true)).statusCode, 400)
 })
