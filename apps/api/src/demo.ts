@@ -217,6 +217,11 @@ const saw = await add('/equipment', { code: 'CNC-1', name: 'ماكينة قص ا
 const job = await a('POST', '/work-orders', { equipment_id: saw, kind: 'repair', date: addDays(today(), -9), description: 'صوت غير طبيعي عند القص، استبدال وتشحيم', employee_id: staff[2] })
 await a('POST', `/work-orders/${job.id}/complete`, { date: addDays(today(), -8), hours: 3, downtime: 5, notes: 'استُبدلت القطعة التالفة وعادت الماكينة للعمل', warehouse_id: 1, parts: [{ product_id: varnish, qty: 1 }] })
 await a('POST', '/work-orders', { equipment_id: van, kind: 'preventive', date: today(), description: 'تغيير الزيت والفلاتر وفحص الإطارات', employee_id: staff[1] })
+// reservations: spare parts for the van, consumables for the plant, one partly issued
+const repair = (await a('GET', '/work-orders?status=open')).rows[0]
+await a('POST', '/reservations', { purpose: 'maintenance', work_order_id: repair.id, warehouse_id: 1, need_date: addDays(today(), 2), recipient: 'ورشة الصيانة', lines: [{ product_id: varnish, qty: 1 }] })
+const used = await a('POST', '/reservations', { purpose: 'cost_center', cost_center_id: cc[1], warehouse_id: 1, need_date: addDays(today(), 1), recipient: 'مشرف المصنع', notes: 'مستهلكات خط القص', lines: [{ product_id: varnish, qty: 4 }] })
+await a('POST', `/reservations/${used.id}/issue`, { lines: [{ reservation_line_id: (await a('GET', `/reservations/${used.id}`)).lines[0].id, qty: 1.5 }] })
 const agents = await a('GET', '/tickets/agents'), rep = agents.find((x: any) => x.name === USERS.find(([u]) => u === 'sales')![1])?.id
 for (const [subject, partner_id, priority, note, end] of [['كرسي بذراع مرتخية', customers[0], 'high', 'حُدد موعد زيارة الفني', ''], ['طلب فاتورة معدلة', customers[1], 'normal', 'أُرسلت الفاتورة', 'solved'], ['استفسار عن موعد التسليم', customers[2], 'urgent', '', '']] as const) {
   const x = await a('POST', '/tickets', { subject, partner_id, priority, assignee_id: rep ?? null, description: subject })

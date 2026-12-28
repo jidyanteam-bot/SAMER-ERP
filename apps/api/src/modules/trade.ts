@@ -22,7 +22,7 @@ const zOrder = z.object({
 })
 const zLotIn = z.object({ code: z.string().trim().min(1).max(60), expiry_date: zDate.nullish(), qty: zQty, damaged: zPrice.default('0') })
 export const zCode = z.object({ code: z.string().trim().min(1).max(60), qty: zQty.default('1') })
-const zMoveLines = z.object({
+export const zMoveLines = z.object({
   date: zDate.default(today), delivery_note: z.string().max(100).nullish(),
   // receipts: `qty` is everything taken in; the damaged part of it is set aside, not sold. Batches add up to `qty`.
   lines: z.array(z.object({ order_line_id: zId, qty: zQty, damaged_qty: zPrice.default('0'), lots: z.array(zLotIn).max(1000).optional(),
@@ -37,7 +37,7 @@ export const zDirect = z.object({
   notes: z.string().max(2000).nullish(),
   lines: z.array(z.object({ description: z.string().min(1).max(500), account_id: zId, qty: zQty.default('1'), price: zPrice, tax_id: zId.nullish(), cost_center_id: zId.nullish(), project_id: zId.nullish() })).min(1).max(200),
 })
-const zReturn = z.object({
+export const zReturn = z.object({
   date: zDate.default(today), reason: z.string().max(500).nullish(),
   blocked: z.boolean().default(false), // sales: goods came back unfit for sale; purchases: send back goods that were set aside
   lines: z.array(z.object({ invoice_line_id: zId, qty: zQty, lots: z.array(zCode).max(1000).optional() })).min(1), // lots: which batches or serial numbers come back
@@ -278,7 +278,7 @@ async function issueNumber(sql: Tx, number: string) {
 const zDeliveryLines = z.array(z.object({ order_line_id: zId, qty: zPrice, picks: z.array(zCode).max(1000).nullish() })).min(1).max(500)
 const shipTo = { ship_to: z.string().max(500).nullish(), contact: z.string().max(200).nullish(), phone: z.string().max(50).nullish(), notes: z.string().max(2000).nullish() }
 const zDelivery = z.object({ order_id: zId, date: zDate.default(today), lines: zDeliveryLines.optional(), ...shipTo })
-const zDeliveryChange = z.object({ date: zDate.optional(), lines: zDeliveryLines.optional(), ...shipTo })
+export const zDeliveryChange = z.object({ date: zDate.optional(), lines: zDeliveryLines.optional(), ...shipTo })
 
 /** Lines of the order with what is delivered, and what this and other open deliveries hold. */
 const deliverable = (sql: Tx, order: number, delivery: number | null) => sql`select l.id, l.id as order_line_id, l.product_id, l.description, l.qty as ordered, l.moved_qty, p.sku, p.name as product, p.uom, p.type, p.weight, p.track_lots, p.track_serials, a.wave_id, coalesce(a.qty, 0) as allocated, coalesce(b.qty, 0) as on_hand,
@@ -333,7 +333,7 @@ async function changeDelivery(ctx: Ctx, id: number, b: z.output<typeof zDelivery
   const patch = { ...blankToNull(to), ...(date && { date }) }
   return Object.keys(patch).length ? (await sql`update deliveries set ${sql(patch)} where id = ${id} returning *`)[0]! : d
 }
-async function postDelivery(ctx: Ctx, id: number, b: z.output<typeof zDeliveryChange>) {
+export async function postDelivery(ctx: Ctx, id: number, b: z.output<typeof zDeliveryChange>) {
   const { sql } = ctx
   if ((await lockDelivery(sql, id)).status !== 'open') fail('التسليم ليس مفتوحاً', 'The delivery is not open')
   const d = await changeDelivery(ctx, id, b), date = d.date // changes made on the screen are saved and posted together

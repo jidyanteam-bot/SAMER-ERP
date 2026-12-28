@@ -107,10 +107,12 @@ export function masterRoutes(app: FastifyInstance) {
       carriers: sql`select id, code, name from carriers where active order by name`,
       price_lists: sql`select id, name, currency from price_lists where active order by name`,
       companies: sql`select id, coalesce(nullif(name, ''), 'الشركة الرئيسية') as name from public.companies order by id`,
+      production: sql`select m.id, m.number as code, p.name, m.status from production_orders m join products p on p.id = m.product_id where m.status in ('draft', 'issued') order by m.id desc`,
+      work_orders: sql`select w.id, w.number as code, e.name from work_orders w join equipment e on e.id = w.equipment_id where w.status = 'open' order by w.id desc`,
       equipment: sql`select id, code, name from equipment where active order by code`,
       agents: sql`select u.id, u.name from users u join roles r on r.id = u.role_id where u.active and r.permissions && array['*', 'crm:write'] order by u.name`,
       wallets: sql`select id, name from public.me_wallets where active and user_id = ${user.home_id} order by id`,
-      settings: sql`select key, value from settings where key in ('company', 'base_currency')`,
+      settings: sql`select key, value from settings where key in ('company', 'base_currency', 'print')`,
     }
     const rows = await Promise.all(Object.values(q))
     return Object.fromEntries(Object.keys(q).map((k, i) => [k, rows[i]]))

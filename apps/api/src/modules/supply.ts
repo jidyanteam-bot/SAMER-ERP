@@ -17,7 +17,7 @@ const zPr = z.object({
   date: zDate.default(today), required_date: zDate.nullish(), warehouse_id: zId, department_id: zId.nullish(), reason: z.string().max(500).nullish(),
   lines: z.array(z.object({ product_id: zId, qty: zQty, supplier_id: zId.nullish(), price: zPrice.nullish() })).min(1).max(500),
 })
-async function savePr({ sql, user }: Ctx, b: z.output<typeof zPr>, id?: number, more: Row = {}) {
+export async function savePr({ sql, user }: Ctx, b: z.output<typeof zPr>, id?: number, more: Row = {}) {
   unique(b.lines.map((l) => l.product_id))
   const head = { date: b.date, required_date: b.required_date ?? null, warehouse_id: b.warehouse_id, department_id: b.department_id ?? null, reason: b.reason ?? null }
   let r: Row
@@ -125,9 +125,9 @@ function choose(all: readonly Row[], wanted: { line_id: number; qty: string; [k:
   }).sort((a, b) => a.product_id - b.product_id)
 }
 
-const zReceive = z.object({ date: zDate.default(today), lines: z.array(z.object({ line_id: zId, qty: zPrice.default('0'), damaged_qty: zPrice.default('0'), lost_qty: zPrice.default('0'),
+export const zReceive = z.object({ date: zDate.default(today), lines: z.array(z.object({ line_id: zId, qty: zPrice.default('0'), damaged_qty: zPrice.default('0'), lost_qty: zPrice.default('0'),
   codes: z.object({ good: z.array(zCode).max(1000).optional(), damaged: z.array(zCode).max(1000).optional(), lost: z.array(zCode).max(1000).optional() }).optional() })).min(1).optional() })
-async function receiveTransfer(ctx: Ctx, id: number, b: z.output<typeof zReceive>) {
+export async function receiveTransfer(ctx: Ctx, id: number, b: z.output<typeof zReceive>) {
   const { sql } = ctx
   const t = await lockTransfer(sql, id)
   if (t.status !== 'confirmed') fail('أمر النقل غير مفتوح', 'The transfer is not open')
@@ -169,7 +169,7 @@ async function receiveTransfer(ctx: Ctx, id: number, b: z.output<typeof zReceive
 }
 
 // ───────────── Allocation ─────────────
-const zAllocate = z.object({ warehouse_id: zId, strategy: z.enum(['priority', 'fair']).default('priority'), until: zDate.nullish(), type: z.enum(['all', 'sale', 'transfer']).default('all'), order_id: zId.nullish(), transfer_id: zId.nullish() })
+const zAllocate = z.object({ warehouse_id: zId, strategy: z.enum(['priority', 'fair']).default('priority'), until: zDate.nullish(), type: z.enum(['all', 'sale', 'transfer', 'reservation']).default('all'), order_id: zId.nullish(), transfer_id: zId.nullish(), reservation_id: zId.nullish() })
 type Alloc = z.output<typeof zAllocate>
 const demand = (sql: Tx, b: Alloc) => sql`select * from (
   select 'sale' as type, o.id as doc_id, o.number, p.name as party, o.priority, o.expected_date, l.id as line_id, l.product_id, l.qty - l.moved_qty as open, coalesce(a.qty, 0) as allocated, a.wave_id, exists (select 1 from delivery_lines dl join deliveries dv on dv.id = dl.delivery_id where dl.order_line_id = l.id and dv.status = 'open') as on_delivery
@@ -178,9 +178,14 @@ const demand = (sql: Tx, b: Alloc) => sql`select * from (
   union all
   select 'transfer', t.id, t.number, w.name, t.priority, t.expected_date, l.id, l.product_id, l.qty - l.shipped_qty, coalesce(a.qty, 0), a.wave_id, false
     from transfers t join warehouses w on w.id = t.to_id join transfer_lines l on l.transfer_id = t.id left join allocations a on a.transfer_line_id = l.id
-    where t.status = 'confirmed' and t.from_id = ${b.warehouse_id} and l.shipped_qty < l.qty) d
+    where t.status = 'confirmed' and t.from_id = ${b.warehouse_id} and l.shipped_qty < l.qty
+  union all
+  select 'reservation', r.id, r.number, coalesce(r.recipient, c.name, j.name, m.number, o.number, w.name), r.priority, r.need_date, l.id, l.product_id, l.qty - l.issued_qty, coalesce(a.qty, 0), null, false
+    from reservations r join reservation_lines l on l.reservation_id = r.id left join allocations a on a.reservation_line_id = l.id left join cost_centers c on c.id = r.cost_center_id left join projects j on j.id = r.project_id
+    left join production_orders m on m.id = r.production_id left join work_orders o on o.id = r.work_order_id left join warehouses w on w.id = r.to_warehouse_id
+    where r.status = 'open' and r.warehouse_id = ${b.warehouse_id} and not l.closed and l.issued_qty < l.qty) d
   where ${b.type === 'all' ? sql`true` : sql`d.type = ${b.type}`} and ${b.until ? sql`(d.expected_date is null or d.expected_date <= ${b.until})` : sql`true`}
-    and ${b.order_id ? sql`d.type = 'sale' and d.doc_id = ${b.order_id}` : b.transfer_id ? sql`d.type = 'transfer' and d.doc_id = ${b.transfer_id}` : sql`true`}
+    and ${b.order_id ? sql`d.type = 'sale' and d.doc_id = ${b.order_id}` : b.transfer_id ? sql`d.type = 'transfer' and d.doc_id = ${b.transfer_id}` : b.reservation_id ? sql`d.type = 'reservation' and d.doc_id = ${b.reservation_id}` : sql`true`}
   order by d.priority, d.expected_date nulls last, d.type, d.line_id`
 
 /** Splits scarce stock in proportion to demand, whole units first; what rounding leaves goes to the first in line. */
@@ -198,12 +203,13 @@ export function fairShare(available: Num, wants: Num[]): ReturnType<typeof D>[] 
 }
 
 /** Promises free, unexpired stock of one site to its open demand. Safe to run repeatedly. */
-async function allocate(ctx: Ctx, b: Alloc) {
+export async function allocate(ctx: Ctx, b: Alloc) {
   const { sql } = ctx
   const docs = await demand(sql, b)
   const ids = (type: string) => [...new Set(docs.filter((d) => d.type === type).map((d) => d.doc_id as number))]
   await sql`select id from orders where id = any(${ids('sale')}) order by id for no key update`
   await sql`select id from transfers where id = any(${ids('transfer')}) order by id for no key update`
+  await sql`select id from reservations where id = any(${ids('reservation')}) order by id for no key update`
   const products = [...new Set(docs.map((d) => d.product_id as number))]
   await lockStock(ctx, products, [b.warehouse_id])
   const rows = (await demand(sql, b)).filter((d) => !d.wave_id && products.includes(d.product_id) && D(d.open).gt(d.allocated)) // re-read under lock
@@ -222,7 +228,7 @@ async function allocate(ctx: Ctx, b: Alloc) {
       short = short.plus(needs[i]!.minus(q))
       if (q.lte(0)) continue
       total = total.plus(q)
-      const col = d.type === 'sale' ? 'order_line_id' : 'transfer_line_id'
+      const col = d.type === 'sale' ? 'order_line_id' : d.type === 'transfer' ? 'transfer_line_id' : 'reservation_line_id'
       await sql`insert into allocations ${sql({ [col]: d.line_id, product_id: product, warehouse_id: b.warehouse_id, qty: q.toString() })} on conflict (${sql(col)}) do update set qty = allocations.qty + excluded.qty`
     }
   }
@@ -235,7 +241,7 @@ const zWave = zAllocate.extend({ date: zDate.default(today), max_documents: z.co
 async function createWave(ctx: Ctx, b: z.output<typeof zWave>) {
   const { sql, user } = ctx
   await allocate(ctx, b)
-  const ready = (await demand(sql, b)).filter((d) => !d.wave_id && !d.on_delivery && D(d.allocated).gt(0)) // goods on an open delivery leave with it, not with the wave
+  const ready = (await demand(sql, b)).filter((d) => d.type !== 'reservation' && !d.wave_id && !d.on_delivery && D(d.allocated).gt(0)) // goods on an open delivery leave with it, reserved goods with their reservation
   const docs = [...new Set(ready.map((d) => `${d.type}${d.doc_id}`))].slice(0, b.max_documents)
   const lines = ready.filter((d) => docs.includes(`${d.type}${d.doc_id}`)).sort((x, y) => x.product_id - y.product_id)
   if (!lines.length) fail('لا يوجد طلب مؤكد له رصيد متاح في هذا الموقع', 'No confirmed demand with available stock at this site')
@@ -310,12 +316,14 @@ export async function plan(sql: Tx, q: z.output<typeof zPlan>): Promise<Row[]> {
     sql`select product_id, warehouse_id, sum(v) as v from (
       select l.product_id, o.warehouse_id, l.qty - l.moved_qty as v from order_lines l join orders o on o.id = l.order_id where o.side = 'sale' and o.status = 'confirmed'
       union all select c.product_id, m.warehouse_id, c.qty from production_components c join production_orders m on m.id = c.production_id where m.status = 'draft'
-      union all select l.product_id, t.from_id, l.qty - l.shipped_qty from transfer_lines l join transfers t on t.id = l.transfer_id where t.status in ('draft','confirmed')) x group by 1, 2`,
+      union all select l.product_id, t.from_id, l.qty - l.shipped_qty from transfer_lines l join transfers t on t.id = l.transfer_id where t.status in ('draft','confirmed')
+      union all select l.product_id, r.warehouse_id, l.qty - l.issued_qty from reservation_lines l join reservations r on r.id = l.reservation_id where r.status = 'open' and not l.closed) x group by 1, 2`,
     sql`select product_id, warehouse_id, sum(v) as v from (
       select l.product_id, o.warehouse_id, l.qty - l.moved_qty as v from order_lines l join orders o on o.id = l.order_id where o.side = 'purchase' and o.status in ('draft','pending','confirmed')
       union all select m.product_id, m.warehouse_id, m.qty from production_orders m where m.status in ('draft','issued')
       union all select l.product_id, r.warehouse_id, l.qty - l.ordered_qty from requisition_progress l join requisitions r on r.id = l.requisition_id where r.status in ('draft','pending','approved')
-      union all select l.product_id, t.to_id, l.qty - l.received_qty - l.damaged_qty - l.lost_qty from transfer_lines l join transfers t on t.id = l.transfer_id where t.status in ('draft','confirmed')) x group by 1, 2`,
+      union all select l.product_id, t.to_id, l.qty - l.received_qty - l.damaged_qty - l.lost_qty from transfer_lines l join transfers t on t.id = l.transfer_id where t.status in ('draft','confirmed')
+      union all select l.product_id, r.to_warehouse_id, l.qty - l.issued_qty from reservation_lines l join reservations r on r.id = l.reservation_id where r.status = 'open' and r.purpose = 'transfer' and not l.closed) x group by 1, 2`,
     sql`select m.product_id, m.warehouse_id, ${WEEKS - 1} - (${today()}::date - m.date) / 7 as week, -sum(m.qty)::float as v from stock_moves m join shipments s on m.source_type = 'shipment' and s.id = m.source_id
       where s.kind in ('delivery','sale_return','reversal') and m.date > ${today()}::date - ${WEEKS * 7}::int and m.date <= ${today()} group by 1, 2, 3`,
   ])
@@ -470,8 +478,8 @@ export function supplyRoutes(app: FastifyInstance) {
     sql`select d.*, p.sku, p.name as product, p.uom, w.number as wave, coalesce(b.qty, 0) as on_hand, coalesce(b.qty, 0) - coalesce((select sum(qty) from allocations where product_id = d.product_id and warehouse_id = ${q.warehouse_id}), 0) as free
       from (${demand(sql, zAllocate.parse({ warehouse_id: q.warehouse_id }))}) d join products p on p.id = d.product_id left join waves w on w.id = d.wave_id left join stock_balances b on b.product_id = d.product_id and b.warehouse_id = ${q.warehouse_id} order by d.priority, d.expected_date nulls last, d.number, p.sku`)
   route(app, { method: 'POST', url: '/allocations/run', perm: write, tag, summary: 'Allocate free stock to open demand', body: zAllocate }, (c) => allocate(c, c.body))
-  route(app, { method: 'POST', url: '/allocations/release', perm: write, tag, summary: 'Give promised stock back', body: z.object({ order_id: zId.nullish(), transfer_id: zId.nullish() }).refine((b) => b.order_id || b.transfer_id, 'order_id or transfer_id is required') }, ({ sql, body: b }) =>
-    releaseAllocations(sql, b.order_id ? sql`a.order_line_id in (select id from order_lines where order_id = ${b.order_id})` : sql`a.transfer_line_id in (select id from transfer_lines where transfer_id = ${b.transfer_id!})`))
+  route(app, { method: 'POST', url: '/allocations/release', perm: write, tag, summary: 'Give promised stock back', body: z.object({ order_id: zId.nullish(), transfer_id: zId.nullish(), reservation_id: zId.nullish() }).refine((b) => b.order_id || b.transfer_id || b.reservation_id, 'order_id, transfer_id or reservation_id is required') }, ({ sql, body: b }) =>
+    releaseAllocations(sql, b.order_id ? sql`a.order_line_id in (select id from order_lines where order_id = ${b.order_id})` : b.transfer_id ? sql`a.transfer_line_id in (select id from transfer_lines where transfer_id = ${b.transfer_id})` : sql`a.reservation_line_id in (select id from reservation_lines where reservation_id = ${b.reservation_id!})`))
 
   // Store distribution (push)
   const zSplit = z.object({ warehouse_id: zId, product_id: zId, qty: zQty, method: z.enum(['need', 'sales', 'equal']).default('need') })

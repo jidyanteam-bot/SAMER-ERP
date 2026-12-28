@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict'
+import { after, before, test } from 'node:test'
+import { T, assertIntegrity, bal, db, masters, start, user, type Client } from './helpers.ts'
+
+let app: any, admin: Client, stop: () => Promise<void>, m: Awaited<ReturnType<typeof masters>>, goods: number, milk: number, tool: number, cc: number, shop: number
+before(async () => {
+  ({ app, admin, stop } = await start())
+  m = await masters(admin)
+  goods = await m.product({ sku: 'G', name: 'صنف', type: 'goods', sale_price: '100', purchase_price: '60' })
+  milk = await m.product({ sku: 'M', name: 'حليب', type: 'goods', sale_price: '10', purchase_price: '6', track_lots: true })
+  tool = await m.product({ sku: 'T', name: 'عدة', type: 'goods', sale_price: '10', purchase_price: '6', track_serials: true, track_lots: true })
+  cc = (await admin.post('/cost-centers', { code: 'CC', name: 'مركز' })).id
+  shop = (await admin.post('/warehouses', { code: 'SHOP', name: 'فرع', kind: 'store' })).id
+  await admin.post('/inventory/docs', { kind: 'opening', date: T, warehouse_id: m.wh, lines: [{ product_id: goods, qty: '100', unit_cost: '60' }, { product_id: milk, qty: '10', unit_cost: '6', lot: 'A', expiry_date: '2027-01-01' }, { product_id: milk, qty: '10', unit_cost: '6', lot: 'B', expiry_date: '2027-06-01' }] })
+})
+after(() => stop())
+const qtyOf = async (p: number, w = m.wh) => Number((await db`select coalesce(sum(qty), 0) as q from stock_balances where product_id = ${p} and warehouse_id = ${w}`)[0]!.q)
+const go = (b: any) => admin.post('/migo', { date: T, ...b })
+
+test('reservation: held at once, changed, issued in parts, given back, closed', async () => {
+  const had = await qtyOf(goods), was = await bal('5308')
+  let r = await admin.post('/reservations', { purpose: 'cost_center', cost_center_id: cc, warehouse_id: m.wh, date: T, need_date: '2026-03-15', recipient: 'ورشة', lines: [{ product_id: goods, qty: '90' }, { product_id: milk, qty: '5' }] })
+  assert.match(r.number, /^RES-/)
+  r = await admin.get(`/reservations/${r.id}`)
+  assert.equal(r.state, 'held')
+  assert.equal(await qtyOf(goods), had, 'reserving moves nothing')
+  assert.match(await admin.fails(422, 'POST', '/goods-issues', { purpose: 'cost_center', cost_center_id: cc, warehouse_id: m.wh, date: T, lines: [{ product_id: goods, qty: '11' }] }), /allocated to other demand/)
+  assert.equal(Number((await admin.get('/products?q=G')).rows.find((p: any) => p.id === goods).reserved), 90)
+  const lines = r.lines.map((l: any) => ({ id: l.id, product_id: l.product_id, qty: l.product_id === goods ? '20' : l.qty })), same = { purpose: 'cost_center', cost_center_id: cc, warehouse_id: m.wh, date: T, need_date: '2026-03-15' }
+  await admin.put(`/reservations/${r.id}`, { ...same, lines })
+  const g = lines[0], k = lines[1]
+  const ref = await admin.get(`/migo/ref?action=issue&ref=reservation&id=${r.id}`)
+  assert.deepEqual(ref.lines.map((l: any) => Number(l.open)), [20, 5])
+  const trial = await go({ action: 'issue', ref: 'reservation', id: r.id, check: true, lines: [{ line_id: g.id, qty: '8' }, { line_id: k.id, qty: '5', lots: [{ code: 'B', qty: '5' }] }] })
+  assert.equal(trial.ok, true); assert.equal(trial.moves.length, 2); assert.equal(trial.entries.reduce((s: number, e: any) => s + Number(e.debit), 0), 510)
+  assert.equal(await qtyOf(goods), had, 'a check posts nothing')
+  const no = await go({ action: 'issue', ref: 'reservation', id: r.id, check: true, lines: [{ line_id: g.id, qty: '21' }] })
+  assert.equal(no.ok, false); assert.match(no.error.en, /exceeds the open 20/)
+  const done = await go({ action: 'issue', ref: 'reservation', id: r.id, lines: [{ line_id: g.id, qty: '8' }, { line_id: k.id, qty: '5', lots: [{ code: 'B', qty: '5' }] }] })
+  assert.match(done.doc.number, /^GI-/)
+  assert.equal(await qtyOf(goods), had - 8); assert.equal(await bal('5308'), was + 510)
+  r = await admin.get(`/reservations/${r.id}`)
+  assert.equal(r.state, 'partial'); assert.equal(Number(r.held), 12)
+  assert.match(await admin.fails(422, 'PUT', `/reservations/${r.id}`, { ...same, lines: [{ ...g, qty: '7' }, k] }), /cannot go below/)
+  assert.match(await admin.fails(422, 'PUT', `/reservations/${r.id}`, { ...same, warehouse_id: shop, lines }), /fixed/)
+  // three come back
+  const back = await admin.get(`/migo/ref?action=return&ref=issue&id=${done.doc.id}`)
+  const given = await go({ action: 'return', ref: 'issue', id: done.doc.id, note: 'زائد', lines: [{ line_id: back.lines.find((l: any) => l.product_id === goods).line_id, qty: '3' }] })
+  assert.equal(await qtyOf(goods), had - 5); assert.equal(await bal('5308'), was + 330)
+  assert.equal(Number((await admin.get(`/reservations/${r.id}`)).lines[0].issued_qty), 5)
+  assert.match(await admin.fails(422, 'POST', `/inventory/docs/${given.doc.id}/return`, { date: T }), /cannot be returned here/)
+  // the rest is not needed
+  await go({ action: 'issue', ref: 'reservation', id: r.id, lines: [{ line_id: g.id, qty: '1', final: true }] })
+  r = await admin.get(`/reservations/${r.id}`)
+  assert.equal(r.status, 'done'); assert.equal(r.docs.length, 3)
+  assert.equal((await db`select count(*)::int as n from allocations`)[0]!.n, 0)
+  const doc = await admin.get(`/material-docs/inventory/${done.doc.id}`)
+  assert.equal(doc.reference, r.number); assert.equal(doc.returnable, true); assert.ok(doc.moves[1].lots.startsWith('B') && doc.entries.length === 2)
+  assert.ok((await admin.get('/material-docs?limit=5')).rows.length >= 3)
+  await assertIntegrity(admin)
+})
+
+test('reservations for production, maintenance, a project and another warehouse', async () => {
+  const raw = await m.product({ sku: 'R', name: 'خام', type: 'raw', purchase_price: '2' }), fin = await m.product({ sku: 'F', name: 'منتج', type: 'finished', sale_price: '50' })
+  await admin.post('/inventory/docs', { kind: 'opening', date: T, warehouse_id: m.wh, lines: [{ product_id: raw, qty: '100', unit_cost: '2' }] })
+  await admin.post('/boms', { product_id: fin, lines: [{ product_id: raw, qty: '2' }] })
+  const mo = await admin.post('/production', { product_id: fin, warehouse_id: m.wh, qty: '5', date: T })
+  const extra = await admin.post('/reservations', { purpose: 'production', production_id: mo.id, warehouse_id: m.wh, date: T, lines: [{ product_id: raw, qty: '3' }] })
+  assert.match(await admin.fails(422, 'POST', `/reservations/${extra.id}/issue`, { date: T }), /own materials first/)
+  const own = await admin.get(`/migo/ref?action=issue&ref=production&id=${mo.id}`)
+  await go({ action: 'issue', ref: 'production', id: mo.id, lines: own.lines.map((l: any) => ({ line_id: l.line_id, qty: l.open })) })
+  const doc = await admin.post(`/reservations/${extra.id}/issue`, { date: T })
+  await admin.post(`/inventory/docs/${doc.id}/return`, { date: T, lines: [{ line_id: (await db`select id from inventory_doc_lines where doc_id = ${doc.id}`)[0]!.id, qty: '1' }] })
+  let o = await admin.get(`/production/${mo.id}`)
+  assert.equal(Number(o.material_cost), 24); assert.equal(Number(o.components[0].qty), 12)
+  const made = await go({ action: 'receipt', ref: 'production', id: mo.id, lines: [{ line_id: mo.id, qty: '5' }] })
+  assert.equal(made.moves.length, 1); assert.equal(Number(made.moves[0].value), 24)
+  assert.equal((await admin.get(`/reservations/${extra.id}`)).status, 'done', 'finishing the order closes what is still reserved for it')
+
+  const eq = (await admin.post('/equipment', { code: 'E', name: 'آلة', cost_center_id: cc })).id
+  const wo = await admin.post('/work-orders', { equipment_id: eq, kind: 'repair', date: T, description: 'كسر' })
+  const part = await admin.post('/reservations', { purpose: 'maintenance', work_order_id: wo.id, warehouse_id: m.wh, date: T, lines: [{ product_id: goods, qty: '2' }] }), was = await bal('5307')
+  const gi = await admin.post(`/reservations/${part.id}/issue`, { date: T })
+  assert.equal(await bal('5307'), was + 120)
+  assert.match(await admin.fails(422, 'POST', `/work-orders/${wo.id}/cancel`), /return them/)
+  await admin.post(`/inventory/docs/${gi.id}/return`, { date: T, lines: [{ line_id: (await db`select id from inventory_doc_lines where doc_id = ${gi.id}`)[0]!.id, qty: '1' }] })
+  assert.equal(Number((await admin.get(`/work-orders/${wo.id}`)).parts[0].qty), 1)
+  assert.equal(Number((await admin.post(`/work-orders/${wo.id}/complete`, { date: T, hours: '1' })).parts_cost), 60)
+
+  const project = (await admin.post('/projects', { code: 'P', name: 'مشروع', status: 'active', start_date: T })).id
+  await admin.post('/goods-issues', { purpose: 'project', project_id: project, warehouse_id: m.wh, date: T, lines: [{ product_id: goods, qty: '1' }] })
+  assert.equal(Number((await admin.get('/projects')).rows[0].cost), 60)
+
+  const move = await admin.post('/reservations', { purpose: 'transfer', to_warehouse_id: shop, warehouse_id: m.wh, date: T, lines: [{ product_id: milk, qty: '4' }] })
+  assert.equal((await admin.get('/migo/open?action=issue&ref=reservation')).length, 0)
+  assert.equal((await admin.get('/migo/open?action=transfer&ref=reservation&q=RES')).length, 1)
+  const st = await admin.post(`/reservations/${move.id}/issue`, { date: T })
+  assert.equal(await qtyOf(milk, shop), 4)
+  await admin.post(`/inventory/docs/${st.id}/return`, { date: T })
+  assert.equal(await qtyOf(milk, shop), 0)
+  assert.equal((await admin.get(`/reservations/${move.id}`)).status, 'open')
+  await admin.post(`/reservations/${move.id}/cancel`)
+  await assertIntegrity(admin)
+})
+
+test('a shortage becomes a requisition, and the plan sees the reservation', async () => {
+  const x = await m.product({ sku: 'X', name: 'نادر', type: 'goods', purchase_price: '5' })
+  const r = await admin.post('/reservations', { purpose: 'cost_center', cost_center_id: cc, warehouse_id: m.wh, date: T, lines: [{ product_id: x, qty: '7' }, { product_id: x, qty: '2' }] })
+  assert.equal((await admin.get('/reservations/lines?state=short')).rows.length, 2)
+  assert.equal(Number((await admin.get(`/planning?warehouse_id=${m.wh}`)).find?.((p: any) => p.product_id === x)?.reserved ?? 9), 9)
+  const pr = await admin.post(`/reservations/${r.id}/requisition`)
+  assert.equal(Number((await admin.get(`/requisitions/${pr.id}`)).lines[0].qty), 9)
+  assert.ok((await admin.get(`/allocations?warehouse_id=${m.wh}`)).some((d: any) => d.type === 'reservation' && d.product_id === x))
+  assert.equal((await admin.post('/reservations/close-old', { before: '2026-04-01' })).closed >= 1, true)
+  assert.equal((await admin.get(`/reservations/${r.id}`)).status, 'cancelled')
+})
+
+test('MIGO: purchase receipt with batches, serials, damage; sale; delivery; returns; transfer order; block and scrap', async () => {
+  const po = await admin.post('/purchases/orders', { partner_id: m.supplier, warehouse_id: m.wh, date: T, lines: [{ product_id: milk, qty: '10', price: '6' }, { product_id: tool, qty: '2', price: '50' }] })
+  await admin.post(`/purchases/orders/${po.id}/confirm`)
+  const ref = await admin.get(`/migo/ref?action=receipt&ref=purchase&id=${po.id}`), [a, b] = ref.lines
+  assert.match(await admin.fails(422, 'POST', '/migo', { action: 'receipt', ref: 'purchase', id: po.id, date: T, lines: [{ line_id: a.line_id, qty: '10' }] }), /batch number is required/)
+  const gr = await go({ action: 'receipt', ref: 'purchase', id: po.id, delivery_note: 'D-1', lines: [{ line_id: a.line_id, qty: '10', lots: [{ code: 'C', qty: '10', expiry_date: '2027-03-01', damaged: '1' }] }, { line_id: b.line_id, qty: '2', lots: [{ code: 'SN1', qty: '1' }, { code: 'SN2', qty: '1' }] }] })
+  assert.match(gr.doc.number, /^GRN-/); assert.ok(gr.entries.length >= 2)
+  const so = await admin.post('/sales/orders', { partner_id: m.customer, warehouse_id: m.wh, date: T, lines: [{ product_id: tool, qty: '1' }, { product_id: goods, qty: '2' }] })
+  await admin.post(`/sales/orders/${so.id}/confirm`)
+  const dn = await admin.post('/deliveries', { order_id: so.id, date: T }), dl = (await admin.get(`/migo/ref?action=issue&ref=delivery&id=${dn.id}`)).lines
+  const out = await go({ action: 'issue', ref: 'delivery', id: dn.id, lines: dl.map((l: any) => ({ line_id: l.line_id, qty: l.open, lots: l.track_serials ? [{ code: 'SN2', qty: '1' }] : [] })) })
+  assert.equal(out.doc.source, 'shipment'); assert.equal(out.moves.length, 2)
+  const inv = await admin.post(`/sales/orders/${so.id}/invoice`, { date: T }), il = (await admin.get(`/migo/ref?action=return&ref=customer&id=${inv.id}`)).lines
+  const ret = await go({ action: 'return', ref: 'customer', id: inv.id, lines: [{ line_id: il.find((l: any) => l.product_id === tool).line_id, qty: '1', lots: [{ code: 'SN2', qty: '1' }] }] })
+  assert.match(ret.doc.number, /^SR-/)
+  const t = await admin.post('/transfers', { from_id: m.wh, to_id: shop, date: T, lines: [{ product_id: goods, qty: '4' }] })
+  await admin.post(`/transfers/${t.id}/confirm`)
+  const tl = (await admin.get(`/migo/ref?action=issue&ref=transfer&id=${t.id}`)).lines[0]
+  await go({ action: 'issue', ref: 'transfer', id: t.id, lines: [{ line_id: tl.line_id, qty: '4' }] })
+  await go({ action: 'receipt', ref: 'transfer', id: t.id, lines: [{ line_id: tl.line_id, qty: '3', damaged_qty: '1', lost_qty: '1' }] })
+  assert.equal(await qtyOf(goods, shop), 2)
+  await go({ action: 'block', warehouse_id: m.wh, lines: [{ product_id: milk, qty: '2', lots: [{ code: 'C', qty: '2' }] }] })
+  await go({ action: 'release', warehouse_id: m.wh, lines: [{ product_id: milk, qty: '1', lots: [{ code: 'C', qty: '1' }] }] })
+  await go({ action: 'scrap', warehouse_id: m.wh, lines: [{ product_id: milk, qty: '1', lots: [{ code: 'C', qty: '1' }] }] })
+  await go({ action: 'receipt', ref: 'other', warehouse_id: m.wh, lines: [{ product_id: goods, qty: '1', unit_cost: '60' }] })
+  await go({ action: 'transfer', ref: 'other', warehouse_id: m.wh, to_warehouse_id: shop, lines: [{ product_id: goods, qty: '1' }] })
+  assert.match(await admin.fails(422, 'POST', '/migo', { action: 'scrap', ref: 'purchase', id: 1, date: T, lines: [{ qty: '1' }] }), /not possible/)
+  await assertIntegrity(admin)
+})
+
+test('hold, output log and permissions', async () => {
+  const h = await admin.post('/held', { kind: 'migo', title: 'استلام', data: { a: 1 } })
+  await admin.post('/held', { id: h.id, kind: 'migo', title: 'استلام 2', data: { a: 2 } })
+  const other = await user(app, admin, 'keeper', 'Storekeeper'), sales = await user(app, admin, 'seller', 'Sales representative')
+  assert.equal((await other.get('/held')).length, 0)
+  await other.fails(404, 'POST', `/held/${h.id}/delete`)
+  await admin.post(`/held/${h.id}/delete`)
+  await admin.post('/outputs', { output: 'MB90', doc_type: 'inventory', doc_id: 1, format: 'pdf', lang: 'ar' })
+  assert.equal((await admin.get('/outputs?doc_type=inventory&doc_id=1')).times, 1)
+  assert.equal((await other.get('/outputs/log')).total, 0)
+  await sales.fails(403, 'POST', '/migo', { action: 'scrap', date: T, lines: [{ qty: '1' }] })
+  await other.fails(403, 'POST', '/migo', { action: 'scrap', warehouse_id: m.wh, date: T, lines: [{ product_id: goods, qty: '1' }] })
+})

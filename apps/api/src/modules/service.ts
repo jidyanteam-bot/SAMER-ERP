@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { D, addDays, fail, list, need, nextNumber, one, route, today, zDate, zId, zList, zPrice, zQty, type Ctx } from '../core.ts'
 import type { Row, Tx } from '../db.ts'
 import { inventoryAccount, post, type Line } from '../ledger.ts'
-import { issue, lockStock, lotsByCode } from '../stock.ts'
+import { closeReservations, issue, lockStock, lotsByCode } from '../stock.ts'
 import { notify } from './comms.ts'
 
 const text = z.string().trim().max(2000).nullish()
@@ -31,7 +31,7 @@ export function serviceRoutes(app: FastifyInstance) {
     entries: await sql`select id, number from journal_entries where source_type = 'maintenance' and source_id = ${id} order by id` }))
   route(app, { method: 'POST', url: '/work-orders', perm: write, tag, summary: 'New maintenance order', body: zOrder }, async (c) => { await one(c.sql, c.sql`select 1 from equipment where id = ${c.body.equipment_id}`); return start(c, c.body) })
   route(app, { method: 'PUT', url: '/work-orders/:id', perm: write, tag, summary: 'Change an open maintenance order', body: zOrder }, async ({ sql, id, body }) => { await openOrder(sql, id); return one(sql, sql`update work_orders set ${sql({ ...body, employee_id: body.employee_id ?? null })} where id = ${id} returning *`) })
-  route(app, { method: 'POST', url: '/work-orders/:id/cancel', perm: write, tag, summary: 'Cancel a maintenance order' }, async ({ sql, id }) => { await openOrder(sql, id); return one(sql, sql`update work_orders set status = 'cancelled' where id = ${id} returning *`) })
+  route(app, { method: 'POST', url: '/work-orders/:id/cancel', perm: write, tag, summary: 'Cancel a maintenance order' }, async ({ sql, id }) => { const w = await openOrder(sql, id); if (D(w.parts_cost).gt(0)) fail('صُرفت قطع لهذا الأمر؛ أعدها إلى المخزون أولاً أو أنهِ الأمر', 'Parts were issued to this order; return them to stock first, or finish the order'); await closeReservations(sql, 'work_order_id', id); return one(sql, sql`update work_orders set status = 'cancelled' where id = ${id} returning *`) })
   route(app, { method: 'POST', url: '/work-orders/plan', perm: write, tag, summary: 'Open an order for every piece of equipment whose service is due', body: z.object({ until: zDate.default(() => addDays(today(), 7)) }) }, async (c) => {
     const due = await c.sql`select * from equipment e where active and every_days is not null and next_service <= ${c.body.until} and not exists (select 1 from work_orders where equipment_id = e.id and status = 'open' and kind = 'preventive') order by next_service, id for no key update`
     if (!due.length) fail('لا توجد صيانة مستحقة حتى هذا التاريخ', 'No service is due by that date')
@@ -58,7 +58,8 @@ export function serviceRoutes(app: FastifyInstance) {
       await post(c, { date: b.date, memo: `صيانة ${w.number} — ${e.name}`, source: ['maintenance', id], lines })
     }
     if (w.kind === 'preventive' && e.every_days) await sql`update equipment set next_service = ${addDays(b.date, e.every_days)} where id = ${e.id}`
-    const cost = lines.filter((l) => l.account === 'maintenance_expense').reduce((s, l) => s.plus(l.amount), D(0))
+    const cost = lines.filter((l) => l.account === 'maintenance_expense').reduce((s, l) => s.plus(l.amount), D(w.parts_cost)) // with what was issued earlier
+    await closeReservations(sql, 'work_order_id', id)
     return one(sql, sql`update work_orders set ${sql({ status: 'done', done_on: b.date, hours: b.hours, downtime: b.downtime, notes: b.notes || null, parts_cost: cost.toFixed(2) })} where id = ${id} returning *`)
   })
 

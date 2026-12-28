@@ -29,6 +29,9 @@ import { posRoutes } from './modules/pos.ts'
 import { qualityRoutes } from './modules/quality.ts'
 import { recurringRoutes } from './modules/recurring.ts'
 import { reportBuilderRoutes } from './modules/report-builder.ts'
+import { reservationRoutes } from './modules/reservations.ts'
+import { movementRoutes } from './modules/movements.ts'
+import { outputRoutes } from './modules/output.ts'
 import { reportRoutes } from './modules/reports.ts'
 import { serviceRoutes } from './modules/service.ts'
 import { sourcingRoutes } from './modules/sourcing.ts'
@@ -83,11 +86,11 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SAM ERP API', version: '0.6.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SAM ERP API', version: '0.7.0', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
     for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, deliveryRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
-      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes]) r(api)
+      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes, reservationRoutes, movementRoutes, outputRoutes]) r(api)
     api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
   })
   const web = process.env.WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url))

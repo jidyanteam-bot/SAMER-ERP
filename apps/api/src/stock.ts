@@ -173,3 +173,9 @@ export async function blockedSite(sql: Tx, site: number): Promise<number> {
   await sql`insert into warehouses (code, name, kind, parent_id) select code || '-BLK', name || ' – محجوز (تالف/منتهي)', 'blocked', id from warehouses where id = ${site} on conflict (parent_id) where kind = 'blocked' do nothing`
   return (await sql`select id from warehouses where parent_id = ${site} and kind = 'blocked'`)[0]!.id
 }
+
+/** The document that needed the goods is finished: what is still reserved for it goes back to everyone. */
+export async function closeReservations(sql: Tx, column: 'production_id' | 'work_order_id', id: number) {
+  await sql`delete from allocations a using reservation_lines l join reservations r on r.id = l.reservation_id where a.reservation_line_id = l.id and r.status = 'open' and r.${sql(column)} = ${id}`
+  await sql`update reservations r set status = case when exists (select 1 from reservation_lines where reservation_id = r.id and issued_qty > 0) then 'done' else 'cancelled' end where status = 'open' and ${sql(column)} = ${id}`
+}

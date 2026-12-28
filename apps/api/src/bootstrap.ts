@@ -58,6 +58,7 @@ const CHART: [string, string, string, T, string?][] = [
   ['5305', 'عجز وزيادة الصندوق', 'Cash over and short', 'expense'],
   ['5306', 'رسوم بنكية', 'Bank charges', 'expense'],
   ['5307', 'صيانة وإصلاح', 'Repairs and maintenance', 'expense'],
+  ['5308', 'مواد ومستلزمات مستهلكة', 'Materials and supplies consumed', 'expense'],
   ['5401', 'مصروف الإهلاك', 'Depreciation', 'expense'],
   ['5402', 'أرباح وخسائر استبعاد الأصول', 'Gain/loss on asset disposal', 'expense'],
   ['5501', 'فروق عملة', 'Exchange differences', 'expense'],
@@ -67,7 +68,7 @@ const MAP: Record<string, string> = {
   receivable: '1110', payable: '2110', tax_input: '1120', tax_output: '2120', inventory_goods: '1130', inventory_raw: '1131', inventory_finished: '1132', wip: '1140', grni: '2115',
   asset_cost: '1201', asset_accumulated: '1209', depreciation_expense: '5401', asset_disposal: '5402', salaries: '5201', social_expense: '5202', salaries_payable: '2130', social_payable: '2140',
   revenue_goods: '4101', revenue_services: '4102', sales_returns: '4109', cogs: '5101', price_variance: '5102', inventory_adjustment: '5103', damage_loss: '5106', expired_loss: '5107', transit_loss: '5108', manufacturing_absorbed: '5104', service_expense: '5105',
-  project_labour: '5203', labour_absorbed: '5204', fx_difference: '5501', fx_revaluation: '1115', fx_unrealised: '5502', landed_clearing: '2117', eos_provision: '2150', eos_expense: '5205', cash_difference: '5305', retained_earnings: '3201', opening_equity: '3301', staff_payable: '2135', maintenance_expense: '5307',
+  project_labour: '5203', labour_absorbed: '5204', fx_difference: '5501', fx_revaluation: '1115', fx_unrealised: '5502', landed_clearing: '2117', eos_provision: '2150', eos_expense: '5205', cash_difference: '5305', retained_earnings: '3201', opening_equity: '3301', staff_payable: '2135', maintenance_expense: '5307', consumption_expense: '5308',
 }
 const all = (...m: string[]) => m.flatMap((x) => [`${x}:read`, `${x}:write`, `${x}:approve`])
 const read = (...m: string[]) => m.map((x) => `${x}:read`)
@@ -89,6 +90,7 @@ export async function bootstrap(sql: Tx, o: { email: string; name: string; passw
     company: { name: o.company, tax_number: '', address: '', phone: '' }, base_currency: o.currency, four_eyes: true, po_approval_limit: 50000,
     price_tolerance_pct: 5, insurance_employee_pct: 9.75, insurance_employer_pct: 11.75, overtime_factor: 1.5,
     einvoicing: false, email_notifications: false, smtp: { host: '', port: 587, secure: false, user: '', from: '' },
+    print: { paper: 'A4', lang: 'screen', footer: '', terms: '', signatures: true, logo: true },
   }
   for (const [key, value] of Object.entries(settings)) await sql`insert into settings values (${key}, ${sql.json(value)})`
   for (const [name, name_en, permissions] of ROLES) await sql`insert into roles ${sql({ name, name_en, permissions })}`

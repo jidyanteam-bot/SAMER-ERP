@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { D, addDays, fail, list, need, nextNumber, one, r2, route, today, zDate, zId, zList, zMoney, zPct, zQty, type Ctx } from '../core.ts'
 import type { Row, Tx } from '../db.ts'
 import { inventoryAccount, post, type Line } from '../ledger.ts'
-import { blockedSite, lockStock, lotFor, lotsByCode, stockIn, stockOut, type LotQty } from '../stock.ts'
+import { blockedSite, closeReservations, lockStock, lotFor, lotsByCode, stockIn, stockOut, type LotQty } from '../stock.ts'
 import { holdForInspection, planFor } from './quality.ts'
 import { saveOrder, zCode } from './trade.ts'
 
@@ -23,6 +23,50 @@ export async function createProduction({ sql, user }: Ctx, b: z.output<typeof zP
 }
 /** Freezes the recipe on the order: later BOM changes must not rewrite history. */
 const freeze = (sql: Tx, m: Row, bom: Row) => sql`insert into production_components (production_id, product_id, qty) select ${m.id}, product_id, round(sum(qty / (1 - scrap_pct / 100)) * ${m.qty}::numeric / ${bom.output_qty}::numeric, 4) from bom_lines where bom_id = ${bom.id} group by product_id`
+
+const zIssue = z.object({ date: zDate.default(today), picks: z.array(zCode.extend({ product_id: zId })).max(1000).optional() })
+export async function issueMaterials(c: Ctx, id: number, body: z.output<typeof zIssue>) {
+  const { sql } = c
+  const m = await one(sql, sql`select * from production_orders where id = ${id} for no key update`)
+  if (m.status !== 'draft') fail('سبق صرف المواد', 'Materials were already issued')
+  const comps = await sql`select c.*, p.type from production_components c join products p on p.id = c.product_id where production_id = ${id} order by c.product_id`
+  await lockStock(c, comps.map((x) => x.product_id), [m.warehouse_id])
+  const gl: Line[] = []
+  let total = D(0)
+  for (const x of comps) {
+    const picks = body.picks?.filter((k) => k.product_id === x.product_id)
+    const value = await stockOut(c, { lots: picks?.length ? await lotsByCode(sql, x.product_id, picks) : undefined, product: x.product_id, warehouse: m.warehouse_id, qty: x.qty, date: body.date, source: ['production', id] })
+    await sql`update production_components set value = ${value.toFixed(2)} where id = ${x.id}`
+    gl.push({ account: inventoryAccount(x.type), amount: value.neg() })
+    total = total.plus(value)
+  }
+  await post(c, { date: body.date, memo: `صرف مواد ${m.number}`, source: ['production', id], lines: [{ account: 'wip', amount: total }, ...gl] })
+  return (await sql`update production_orders set status = 'issued', material_cost = ${total.toFixed(2)}, wip_value = ${total.toFixed(2)} where id = ${id} returning *`)[0]
+}
+const zComplete = z.object({ date: zDate.default(today), qty: zQty.nullish(), serials: z.array(z.string().trim().min(1).max(60)).max(5000).optional() })
+export async function completeProduction(c: Ctx, id: number, body: z.output<typeof zComplete>) {
+  const { sql } = c
+  const m = await one(sql, sql`select m.*, p.sku, p.type, p.track_lots, p.track_serials, p.shelf_life_days from production_orders m join products p on p.id = m.product_id where m.id = ${id} for no key update of m`)
+  if (m.status !== 'issued') fail('اصرف المواد أولاً', 'Issue materials first')
+  const qty = body.qty ?? m.qty
+  if (D(qty).gt(m.qty)) fail('الكمية المنتجة أكبر من المخططة', 'Produced quantity exceeds the planned quantity')
+  const [op] = await sql`select coalesce(sum(o.minutes / 60 * w.hourly_rate), 0) * ${m.qty}::numeric / b.output_qty as cost from boms b left join bom_operations o on o.bom_id = b.id left join work_centers w on w.id = o.work_center_id where b.id = ${m.bom_id} group by b.output_qty`
+  const operation = r2(op!.cost), total = D(m.wip_value).plus(operation)
+  const plan = await planFor(sql, m.product_id, 'production', null)
+  await lockStock(c, [m.product_id], plan ? [m.warehouse_id, await blockedSite(sql, m.warehouse_id)] : [m.warehouse_id])
+  // the production order number is the batch number, so finished goods trace back to their materials
+  const expiry = m.shelf_life_days ? addDays(body.date, m.shelf_life_days) : null, lots: LotQty[] = []
+  if (m.track_serials) {
+    const codes = body.serials ?? []
+    if (!D(qty).isInteger() || codes.length !== Number(qty) || new Set(codes).size !== codes.length) fail(`${m.sku}: أدخل رقماً تسلسلياً مختلفاً لكل قطعة منتجة`, `${m.sku}: enter a different serial number for every unit produced`)
+    for (const x of codes) lots.push({ lot_id: (await lotFor(sql, m.product_id, x, expiry)).id, qty: '1' })
+  } else if (m.track_lots) lots.push({ lot_id: (await lotFor(sql, m.product_id, m.number, expiry)).id, qty })
+  await stockIn(c, { lots, product: m.product_id, warehouse: m.warehouse_id, qty, value: total, date: body.date, source: ['production', id] })
+  if (plan) await holdForInspection(c, plan, { product: m.product_id, warehouse: m.warehouse_id, date: body.date, source: ['production', id], qty, lots })
+  await post(c, { date: body.date, memo: `إتمام إنتاج ${m.number}`, source: ['production', id], lines: [{ account: inventoryAccount(m.type), amount: total }, { account: 'wip', amount: D(m.wip_value).neg() }, { account: 'manufacturing_absorbed', amount: operation.neg() }] })
+  await closeReservations(sql, 'production_id', id)
+  return (await sql`update production_orders set status = 'done', produced_qty = ${qty}, operation_cost = ${operation.toFixed(2)}, wip_value = 0 where id = ${id} returning *`)[0]
+}
 
 /** Net requirements across the whole company, exploding finished goods into their components. */
 async function mrp(sql: Tx): Promise<Row[]> {
@@ -102,48 +146,11 @@ export function manufacturingRoutes(app: FastifyInstance) {
   })
   route(app, { method: 'POST', url: '/production/:id/cancel', perm: write, tag, summary: 'Cancel draft' }, async ({ sql, id }) => {
     const [m] = await sql`update production_orders set status = 'cancelled' where id = ${id} and status = 'draft' returning *`
+    if (m) await closeReservations(sql, 'production_id', id)
     return m ?? fail('لا يُلغى إلا أمر لم تُصرف مواده', 'Only orders without issued materials can be cancelled')
   })
-  route(app, { method: 'POST', url: '/production/:id/issue', perm: write, tag, summary: 'Issue materials to work in progress', body: z.object({ date: zDate.default(today), picks: z.array(zCode.extend({ product_id: zId })).max(1000).optional() }) }, async (c) => {
-    const { sql, id, body } = c
-    const m = await one(sql, sql`select * from production_orders where id = ${id} for no key update`)
-    if (m.status !== 'draft') fail('سبق صرف المواد', 'Materials were already issued')
-    const comps = await sql`select c.*, p.type from production_components c join products p on p.id = c.product_id where production_id = ${id} order by c.product_id`
-    await lockStock(c, comps.map((x) => x.product_id), [m.warehouse_id])
-    const gl: Line[] = []
-    let total = D(0)
-    for (const x of comps) {
-      const picks = body.picks?.filter((k) => k.product_id === x.product_id)
-      const value = await stockOut(c, { lots: picks?.length ? await lotsByCode(sql, x.product_id, picks) : undefined, product: x.product_id, warehouse: m.warehouse_id, qty: x.qty, date: body.date, source: ['production', id] })
-      await sql`update production_components set value = ${value.toFixed(2)} where id = ${x.id}`
-      gl.push({ account: inventoryAccount(x.type), amount: value.neg() })
-      total = total.plus(value)
-    }
-    await post(c, { date: body.date, memo: `صرف مواد ${m.number}`, source: ['production', id], lines: [{ account: 'wip', amount: total }, ...gl] })
-    return (await sql`update production_orders set status = 'issued', material_cost = ${total.toFixed(2)}, wip_value = ${total.toFixed(2)} where id = ${id} returning *`)[0]
-  })
-  route(app, { method: 'POST', url: '/production/:id/complete', perm: write, tag, summary: 'Receive finished goods at full cost', body: z.object({ date: zDate.default(today), qty: zQty.nullish(), serials: z.array(z.string().trim().min(1).max(60)).max(5000).optional() }) }, async (c) => {
-    const { sql, id, body } = c
-    const m = await one(sql, sql`select m.*, p.sku, p.type, p.track_lots, p.track_serials, p.shelf_life_days from production_orders m join products p on p.id = m.product_id where m.id = ${id} for no key update of m`)
-    if (m.status !== 'issued') fail('اصرف المواد أولاً', 'Issue materials first')
-    const qty = body.qty ?? m.qty
-    if (D(qty).gt(m.qty)) fail('الكمية المنتجة أكبر من المخططة', 'Produced quantity exceeds the planned quantity')
-    const [op] = await sql`select coalesce(sum(o.minutes / 60 * w.hourly_rate), 0) * ${m.qty}::numeric / b.output_qty as cost from boms b left join bom_operations o on o.bom_id = b.id left join work_centers w on w.id = o.work_center_id where b.id = ${m.bom_id} group by b.output_qty`
-    const operation = r2(op!.cost), total = D(m.wip_value).plus(operation)
-    const plan = await planFor(sql, m.product_id, 'production', null)
-    await lockStock(c, [m.product_id], plan ? [m.warehouse_id, await blockedSite(sql, m.warehouse_id)] : [m.warehouse_id])
-    // the production order number is the batch number, so finished goods trace back to their materials
-    const expiry = m.shelf_life_days ? addDays(body.date, m.shelf_life_days) : null, lots: LotQty[] = []
-    if (m.track_serials) {
-      const codes = body.serials ?? []
-      if (!D(qty).isInteger() || codes.length !== Number(qty) || new Set(codes).size !== codes.length) fail(`${m.sku}: أدخل رقماً تسلسلياً مختلفاً لكل قطعة منتجة`, `${m.sku}: enter a different serial number for every unit produced`)
-      for (const x of codes) lots.push({ lot_id: (await lotFor(sql, m.product_id, x, expiry)).id, qty: '1' })
-    } else if (m.track_lots) lots.push({ lot_id: (await lotFor(sql, m.product_id, m.number, expiry)).id, qty })
-    await stockIn(c, { lots, product: m.product_id, warehouse: m.warehouse_id, qty, value: total, date: body.date, source: ['production', id] })
-    if (plan) await holdForInspection(c, plan, { product: m.product_id, warehouse: m.warehouse_id, date: body.date, source: ['production', id], qty, lots })
-    await post(c, { date: body.date, memo: `إتمام إنتاج ${m.number}`, source: ['production', id], lines: [{ account: inventoryAccount(m.type), amount: total }, { account: 'wip', amount: D(m.wip_value).neg() }, { account: 'manufacturing_absorbed', amount: operation.neg() }] })
-    return (await sql`update production_orders set status = 'done', produced_qty = ${qty}, operation_cost = ${operation.toFixed(2)}, wip_value = 0 where id = ${id} returning *`)[0]
-  })
+  route(app, { method: 'POST', url: '/production/:id/issue', perm: write, tag, summary: 'Issue materials to work in progress', body: zIssue }, (c) => issueMaterials(c, c.id, c.body))
+  route(app, { method: 'POST', url: '/production/:id/complete', perm: write, tag, summary: 'Receive finished goods at full cost', body: zComplete }, (c) => completeProduction(c, c.id, c.body))
 
   route(app, { method: 'GET', url: '/mrp', perm: read, tag, summary: 'Material requirements planning' }, ({ sql }) => mrp(sql))
   route(app, { method: 'POST', url: '/mrp/run', perm: write, tag, summary: 'Turn the plan into draft production and purchase orders', body: z.object({ warehouse_id: zId }) }, async (c) => {
