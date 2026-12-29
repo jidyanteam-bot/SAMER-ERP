@@ -84,7 +84,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SAM ERP API', version: '0.7.1', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SAMER ERP API', version: '0.7.2', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
     for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, deliveryRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
@@ -95,7 +95,7 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   const web = process.env.WEB_DIR ?? fileURLToPath(new URL('../../web/dist', import.meta.url))
   if (existsSync(web)) await app.register(serveStatic, { root: web })
   // open to everyone on the network: a new phone has nobody signed in yet, and the program holds no data
-  if (existsSync(PHONE_APP)) app.get('/phone', { schema: { hide: true } }, (_req, reply) => reply.headers({ 'content-type': 'application/vnd.android.package-archive', 'content-disposition': 'attachment; filename="SAM-ERP.apk"', 'content-length': statSync(PHONE_APP).size }).send(createReadStream(PHONE_APP)))
+  if (existsSync(PHONE_APP)) app.get('/phone', { schema: { hide: true } }, (_req, reply) => reply.headers({ 'content-type': 'application/vnd.android.package-archive', 'content-disposition': 'attachment; filename="SAMER-ERP.apk"', 'content-length': statSync(PHONE_APP).size }).send(createReadStream(PHONE_APP)))
   app.setNotFoundHandler((req, reply) => {
     if (existsSync(web) && req.method === 'GET' && !req.url.startsWith('/api')) return reply.sendFile('index.html') // SPA routes
     reply.status(404).send({ error: { ar: 'المسار غير موجود', en: 'Not found' } })

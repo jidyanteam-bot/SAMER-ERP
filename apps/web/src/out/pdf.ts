@@ -39,7 +39,7 @@ async function open(fonts: Fonts) {
   }
   return { doc, measure, line, bars, qr, color }
 }
-const finish = async (doc: PDFDocument, title: string, lang: string) => { doc.setTitle(title, { showInWindowTitleBar: true }); doc.setLanguage(lang); doc.setProducer('SAM ERP'); doc.setCreator('SAM ERP'); return doc.save() }
+const finish = async (doc: PDFDocument, title: string, lang: string) => { doc.setTitle(title, { showInWindowTitleBar: true }); doc.setLanguage(lang); doc.setProducer('SAMER ERP'); doc.setCreator('SAMER ERP'); return doc.save() }
 
 export async function toPdf(papers: Paper[], paper: string, landscape: boolean | null, fonts: Fonts, qrBits: QrBits): Promise<Uint8Array> {
   const d = await open(fonts), image = papers.find((p) => p.image)?.image, png = image ? await d.doc.embedPng(image).catch(() => null) : null
@@ -59,7 +59,7 @@ export async function toPdf(papers: Paper[], paper: string, landscape: boolean |
       } else d.line(page, o.s, left, o.w, o.y, o.size, o.bold, rtl, o.align === 'center' ? 'center' : (o.align === 'start') === rtl ? 'right' : 'left', o.color)
     }
   }
-  return finish(d.doc, papers[0]?.number ?? papers[0]?.title ?? 'SAM ERP', papers[0]?.lang ?? 'ar')
+  return finish(d.doc, papers[0]?.number ?? papers[0]?.title ?? 'SAMER ERP', papers[0]?.lang ?? 'ar')
 }
 
 export async function labelsToPdf(labels: Label1[], size: string, lang: 'ar' | 'en', fonts: Fonts, qrBits: QrBits): Promise<Uint8Array> {

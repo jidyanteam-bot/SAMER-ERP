@@ -8,7 +8,7 @@ const { english, localize } = await import('../src/system.ts'), found = audit(),
 
 test('no text on a screen is written in one language only', () => {
   assert.ok(found.pairs > 3000)
-  assert.equal(show(found.bare.filter((x) => !/^(Excel|CSV|PDF|EDI|XML|QR|EDI DESADV|UNB\+.*|SAM ·|Ctrl \/)$/.test(x.text))), '')
+  assert.equal(show(found.bare.filter((x) => !/^(Excel|CSV|PDF|EDI|XML|QR|EDI DESADV|UNB\+.*|SAMER ·|Ctrl \/)$/.test(x.text))), '')
   // Word lists of the number writer and of the import wizard, and suggestions a person can overwrite, are Arabic on purpose
   assert.equal(show(found.untranslated.filter((x) => !/words\.ts|import\.tsx|resources\.tsx:\d+ .*راتب|العربية/.test(`${x.at} ${x.text}`) && !/راتب|سكن|فواتير|تعليم|ترفيه/.test(x.text))), '')
   const ours = found.alone.filter((x) => x.at.startsWith('web/') && !/words\.ts|import\.tsx|sheet\.ts|system\.ts|work\.tsx/.test(x.at) && !/^(العربية|قطعة|كرتون|الموقع|صفحة|، )$/.test(x.text)); assert.equal(show(ours), '')

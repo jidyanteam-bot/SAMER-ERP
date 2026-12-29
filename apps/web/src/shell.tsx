@@ -12,15 +12,15 @@ import { Action, Alert, Form, List, Table, Title, downloadCsv, wasAnswered, type
 const client = (id: number) => String(id).padStart(3, '0')
 const store = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: string) => localStorage.setItem(k, v) }
 export const logoff = () => void api('/auth/logout', 'POST').catch(() => {}).finally(() => location.assign('/'))
-/** The SAM ERP mark, alone or with its name. `light` is the version for navy surfaces. */
+/** The SAMER ERP mark, alone or with its name. `light` is the version for navy surfaces. */
 function Logo({ size = 22, name, light }: { size?: number; name?: boolean; light?: boolean }) {
   const [leaf, stroke, dot, erp] = light ? ['#fff', '#0c1d3a', '#d98200', '#a9c1e8'] : ['var(--navy)', 'var(--card)', 'var(--amber)', 'var(--steel)'], word = light ? '#fff' : 'var(--navy)'
   return (
-    <svg viewBox={name ? '0 0 718 140' : '0 0 140 140'} height={size} role={name ? 'img' : undefined} aria-label={name ? 'SAM ERP' : undefined} aria-hidden={name ? undefined : true} className="shrink-0" fill="none" strokeLinecap="round" strokeLinejoin="round">
+    <svg viewBox={name ? '0 0 900 140' : '0 0 140 140'} height={size} role={name ? 'img' : undefined} aria-label={name ? 'SAMER ERP' : undefined} aria-hidden={name ? undefined : true} className="shrink-0" fill="none" strokeLinecap="round" strokeLinejoin="round">
       <path d="M52 0H122a18 18 0 0 1 18 18V88a52 52 0 0 1-52 52H18a18 18 0 0 1-18-18V52a52 52 0 0 1 52-52Z" fill={leaf} />
       <g transform="translate(-9.2 -9.2) scale(1.32)"><path d="M66 34H50a13 13 0 0 0 0 26H70a13 13 0 0 1 0 26H54" stroke={stroke} strokeWidth={14} /><circle cx={88} cy={34} r={7.5} fill={dot} /><circle cx={32} cy={86} r={7.5} fill={dot} /></g>
-      {name && <><g transform="translate(176 20)" stroke={word} strokeWidth={18}><path d="M64 9H29.5a20.5 20.5 0 0 0 0 41H47.5a20.5 20.5 0 0 1 0 41H11" /><path transform="translate(92 0)" d="M9 91L45 9L81 91M22 64H68" /><path transform="translate(197 0)" d="M9 91V9L48 60L87 9V91" /></g>
-        <g transform="translate(506 20)" stroke={erp} strokeWidth={9}><path d="M50 4.5H5V95.5H50M5 50H44" /><path transform="translate(72 0)" d="M5 95.5V4.5H34a22.75 22.75 0 0 1 0 45.5H5M32 50L56 95.5" /><path transform="translate(148 0)" d="M5 95.5V4.5H34a22.75 22.75 0 0 1 0 45.5H5" /></g></>}
+      {name && <><g transform="translate(176 20)" stroke={word} strokeWidth={18}><path d="M64 9H29.5a20.5 20.5 0 0 0 0 41H47.5a20.5 20.5 0 0 1 0 41H11" /><path transform="translate(92 0)" d="M9 91L45 9L81 91M22 64H68" /><path transform="translate(197 0)" d="M9 91V9L48 60L87 9V91" /><path transform="translate(322 0)" d="M55 9H9V91H55M9 50H49" /><path transform="translate(404 0)" d="M9 91V9H38a20.5 20.5 0 0 1 0 41H9M36 50L62 91" /></g>
+        <g transform="translate(688 20)" stroke={erp} strokeWidth={9}><path d="M50 4.5H5V95.5H50M5 50H44" /><path transform="translate(72 0)" d="M5 95.5V4.5H34a22.75 22.75 0 0 1 0 45.5H5M32 50L56 95.5" /><path transform="translate(148 0)" d="M5 95.5V4.5H34a22.75 22.75 0 0 1 0 45.5H5" /></g></>}
     </svg>
   )
 }
@@ -75,7 +75,7 @@ export function Logon() {
           <Path /><Logo size={44} name light />
           <div className="space-y-3"><p className="text-2xl font-semibold leading-snug text-balance">{t(['كل إدارات شركتك في نظام واحد', 'Every department of your company in one system'])}</p>
             <p className="opacity-85">{t(['اكتب كود العملية مثل VA01، أو ابحث باسمها.', 'Type a transaction code such as VA01, or search by name.'])}</p></div>
-          <div className="logon-system"><Monitor size={20} className="shrink-0" /><div className="min-w-0"><b>{t(['نظام SAM ERP', 'SAM ERP system'])}</b><div className="num truncate opacity-85">SAM · {location.host}</div></div>{android && <button type="button" className="ms-auto rounded-full p-2 hover:bg-white/15" aria-label={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} title={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} onClick={() => android!.changeServer()}><Server size={18} /></button>}</div>
+          <div className="logon-system"><Monitor size={20} className="shrink-0" /><div className="min-w-0"><b>{t(['نظام SAMER ERP', 'SAMER ERP system'])}</b><div className="num truncate opacity-85">SAMER · {location.host}</div></div>{android && <button type="button" className="ms-auto rounded-full p-2 hover:bg-white/15" aria-label={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} title={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} onClick={() => android!.changeServer()}><Server size={18} /></button>}</div>
         </aside>
         {demo?.mode === 'demo' ? <DemoLogon demo={demo} /> : <form id="logon" className="p-6 sm:p-10 space-y-4 self-center" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setError(undefined)
@@ -227,7 +227,7 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
       </div>
       <footer className="sap-status no-print">
         {msg && <div role={msg.type === 'E' ? 'alert' : 'status'} className={`toast toast-${msg.type}`}>{msg.type === 'S' ? <CircleCheck size={18} className="shrink-0" /> : msg.type === 'W' ? <TriangleAlert size={18} className="shrink-0" /> : <CircleX size={18} className="shrink-0" />}<span>{msg.text}</span><button className="shrink-0 opacity-70 hover:opacity-100" aria-label={t(['إغلاق', 'Close'])} onClick={hush}><X size={16} /></button></div>}
-        <span className="truncate me-auto">{user.companies.find((c) => c.id === user.company_id)?.name}</span><span className="hidden sm:block num">SAM · {client(user.company_id)}</span>
+        <span className="truncate me-auto">{user.companies.find((c) => c.id === user.company_id)?.name}</span><span className="hidden sm:block num">SAMER · {client(user.company_id)}</span>
         {tx && <button className={starred ? 'text-warn' : 'hover:text-ink'} aria-pressed={starred} aria-label={t(['إضافة إلى المفضلة', 'Add to favorites'])} title={t(starred ? ['إزالة من المفضلة', 'Remove from favorites'] : ['إضافة إلى المفضلة', 'Add to favorites'])} onClick={() => toggle(tx.code)}><Star size={15} fill={starred ? 'currentColor' : 'none'} /></button>}
         <span className="num font-semibold text-ink" data-code>{tx?.code ?? '—'}</span>
       </footer>
@@ -349,7 +349,7 @@ function TwoStep() {
   const proof: Field[] = [{ key: 'password', label: ['كلمة المرور الحالية', 'Current password'], type: 'password', required: true, full: true }]
   return (
     <section className="card max-w-2xl mt-3"><h2 className="sap-group">{t(['التحقق بخطوتين', 'Two-step sign-in'])}</h2><div className="p-4 space-y-3">
-      {codes ? <><p className="font-medium text-good">{t(['فُعّل التحقق بخطوتين.', 'Two-step sign-in is on.'])}</p><p>{t(['احفظ هذه الرموز الاحتياطية في مكان آمن. كل رمز يصلح مرة واحدة إن فقدت جوالك، ولن تظهر ثانية.', 'Keep these recovery codes somewhere safe. Each works once if you lose your phone, and they are not shown again.'])}</p><ul dir="ltr" className="grid grid-cols-2 gap-1 max-w-xs num">{codes.map((c) => <li key={c}>{c}</li>)}</ul><button className="btn" onClick={() => void saveFile('SAM-ERP-recovery-codes.txt', codes.join('\r\n'))}>{t(['حفظ في ملف', 'Save to a file'])}</button></>
+      {codes ? <><p className="font-medium text-good">{t(['فُعّل التحقق بخطوتين.', 'Two-step sign-in is on.'])}</p><p>{t(['احفظ هذه الرموز الاحتياطية في مكان آمن. كل رمز يصلح مرة واحدة إن فقدت جوالك، ولن تظهر ثانية.', 'Keep these recovery codes somewhere safe. Each works once if you lose your phone, and they are not shown again.'])}</p><ul dir="ltr" className="grid grid-cols-2 gap-1 max-w-xs num">{codes.map((c) => <li key={c}>{c}</li>)}</ul><button className="btn" onClick={() => void saveFile('SAMER-ERP-recovery-codes.txt', codes.join('\r\n'))}>{t(['حفظ في ملف', 'Save to a file'])}</button></>
         : setup ? <><p>{t(['امسح الرمز بتطبيق مصادقة مثل Google Authenticator أو Microsoft Authenticator، ثم اكتب الرمز الذي يظهر فيه.', 'Scan this with an authenticator app such as Google Authenticator or Microsoft Authenticator, then enter the code it shows.'])}</p><Qr text={setup.uri} size={176} /><p className="text-mute">{t(['أو أدخل المفتاح يدوياً:', 'Or enter the key by hand:'])} <span dir="ltr" className="num break-all">{setup.secret.match(/.{1,4}/g).join(' ')}</span></p><Form action="/auth/totp/enable" submit={['تفعيل', 'Turn on']} fields={[{ key: 'code', label: ['الرمز', 'Code'], required: true, full: true }]} onDone={(r) => { setCodes(r.codes); setSetup(undefined) }} /></>
         : d.enabled ? <><p>{t([`مفعّل. بقي لك ${d.codes} رموز احتياطية.`, `On. You have ${d.codes} recovery codes left.`])}</p><Action bad label={['إيقاف التحقق بخطوتين', 'Turn off two-step sign-in']} path="/auth/totp/disable" fields={proof} /></>
         : <><p>{t(['رمز من جوالك مع كلمة المرور عند كل دخول، فلا تكفي كلمة المرور وحدها لفتح حسابك.', 'A code from your phone with every sign-in, so a password alone cannot open your account.'])}</p><Action label={['تفعيل التحقق بخطوتين', 'Turn on two-step sign-in']} path="/auth/totp/setup" fields={proof} onDone={setSetup} /></>}

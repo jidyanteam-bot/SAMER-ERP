@@ -1,7 +1,7 @@
 @import 'tailwindcss';
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
-/* The SAM ERP identity: navy and white, amber for the point that matters, and the leaf of the mark
+/* The SAMER ERP identity: navy and white, amber for the point that matters, and the leaf of the mark
    (two wide corners, two tight ones). Every pair of text and background keeps at least 4.5:1. */
 :root {
   --navy: #12284c; --deep: #0c1d3a; --amber: #f5a524; --steel: #3e5f94; --ice: #a9c1e8;

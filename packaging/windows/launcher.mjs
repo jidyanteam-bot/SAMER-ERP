@@ -1,4 +1,4 @@
-// Desktop edition: starts a private PostgreSQL and the SAM ERP server, opens a window, and shuts both down with it.
+// Desktop edition: starts a private PostgreSQL and the SAMER ERP server, opens a window, and shuts both down with it.
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -9,12 +9,12 @@ import { fileURLToPath } from 'node:url'
 
 const root = dirname(fileURLToPath(import.meta.url))
 // ProgramData, not the user profile: PostgreSQL is unreliable under paths with Arabic user names
-/** Before 0.4.1 the product was called SS ERP; folders made then are still used. */
-const folder = (base) => existsSync(join(base, 'SS ERP')) ? join(base, 'SS ERP') : join(base, 'SAM ERP')
+/** The product was called SS ERP before 0.4.1 and SAM ERP before 0.7.2; folders made then are still used. The installer looks in the same order. */
+const folder = (base) => join(base, ['SS ERP', 'SAM ERP'].find((n) => existsSync(join(base, n))) ?? 'SAMER ERP')
 const data = process.env.SSERP_DATA ?? folder(process.env.ProgramData)
 const PORT = 3939, URL_ = `http://localhost:${PORT}`
 const bin = (n) => join(root, 'pgsql', 'bin', `${n}.exe`)
-const pgdata = join(data, 'database'), log = join(data, 'sam-erp.log'), conf = join(data, 'config.json')
+const pgdata = join(data, 'database'), log = join(data, 'samer-erp.log'), conf = join(data, 'config.json')
 const lan = existsSync(join(root, 'lan.enabled'))
 mkdirSync(data, { recursive: true })
 const say = (m) => appendFileSync(log, `${new Date().toISOString()} ${m}\n`)

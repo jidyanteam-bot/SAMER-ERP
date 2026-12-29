@@ -1,4 +1,4 @@
-The Android edition of SAM ERP includes the following programs, unmodified, as packaged by the Termux project
+The Android edition of SAMER ERP includes the following programs, unmodified, as packaged by the Termux project
 (https://github.com/termux/termux-packages, which also holds their build recipes and source addresses).
 
 - Node.js: licence below

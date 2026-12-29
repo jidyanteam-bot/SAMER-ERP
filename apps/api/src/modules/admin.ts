@@ -102,7 +102,7 @@ export function authRoutes(app: FastifyInstance) {
     if ((await sql`select 1 from public.totp where user_id = ${user.home_id} and enabled`).length) fail('التحقق بخطوتين مفعّل', 'Two-step sign-in is already on')
     const secret = newSecret()
     await sql`insert into public.totp (user_id, secret) values (${user.home_id}, ${secret}) on conflict (user_id) do update set secret = excluded.secret, last_step = 0, recovery = '{}'`
-    return { secret, uri: `otpauth://totp/${encodeURIComponent(`SAM ERP:${user.email}`)}?secret=${secret}&issuer=SAM%20ERP` }
+    return { secret, uri: `otpauth://totp/${encodeURIComponent(`SAMER ERP:${user.email}`)}?secret=${secret}&issuer=SAMER%20ERP` }
   })
   route(app, { method: 'POST', url: '/auth/totp/enable', perm: null, tag: 'Auth', summary: 'Prove the app works and turn two-step sign-in on', body: z.object({ code: z.string().trim().max(20) }) }, async ({ sql, user, body }) => {
     const f = await one(sql, sql`select * from public.totp where user_id = ${user.home_id} and not enabled for update`), step = matchStep(f.secret, body.code.replace(/\s/g, ''), Number(f.last_step))
@@ -115,7 +115,7 @@ export function authRoutes(app: FastifyInstance) {
 }
 
 /** The Android app that the desktop edition brings along, for phones on the same network. */
-export const PHONE_APP = process.env.PHONE_APP ?? fileURLToPath(new URL('../../../../../phone/SAM-ERP.apk', import.meta.url))
+export const PHONE_APP = process.env.PHONE_APP ?? fileURLToPath(new URL('../../../../../phone/SAMER-ERP.apk', import.meta.url))
 const hasPhoneApp = () => existsSync(PHONE_APP)
 
 /** Shown in Settings by the desktop edition when it is open to the local network. */

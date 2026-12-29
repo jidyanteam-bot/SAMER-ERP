@@ -39,7 +39,7 @@ import android.widget.Toast;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 
-/** The interface of SAM ERP, either of the system on this device or of a server; the choice is made once. */
+/** The interface of SAMER ERP, either of the system on this device or of a server; the choice is made once. */
 public class MainActivity extends Activity {
   /** Arabic on an Arabic device, English on any other. */
   static final boolean ARABIC = "ar".equals(java.util.Locale.getDefault().getLanguage());
@@ -83,7 +83,7 @@ public class MainActivity extends Activity {
     box.addView(text(message, 16, 0xFF14233D));
     work = new Thread(() -> {
       String error = null;
-      try { job.run(); } catch (Exception e) { android.util.Log.e("SAMERP", failure, e); error = failure + (e.getMessage() == null ? "" : "\n" + e.getMessage()); }
+      try { job.run(); } catch (Exception e) { android.util.Log.e("SAMERERP", failure, e); error = failure + (e.getMessage() == null ? "" : "\n" + e.getMessage()); }
       String result = error;
       runOnUiThread(() -> { work = null; if (isDestroyed()) return; if (result == null) then.run(); else welcome(result); });
     });
@@ -111,7 +111,7 @@ public class MainActivity extends Activity {
     ImageView logo = new ImageView(this);
     logo.setImageResource(R.drawable.logo);
     box.addView(logo, new LinearLayout.LayoutParams(p * 3, p * 3));
-    box.addView(text("SAM ERP", 24, 0xFF12284C));
+    box.addView(text("SAMER ERP", 24, 0xFF12284C));
     ScrollView scroll = new ScrollView(this);
     scroll.setFillViewport(true);
     scroll.setBackgroundColor(0xFFFFFFFF);
@@ -169,7 +169,7 @@ public class MainActivity extends Activity {
     button(box, tr("الاتصال بخادم", "Connect to a server"), () -> askServer(null));
     if (!can) return;
     if (has) button(box, tr("حفظ نسخة احتياطية من بيانات هذا الجهاز", "Back up the data on this device"), () -> {
-      String name = "SAM-ERP-" + new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date()) + ".zip";
+      String name = "SAMER-ERP-" + new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(new java.util.Date()) + ".zip";
       try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE, name), 3); }
       catch (ActivityNotFoundException e) { Toast.makeText(this, tr("تعذر الحفظ", "Could not save"), Toast.LENGTH_LONG).show(); }
     });
@@ -200,7 +200,7 @@ public class MainActivity extends Activity {
 
   private void askServer(String error) {
     LinearLayout box = page();
-    box.addView(text(tr("اكتب عنوان خادم SAM ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", "Enter the address of the SAM ERP server. You find it on the Settings screen of the computer."), 15, 0xFF55647D));
+    box.addView(text(tr("اكتب عنوان خادم SAMER ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", "Enter the address of the SAMER ERP server. You find it on the Settings screen of the computer."), 15, 0xFF55647D));
     EditText input = input(box, tr("عنوان الخادم", "Server address"), "http://192.168.1.10:3939", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
     if (choice != null && !here()) input.setText(choice);
     if (error != null) box.addView(text(error, 14, 0xFFB3261E));
@@ -319,7 +319,7 @@ public class MainActivity extends Activity {
       });
     }
     @JavascriptInterface public void print() {
-      runOnUiThread(() -> { if (web != null) ((PrintManager) getSystemService(PRINT_SERVICE)).print("SAM ERP", web.createPrintDocumentAdapter("SAM ERP"), new PrintAttributes.Builder().build()); });
+      runOnUiThread(() -> { if (web != null) ((PrintManager) getSystemService(PRINT_SERVICE)).print("SAMER ERP", web.createPrintDocumentAdapter("SAMER ERP"), new PrintAttributes.Builder().build()); });
     }
     @JavascriptInterface public void changeServer() { runOnUiThread(() -> welcome(null)); }
   }

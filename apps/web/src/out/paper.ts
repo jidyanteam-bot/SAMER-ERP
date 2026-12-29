@@ -45,7 +45,7 @@ export function wrap(s: string, width: number, size: number, bold: boolean, m: M
   return out
 }
 
-/** The sign of SAM ERP, printed where a company has not chosen a picture of its own. Drawn on 140 × 140; the path inside is scaled by 1.32. */
+/** The sign of SAMER ERP, printed where a company has not chosen a picture of its own. Drawn on 140 × 140; the path inside is scaled by 1.32. */
 export const MARK = { leaf: 'M52 0H122A18 18 0 0 1 140 18V88A52 52 0 0 1 88 140H18A18 18 0 0 1 0 122V52A52 52 0 0 1 52 0Z', path: 'M66 34H50A13 13 0 0 0 50 60H70A13 13 0 0 1 70 86H54', dots: [[88, 34], [32, 86]] as const }
 /** Width against height of a PNG in a data address, read from its header. */
 export const shape = (png: string) => { const b = atob(png.slice(png.indexOf(',') + 1, png.indexOf(',') + 45)), n = (i: number) => ((b.charCodeAt(i) << 24) | (b.charCodeAt(i + 1) << 16) | (b.charCodeAt(i + 2) << 8) | b.charCodeAt(i + 3)) >>> 0; return n(16) / (n(20) || 1) || 1 }

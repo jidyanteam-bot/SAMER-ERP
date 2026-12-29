@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds SAM-ERP.apk without Gradle: the complete system with Node.js and its database for phones.
+# Builds SAMER-ERP.apk without Gradle: the complete system with Node.js and its database for phones.
 # Needs: Node 22, JDK 17+, zip, dpkg-deb, Android platform 36 and build-tools 36.
 # Usage: ANDROID_JAR=…/android.jar BUILD_TOOLS=…/build-tools KEYSTORE=key.p12 KEYSTORE_PASSWORD=… packaging/android/build.sh OUTPUT_DIR
 # ABIS="x86_64" builds for an emulator. ENGINE_CACHE keeps the downloaded packages between builds.
@@ -58,5 +58,5 @@ javac -nowarn --release 17 -encoding UTF-8 -classpath "$ANDROID_JAR" -d "$w/clas
 (cd "$w" && zip -q app.apk classes.dex && zip -qr app.apk lib)
 "$BUILD_TOOLS/zipalign" -f -p 4 "$w/app.apk" "$w/aligned.apk"
 "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASSWORD --out "$w/signed.apk" "$w/aligned.apk"
-cp "$w/signed.apk" "$out/${APK_NAME:-SAM-ERP.apk}"
-echo "Built $out/${APK_NAME:-SAM-ERP.apk}; working files are in $w"
+cp "$w/signed.apk" "$out/${APK_NAME:-SAMER-ERP.apk}"
+echo "Built $out/${APK_NAME:-SAMER-ERP.apk}; working files are in $w"

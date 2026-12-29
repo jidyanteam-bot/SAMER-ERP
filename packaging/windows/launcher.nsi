@@ -1,14 +1,14 @@
-; "SAM ERP.exe": runs launcher.mjs without a console window
+; "SAMER ERP.exe": runs launcher.mjs without a console window
 Unicode true
-Name "SAM ERP"
+Name "SAMER ERP"
 OutFile "${OUT}"
 Icon "${ICON}"
 RequestExecutionLevel user
 SilentInstall silent
-VIProductVersion "0.7.1.0"
-VIAddVersionKey ProductName "SAM ERP"
-VIAddVersionKey FileDescription "SAM ERP"
-VIAddVersionKey FileVersion "0.7.1"
+VIProductVersion "0.7.2.0"
+VIAddVersionKey ProductName "SAMER ERP"
+VIAddVersionKey FileDescription "SAMER ERP"
+VIAddVersionKey FileVersion "0.7.2"
 VIAddVersionKey LegalCopyright "Apache-2.0"
 Section
   SetOutPath "$EXEDIR"

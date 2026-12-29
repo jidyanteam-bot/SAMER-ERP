@@ -13,7 +13,7 @@ export async function notify({ sql, user }: Ctx, n: { perm?: string; users?: num
   if (!to.length) return
   await sql`insert into notifications ${sql(to.map((u) => ({ user_id: u.id, ar: n.ar, en: n.en, link: n.link ?? null })))}`
   if ((await setting(sql, 'email_notifications')) && (await setting(sql, 'smtp'))?.host)
-    for (const u of to) await queueMail({ sql, user }, u.email, `SAM ERP — ${n.ar}`, `<p dir="rtl">${esc(n.ar)}</p><p dir="ltr">${esc(n.en)}</p>`)
+    for (const u of to) await queueMail({ sql, user }, u.email, `SAMER ERP — ${n.ar}`, `<p dir="rtl">${esc(n.ar)}</p><p dir="ltr">${esc(n.en)}</p>`)
 }
 
 // ───────────── E-mail ─────────────
@@ -145,7 +145,7 @@ export function commsRoutes(app: FastifyInstance) {
   route(app, { method: 'GET', url: '/emails', perm: 'admin:read', tag, summary: 'Outbox', query: zList }, ({ sql, query }) => list(sql, sql`select id, recipient, subject, status, attempts, error, created_at, sent_at from emails`, query, { search: ['recipient', 'subject'], filters: ['status'] }))
   route(app, { method: 'POST', url: '/emails/test', perm: 'admin:write', tag, summary: 'Send a test message now', body: z.object({ to: z.email().max(200) }) }, async ({ sql, body }) => {
     const { from, mail } = await transport(sql)
-    try { await mail.sendMail({ from, to: body.to, subject: 'SAM ERP', text: 'رسالة تجريبية من SAM ERP. الإعدادات صحيحة.\nTest message: your settings work.' }) }
+    try { await mail.sendMail({ from, to: body.to, subject: 'SAMER ERP', text: 'رسالة تجريبية من SAMER ERP. الإعدادات صحيحة.\nTest message: your settings work.' }) }
     catch (e: any) { fail(`رفض خادم البريد الرسالة: ${e?.message}`, `The mail server refused the message: ${e?.message}`) }
   })
   route(app, { method: 'POST', url: '/emails/:id/retry', perm: 'admin:write', tag, summary: 'Try a failed message again' }, ({ sql, id }) => one(sql, sql`update emails set status = 'queued', attempts = 0, next_at = now() where id = ${id} and status = 'failed' returning id, status`))

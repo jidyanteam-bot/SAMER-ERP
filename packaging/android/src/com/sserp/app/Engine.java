@@ -123,7 +123,7 @@ final class Engine {
     File fresh = new File(c.getFilesDir(), "restore"), old = new File(c.getFilesDir(), "before-restore");
     delete(fresh);
     try { unzip(from, fresh); } catch (Exception e) { delete(fresh); throw e; }
-    if (!new File(fresh, "ready").exists() || !new File(fresh, "database/global/pg_control").exists()) { delete(fresh); throw new IOException(MainActivity.tr("الملف ليس نسخة احتياطية من SAM ERP", "The file is not a SAM ERP backup")); }
+    if (!new File(fresh, "ready").exists() || !new File(fresh, "database/global/pg_control").exists()) { delete(fresh); throw new IOException(MainActivity.tr("الملف ليس نسخة احتياطية من SAMER ERP", "The file is not a SAMER ERP backup")); }
     delete(old);
     if (data(c).exists() && !data(c).renameTo(old)) throw new IOException("cannot replace");
     if (!fresh.renameTo(data(c))) { old.renameTo(data(c)); throw new IOException("cannot replace"); }
