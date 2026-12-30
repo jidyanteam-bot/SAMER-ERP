@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-450 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+452 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -61,6 +61,8 @@
 | `VT03N` | عرض أي فاتورة شحن | Display any shipping bill |
 | `VT70` | قائمة كل فواتير الشحن | List of all shipping bills |
 | `ZLRQ` | ورقة طلبات التحميل لكل الخطوط | Load request sheet for all routes |
+| `ZVSUPL` | استيراد فواتير الشحن من إكسل | Import shipping bills from Excel |
+| `ZVSTMPL` | تنزيل قالب إكسل لفواتير الشحن | Download the Excel template of shipping bills |
 | `ZLOUT` | تحميل الشاحنة | Load out |
 | `ZVSRETURN` | مرتجع وتالف مبيعات الشاحنات آخر اليوم | Van sales return: return and damage at the end of the day |
 | `ZLIN` | استلام عائد شاحنة واحدة | Load in for one bill |

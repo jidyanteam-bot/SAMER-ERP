@@ -82,7 +82,8 @@ async function stock(c: Ctx, b: Row, errors: Row[], done: (n: number) => void) {
   done(lines.length)
 }
 
-function explain(e: any): { ar: string; en: string } {
+/** A refusal as words for the row it belongs to; anything else is a fault and goes on. */
+export function explain(e: any): { ar: string; en: string } {
   if (e instanceof AppError) return { ar: e.ar, en: e.message }
   if (e?.name === 'ZodError' || e?.issues) return explainInput(e.issues)
   if (e?.code === '23505') return explainKey(e, '23505')

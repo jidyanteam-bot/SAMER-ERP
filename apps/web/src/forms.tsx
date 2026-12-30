@@ -81,7 +81,8 @@ const rfqSpec = (r: Row): Spec[] => (r.suppliers.length ? r.suppliers : [{}]).ma
 }))
 /** The form drivers sign, always in English: boxes for what comes back stay empty until something is recorded. */
 const day = (d: string) => `${d.slice(8)}/${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(d.slice(5, 7)) - 1]}/${d.slice(0, 4)}`
-const SHORT: Record<string, string> = { carton: 'CTN', pcs: 'PCS', piece: 'PCS' }, unit = (s: string) => { const e = english(s ?? ''); return SHORT[e.toLowerCase()] ?? e.toUpperCase() }
+const SHORT: Record<string, string> = { carton: 'CTN', pcs: 'PCS', piece: 'PCS' }
+export const unit = (s: string) => { const e = english(s ?? ''); return SHORT[e.toLowerCase()] ?? e.toUpperCase() }
 export const shippingSpec = (b: Row, final?: boolean): Spec => inLang('en', () => {
   const load = (l: Row) => (b.status === 'draft' ? Number(l.request_qty) + Number(l.carry_qty) : Number(l.load_qty)), lines: Row[] = b.lines.map((l: Row) => ({ ...l, load: load(l), uom: unit(l.uom), uom_en: null })).filter((l: Row) => l.load > 0)
   const sum = total(lines, 'load') + b.crates_out, row = (cells: string[]) => ({ cells, n: cells.map((x, i) => (i > 1 && x && Number.isFinite(Number(x)) ? Number(x) : null)) })

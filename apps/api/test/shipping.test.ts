@@ -176,3 +176,43 @@ test('crates that come later, and the reports', async () => {
   const buyer = await user(app, admin, 'purch', 'HR officer')
   await buyer.fails(403, 'GET', '/ship-bills')
 })
+
+test('bills from a workbook: tried first, kept only when every sheet is right, and never posted twice', async () => {
+  const D1 = '2026-04-20', cell = (code: string, more: Record<string, string> = {}, row = 15) => ({ row, code, ...more })
+  const juiceIn = await at(juice, m.wh), file = (over: Record<string, unknown> = {}) => ({ sheet: 'R1', route: 'r1', date: D1, salesperson: 'Omar', checker: 'Sami', note: 'With care', crates_out: '4', lines: [cell('j', { load: '30', free: '2' })], ...over })
+  const send = (bills: unknown[], more: Record<string, unknown> = {}) => store.post('/shipping/import', { trial: false, bills, ...more })
+  const tried = await send([file(), file({ sheet: 'EA', route: 'EA' })], { trial: true })
+  assert.deepEqual([tried.saved, tried.errors, tried.bills.map((b: any) => [b.route, b.done, b.number, b.status])], [false, [], [['R1', ['create'], null, 'draft'], ['EA', ['create'], null, 'draft']]])
+  assert.equal((await store.get(`/ship-bills?date=${D1}`)).total, 0, 'a trial keeps nothing')
+
+  // one wrong sheet holds back the whole file, and every mistake is named with its row
+  const wrong = await send([file(), file({ sheet: 'B', route: 'R2', lines: [cell('NO-SUCH', { load: '5' }, 16), cell('J', { load: 'x' }, 17), cell('', { load: '3' }, 18)] }), file({ sheet: 'C', route: 'ZZ' }), file({ sheet: 'D', route: 'R1' }), file({ sheet: 'E', route: 'R2', lines: [cell('J', { load: '5', return: '6' })] })])
+  assert.equal(wrong.saved, false)
+  assert.deepEqual(wrong.errors.map((e: any) => [e.sheet, e.row]), [['B', 16], ['B', 17], ['B', 18], ['C', 0], ['D', 0], ['E', 0]])
+  assert.equal((await store.get(`/ship-bills?date=${D1}`)).total, 0)
+
+  const made = await send([file()]), id = made.bills[0].id, b = await store.get(`/ship-bills/${id}`)
+  assert.deepEqual([made.saved, b.status, b.crates_out, b.salesperson, b.checker, b.note, b.driver, Number(b.lines[0].request_qty), Number(b.lines[0].free_qty)], [true, 'draft', 4, 'Omar', 'Sami', 'With care', 'سائق', 30, 2])
+  assert.deepEqual((await send([file({ number: b.number })])).bills[0].done, [], 'the same file again changes nothing')
+  assert.deepEqual((await send([file({ driver: 'Ali' })])).bills[0].done, ['change'])
+  assert.deepEqual((await send([file()], { load: true })).bills[0].done, ['load'])
+  assert.equal(await at(juice, m.wh), juiceIn - 30)
+
+  // the figures are totals: what is recorded already is not recorded again
+  const home = file({ crates_back: '3', lines: [cell('J', { load: '30', return: '5', damage: '1' })] })
+  assert.deepEqual((await send([home])).bills[0].done, ['back']); assert.deepEqual((await send([home])).bills[0].done, [])
+  assert.deepEqual((await send([file({ lines: [cell('J', { load: '30', return: '7', damage: '1' })] })])).bills[0].done, ['back'])
+  const now = await store.get(`/ship-bills/${id}`); assert.deepEqual([now.crates_back, Number(now.lines[0].return_qty), Number(now.lines[0].damage_qty), now.docs.length], [3, 7, 1, 4])
+  assert.equal(now.docs.at(-1).date, D1, 'a daily route comes back on its own day')
+  assert.match((await send([file({ lines: [cell('J', { load: '30', return: '6' })] })])).errors[0].en, /already recorded as returned/)
+  assert.match((await send([file({ lines: [cell('J', { load: '31' })] })])).errors[0].en, /the file says 31 loaded, the bill 30/)
+  assert.match((await send([file({ number: 'DD/1-1' })])).errors[0].en, /no bill DD\/1-1/)
+
+  // everything in one go, with batches; a second trip is written R1/2 as on the bill
+  const rest = await lotsAt(m.wh), lot = Object.keys(rest).find((k) => k === 'LATE')!, all = await send([file({ route: 'R1/2', lines: [cell('Y', { load: '24', return: '4', perished: '1', batch: `${lot}=24` })] })])
+  assert.deepEqual(all.errors, []); assert.deepEqual([all.bills[0].done, all.bills[0].trip], [['create', 'load', 'back'], 2])
+  assert.deepEqual([await store.get('/shipping/template?date=2026-04-20').then((d: any) => d.routes.find((r: any) => r.code === 'R1').bill.id)], [id])
+  assert.match(await sales.fails(403, 'POST', '/shipping/import', { trial: false, load: true, bills: [file({ trip: '3' })] }), /./)
+  assert.equal((await sales.post('/shipping/import', { trial: false, bills: [file({ trip: '3' })] })).saved, true, 'sales may request but not load')
+  await assertIntegrity(admin)
+})

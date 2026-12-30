@@ -1,11 +1,21 @@
 /** Reads the first sheet of an Excel workbook, or a CSV file, into rows of text. Nothing is sent anywhere: the file is opened in the browser. */
 export async function readSheet(name: string, data: ArrayBuffer): Promise<string[][]> {
   const b = new Uint8Array(data)
-  if (b[0] === 0x50 && b[1] === 0x4b) return readXlsx(b)
+  if (b[0] === 0x50 && b[1] === 0x4b) return (await readXlsx(b, true))[0]!.rows.map((x) => x.cells)
+  if (b[0] === 0xd0 && b[1] === 0xcf && !/\.xls$/i.test(name)) throw new Error('locked') // an encrypted workbook is no zip
   if (/\.xls$/i.test(name)) throw new Error('old-xls')
   let text: string
   try { text = new TextDecoder(b[0] === 0xff && b[1] === 0xfe ? 'utf-16le' : 'utf-8', { fatal: true }).decode(b) } catch { text = new TextDecoder('windows-1256').decode(b) } // what older Arabic Excel saves
   return parseCsv(text)
+}
+
+/** One sheet of a workbook; `n` is the number of a row as Excel shows it. */
+export type Page = { name: string; rows: { n: number; cells: string[] }[] }
+/** Every sheet of a workbook. */
+export async function readBook(name: string, data: ArrayBuffer): Promise<Page[]> {
+  const b = new Uint8Array(data)
+  if (b[0] === 0x50 && b[1] === 0x4b) return readXlsx(b, false)
+  return [{ name, rows: (await readSheet(name, data)).map((cells, i) => ({ n: i + 1, cells })) }]
 }
 
 export function parseCsv(text: string): string[][] {
@@ -44,31 +54,36 @@ async function unzip(b: Uint8Array): Promise<(name: string) => Promise<string | 
     return new Blob(parts as BlobPart[]).text()
   }
 }
-async function readXlsx(b: Uint8Array): Promise<string[][]> {
+async function readXlsx(b: Uint8Array, firstOnly: boolean): Promise<Page[]> {
   const file = await unzip(b), xml = async (name: string) => { const s = await file(name); return s === undefined ? null : new DOMParser().parseFromString(s, 'application/xml') }
   const all = (n: Document | Element, tag: string) => [...n.getElementsByTagNameNS('*', tag)]
   const book = await xml('xl/workbook.xml'), rels = await xml('xl/_rels/workbook.xml.rels')
   if (!book) throw new Error('not-xlsx')
-  const id = [...all(book, 'sheet')[0]!.attributes].find((a) => a.localName === 'id' && a.name !== 'sheetId')?.value, target = rels && all(rels, 'Relationship').find((r) => r.getAttribute('Id') === id)?.getAttribute('Target')
-  const sheet = await xml(target ? (target.startsWith('/') ? target.slice(1) : `xl/${target}`) : 'xl/worksheets/sheet1.xml')
-  if (!sheet) throw new Error('not-xlsx')
   const said = (n: Element) => all(n, 't').filter((x) => x.parentElement?.localName !== 'rPh').map((x) => x.textContent).join('')
   const strings = await xml('xl/sharedStrings.xml').then((d) => (d ? all(d, 'si').map(said) : []))
   const shift = ['1', 'true'].includes(all(book, 'workbookPr')[0]?.getAttribute('date1904') ?? '') ? 1462 : 0
   // a cell is a date when its style says so
   const styles = await xml('xl/styles.xml'), codes = new Map(styles ? all(styles, 'numFmt').map((n) => [n.getAttribute('numFmtId'), n.getAttribute('formatCode') ?? '']) : [])
   const xfs = styles ? all(styles, 'cellXfs').flatMap((x) => all(x, 'xf')) : [], dated = xfs.map((x) => { const f = x.getAttribute('numFmtId') ?? '0', n = Number(f), c = (codes.get(f) ?? '').replace(/"[^"]*"|\[[^\]]*\]|\\./g, ''); return (n >= 14 && n <= 22) || (n >= 27 && n <= 36) || (n >= 50 && n <= 58) || /[yd]/i.test(c) })
-  const rows: string[][] = []
-  for (const r of all(sheet, 'row')) {
-    const row: string[] = []
-    for (const c of all(r, 'c')) {
-      const col = [...(c.getAttribute('r') ?? '').replace(/\d/g, '')].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1, type = c.getAttribute('t'), v = all(c, 'v')[0]?.textContent ?? ''
-      row[col < 0 ? row.length : col] = type === 's' ? strings[Number(v)] ?? '' : type === 'inlineStr' ? said(c) : type === 'e' ? '' : type === 'b' ? (v === '1' ? 'true' : 'false') : !type || type === 'n' ? (v && dated[Number(c.getAttribute('s') ?? -1)] ? fromSerial(Number(v) + shift) : plainNumber(v)) : v
+  const pages: Page[] = []
+  for (const x of all(book, 'sheet').slice(0, firstOnly ? 1 : 200)) {
+    const id = [...x.attributes].find((a) => a.localName === 'id' && a.name !== 'sheetId')?.value, target = rels && all(rels, 'Relationship').find((r) => r.getAttribute('Id') === id)?.getAttribute('Target')
+    const sheet = await xml(target ? (target.startsWith('/') ? target.slice(1) : `xl/${target}`) : 'xl/worksheets/sheet1.xml')
+    if (!sheet) { if (firstOnly) throw new Error('not-xlsx'); continue } // a chart has a tab of its own but no cells
+    const rows: Page['rows'] = []
+    for (const [i, r] of all(sheet, 'row').entries()) {
+      const row: string[] = []
+      for (const c of all(r, 'c')) {
+        const col = [...(c.getAttribute('r') ?? '').replace(/\d/g, '')].reduce((n, x) => n * 26 + x.charCodeAt(0) - 64, 0) - 1, type = c.getAttribute('t'), v = all(c, 'v')[0]?.textContent ?? ''
+        row[col < 0 ? row.length : col] = type === 's' ? strings[Number(v)] ?? '' : type === 'inlineStr' ? said(c) : type === 'e' ? '' : type === 'b' ? (v === '1' ? 'true' : 'false') : !type || type === 'n' ? (v && dated[Number(c.getAttribute('s') ?? -1)] ? fromSerial(Number(v) + shift) : plainNumber(v)) : v
+      }
+      const full = Array.from(row, (x) => x ?? '')
+      if (full.some((x) => x.trim())) rows.push({ n: Number(r.getAttribute('r')) || i + 1, cells: full })
     }
-    const full = Array.from(row, (x) => x ?? '')
-    if (full.some((x) => x.trim())) rows.push(full)
+    pages.push({ name: x.getAttribute('name') ?? '', rows })
   }
-  return rows
+  if (!pages.length) throw new Error('not-xlsx')
+  return pages
 }
 export const fromSerial = (n: number) => new Date(Math.round((Math.floor(n) - 25569) * 864e5)).toISOString().slice(0, 10)
 /** Excel stores 0.1+0.2 with all its digits and long codes as 9.66E+11. */
@@ -83,11 +98,13 @@ export function tidy(raw: string, type?: 'date' | 'number'): string {
   const d = digits(s)
   if (type === 'number') return d.replace(/[,٬\s\u00a0]|ر\.?س\.?|ج\.?س\.?|SAR|SDG|USD|\$/gi, '').replace('٫', '.')
   if (/^\d{5}(\.\d+)?$/.test(d)) return fromSerial(Number(d))
+  const named = /^(\d{1,2})[/ .-]([a-z]{3})[a-z]*[/ .-](\d{4})$/i.exec(d), month = named ? ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'].indexOf(named[2]!.toLowerCase()) + 1 : 0 // 30/Dec/2026, as on the shipping bill
+  if (month) return `${named![3]}-${String(month).padStart(2, '0')}-${named![1]!.padStart(2, '0')}`
   const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(d), y = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:[T ].*)?$/.exec(d)
   if (m) return `${m[3]}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`
   return y ? `${y[1]}-${y[2]!.padStart(2, '0')}-${y[3]!.padStart(2, '0')}` : d
 }
-const plain = (s: string) => s.toLowerCase().replace(/[\u064b-\u0652ـ*:]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\s_.()/-]+/g, ' ').trim()
+export const plain = (s: string) => s.toLowerCase().replace(/[\u064b-\u0652ـ*:]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').replace(/[\s_.()/-]+/g, ' ').trim()
 /** Which column of the file is which field, by its heading in either language; each is used once. */
 export function match(head: string[], cols: Column[]): (string | '')[] {
   const free = new Set(cols.map((c) => c.key)), names = cols.map((c) => [c.key, [c.key, ...c.label, ...(c.also ?? [])].map(plain)] as const)
