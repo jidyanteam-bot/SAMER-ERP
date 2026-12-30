@@ -39,8 +39,8 @@ function styleBook() {
 }
 
 function sheetXml(s: Sheet, look: (s: Style | Look) => number, drawn: boolean): string {
-  const cell = (c: XCell, r: number, i: number) => {
-    const o = c !== null && typeof c === 'object' ? c : { v: c, s: (typeof c === 'number' ? 'qty' : 'text') as Style }, at = `${colName(i)}${r + 1}`, st = ` s="${look(o.s)}"`
+  const cell = (c: XCell, r: number, i: number) => { // Excel shows 24 as "24." in a format that has room for decimals, so whole numbers get their own
+    const o = c !== null && typeof c === 'object' ? c : { v: c, s: (typeof c === 'number' ? 'qty' : 'text') as Style }, at = `${colName(i)}${r + 1}`, st = ` s="${look((o.s === 'qty' || o.s === 'pct') && Number.isInteger(o.v) ? 'int' : o.s)}"`
     if ('f' in o && o.f) return typeof o.v === 'number' ? `<c r="${at}"${st}><f>${esc(o.f)}</f><v>${o.v}</v></c>` : `<c r="${at}"${st} t="str"><f>${esc(o.f)}</f><v>${esc(String(o.v ?? ''))}</v></c>`
     if (o.v === null || o.v === '') return o.s === 'text' ? '' : `<c r="${at}"${st}/>`
     return typeof o.v === 'number' && Number.isFinite(o.v) ? `<c r="${at}"${st}><v>${o.v}</v></c>` : `<c r="${at}"${st} t="inlineStr"><is><t xml:space="preserve">${esc(String(o.v))}</t></is></c>`

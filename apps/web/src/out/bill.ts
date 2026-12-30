@@ -104,7 +104,7 @@ export function billSheet(p: Paper & { bill: Bill }, ratio = 1, fill?: Fill): Sh
   add(Z * (two ? 2.6 : 1.5), b.heads.map((h, i) => say(h, { size: Z - 1.5, align: i > 1 ? 'center' : 'left', ...(two && { wrap: true }) })))
   add(Z * 1.5, COLS.map((_, i) => say(i === 1 ? b.under[0] : i === 2 ? b.under[1] : null, { size: Z - 1.5, edge: 'b', ...(i > 1 && { align: 'center', shrink: true }) })))
 
-  const noted = fill ? { ...b, note: ' ' } : b, h = itemHeight(842 - M - 14 - M - heights.reduce((a, x) => a + x, 0) - under(noted, Z, 1) - 14, b.rows.length, 1), size = Math.min(Z, Math.floor(h * 0.56 * 2) / 2), from = rows.length + 1, number = '#,##0.####', quiet = '#,##0.####;-#,##0.####;'
+  const noted = fill ? { ...b, note: ' ' } : b, h = itemHeight(842 - M - 14 - M - heights.reduce((a, x) => a + x, 0) - under(noted, Z, 1) - 14, b.rows.length, 1), size = Math.min(Z, Math.floor(h * 0.56 * 2) / 2), from = rows.length + 1, number = 'General', quiet = 'General;-General;'
   for (const [y, r] of b.rows.entries()) {
     const no = rows.length + 1, crates = r.cells[0] === 'CRATES', open = !!fill && !crates, look = (n: string) => `IFERROR(VLOOKUP($A${no},${fill!.lists.sheet}!$A$2:$C$${fill!.lists.items + 1},${n},FALSE),"")`
     add(h, r.cells.map((s, i): XCell => {
