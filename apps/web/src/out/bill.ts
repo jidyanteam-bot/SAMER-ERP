@@ -23,7 +23,7 @@ export function billLayout(p: Paper & { bill: Bill }, W: number, H: number, m: M
   // the frame above: logo, title, who, where and when
   const top = y, logo = p.logo ? 34 * k : 0
   if (p.logo) { const lw = Math.min(150 * k, logo * ratio); ops.push({ k: 'mark', page, x: M + (inner - lw) / 2, y: y + 4, w: lw, h: logo }); y += logo + 8 }
-  else if (p.company?.name) { text(p.company.name, 0, inner, y + 5, z + 2, { align: 'center' }); y += 20 * k }
+  else if (p.company?.name && !/[\u0600-\u06ff]/.test(p.company.name)) { text(p.company.name, 0, inner, y + 5, z + 2, { align: 'center' }); y += 20 * k }
   rect(0, y, inner, 0.8); y += 3
   const [ar, en] = b.title, gap = 5, la = m(ar, z + 0.5, true), dash = m('-', z, true), le = m(en, z + 0.5, true), from = (inner - la - le - dash - 2 * gap) / 2
   text(ar, from, la + 1, y, z + 0.5); text('-', from + la + gap, dash + 1, y, z + 0.5); text(en, from + la + dash + 2 * gap, le + 1, y, z + 0.5)
@@ -68,7 +68,7 @@ export function billLayout(p: Paper & { bill: Bill }, W: number, H: number, m: M
 export function billSheet(p: Paper & { bill: Bill }): Sheet {
   const b = p.bill, rows: XCell[][] = [], merge: Sheet['merge'] = [], e = null
   const wide = (s: string, style: 'middle' | 'band') => { merge.push([rows.length, 7]); rows.push([{ v: s, s: style }, ...Array.from({ length: 6 }, () => ({ v: null, s: style }))]) }
-  if (p.company?.name) wide(p.company.name, 'middle')
+  if (p.company?.name && !/[\u0600-\u06ff]/.test(p.company.name)) wide(p.company.name, 'middle')
   wide(b.title.join(' - '), 'middle')
   for (let i = 0; i < Math.max(b.left.length, b.right.length); i++) { const l = b.left[i], r = b.right[i]; merge.push([rows.length, 7, 5]); rows.push([{ v: l?.[0] ?? null, s: 'far' }, { v: l?.[1] ?? null, s: 'strong' }, { v: i ? null : b.mid, s: 'middle' }, e, { v: r?.[0] ?? null, s: 'far' }, { v: r?.[1] ?? null, s: r?.[2] ? 'red' : 'strong' }, e]) }
   wide('', 'band'); rows.push([])

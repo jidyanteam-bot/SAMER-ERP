@@ -142,15 +142,15 @@ export function OutputDialog({ code, title, build, name, csv, onClose }: { code:
   const o: Options = { lang: (['ar', 'en'].includes(print.lang) ? print.lang : lang) as Lang, paper: print.paper ?? 'A4', turn: '', prices: true, signs: print.signatures ?? true, logo: print.logo ?? true, terms: true, mark: true, ...own, copies }
   const change = (p: Partial<Options>) => { const n = { ...own, ...p }; setOwn(n); try { localStorage.setItem(key(code), JSON.stringify(n)) } catch { /* private window */ } }
   useEffect(() => { fonts().then(() => setLoaded(true), setErr) }, [])
-  const specs = useMemo(() => inLang(o.lang, build), [o.lang, build]), first = specs[0], one = specs.length === 1 && first?.doc
+  const specs = useMemo(() => inLang(o.lang, build), [o.lang, build]), first = specs[0], one = specs.length === 1 && first?.doc, tongue: Lang = first?.bill ? 'en' : o.lang // a shipping bill is in English, whatever the screen is in
   const { data: past } = useApi<Row>(one ? `/outputs?doc_type=${one[0]}&doc_id=${one[1]}` : null)
-  const papers = useMemo(() => inLang(o.lang, () => specs.flatMap((s) => Array.from({ length: s.plain ? 1 : copies }, (_, i) => {
+  const papers = useMemo(() => inLang(tongue, () => specs.flatMap((s) => Array.from({ length: s.plain ? 1 : copies }, (_, i) => {
     const again = Number(past?.times ?? 0), stamp = s.status === 'draft' ? t(['مسودة', 'DRAFT']) : s.status === 'cancelled' || s.status === 'void' ? t(['ملغى', 'CANCELLED']) : !o.mark || s.plain ? undefined : again || i ? `${t(['نسخة', 'COPY'])} ${again + i}` : copies > 1 ? t(['الأصل', 'ORIGINAL']) : undefined
-    return toPaper(s, o, code, company, print, stamp)
+    return toPaper(s, { ...o, lang: tongue }, code, company, print, s.bill && o.paper !== '80mm' ? undefined : stamp)
   }))), [specs, JSON.stringify(o), company, print, past?.times])
   const sheets = useMemo(() => (loaded ? papers.map((p) => ({ p, ...layout(p, o.paper, o.turn ? o.turn === 'landscape' : !!p.landscape, measure) })) : []), [papers, loaded, o.paper, o.turn])
   const pages = sheets.flatMap((s, i) => Array.from({ length: s.pages }, (_, n) => ({ k: `${i}-${n}`, ops: s.ops.filter((x) => x.page === n), size: s.size, rtl: fromRight(s.p, o.paper), image: s.p.image })))
-  const log = (format: string) => { for (const s of specs) if (s.doc) void api('/outputs', 'POST', { output: code, doc_type: s.doc[0], doc_id: s.doc[1], number: s.number, format, copies, lang: o.lang }).catch(() => {}) }
+  const log = (format: string) => { for (const s of specs) if (s.doc) void api('/outputs', 'POST', { output: code, doc_type: s.doc[0], doc_id: s.doc[1], number: s.number, format, copies, lang: tongue }).catch(() => {}) }
   const go = async (what: string, fn: () => Promise<unknown>) => { setBusy(what); setErr(undefined); try { await fn() } catch (e) { if ((e as Error).name !== 'AbortError') setErr(e) } finally { setBusy('') } }
   const file = fileName(specs.length === 1 && first?.number ? first.number : `${name}-${today()}`)
   const pdf = async () => { const f = await fonts(), { toPdf } = await import('./out/pdf.ts'); return new Blob([await toPdf(papers, o.paper, o.turn ? o.turn === 'landscape' : null, f, qrBits) as BlobPart], { type: 'application/pdf' }) }
@@ -169,7 +169,7 @@ export function OutputDialog({ code, title, build, name, csv, onClose }: { code:
       <Alert error={err} />
       <div className="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-5">
         <div className="grid grid-cols-2 md:grid-cols-1 gap-3 content-start">
-          <Choice label={['اللغة', 'Language']} value={o.lang} set={(v) => change({ lang: v as Lang })} options={[['ar', 'العربية'], ['en', 'English']]} />
+          {!first?.bill && <Choice label={['اللغة', 'Language']} value={o.lang} set={(v) => change({ lang: v as Lang })} options={[['ar', 'العربية'], ['en', 'English']]} />}
           <Choice label={['الورق', 'Paper']} value={o.paper} set={(v) => change({ paper: v })} options={Object.keys(SIZES).map((k) => [k, k === '80mm' ? t(['إيصال 80 مم', 'Receipt 80 mm']) : k])} />
           <Choice label={['الاتجاه', 'Orientation']} value={o.turn} set={(v) => change({ turn: v as Options['turn'] })} options={[['', t(['تلقائي', 'Automatic'])], ['portrait', t(['طولي', 'Portrait'])], ['landscape', t(['عرضي', 'Landscape'])]]} />
           {!first?.plain && <Choice label={['عدد النسخ', 'Copies']} value={copies} set={(v) => setCopies(Number(v))} options={[1, 2, 3, 4, 5].map((n) => [String(n), String(n)])} />}

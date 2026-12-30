@@ -1,7 +1,7 @@
-import { ArrowUpFromLine, PackageCheck, Pencil, Save, Truck, Undo2 } from 'lucide-react'
+import { ArrowUpFromLine, PackageCheck, Pencil, Printer, Save, Truck, Undo2 } from 'lucide-react'
 import { useState, type ClipboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { PrintDoc } from '../forms.tsx'
+import { DocPrint, PrintDoc } from '../forms.tsx'
 import { ENUM, money, nameOf, qty, query, t, today, useApi, useCan, useLookups, useSend, whole, type Label, type Row } from '../lib.tsx'
 import { listSpec, Output } from '../output.tsx'
 import { billFields } from '../resources.tsx'
@@ -24,9 +24,9 @@ const ONE: [string, What][] = [['Record return', 'return'], ['Record damage', 'd
 const NAME: Record<What, Label> = { load: ['تحميل', 'Load'], return: ['مرتجع', 'Return'], damage: ['تالف', 'Damage'], perished: ['منتهي الصلاحية', 'Perished'] }
 
 /** Goods onto the truck, or off it again: one screen, a column for each of the kinds asked for. */
-function Goods({ b, kinds, onClose }: { b: Row; kinds: What[]; onClose: () => void }) {
+function Goods({ b, kinds, onClose, day }: { b: Row; kinds: What[]; onClose: () => void; day?: string }) { // day: part of the end-of-day screen, not a window
   const load = kinds[0] === 'load', first = b.status === 'draft', crated = b.crates_out - b.crates_back - b.crates_damaged
-  const [v, setV] = useState<Row>(() => Object.fromEntries(load && first ? b.lines.map((l: Row) => [`${l.product_id}/load`, String(n(l.request_qty) + n(l.carry_qty))]) : [])), [head, setHead] = useState<Row>({ date: today() > b.date && !load ? today() : b.date, crates_out: b.crates_out || '', crates_back: '', crates_damaged: '', note: '' }), [extra, setExtra] = useState<Row[]>([]), [add, setAdd] = useState<Row>({ product_id: null })
+  const [v, setV] = useState<Row>(() => Object.fromEntries(load && first ? b.lines.map((l: Row) => [`${l.product_id}/load`, String(n(l.request_qty) + n(l.carry_qty))]) : [])), [head, setHead] = useState<Row>({ date: day ?? (today() > b.date && !load ? today() : b.date), crates_out: b.crates_out || '', crates_back: '', crates_damaged: '', note: '' }), [extra, setExtra] = useState<Row[]>([]), [add, setAdd] = useState<Row>({ product_id: null })
   const look = useLookups(), send = useSend(onClose), { data: batches } = useApi<Row[]>(!load && b.lines.some((l: Row) => l.track_lots) ? `/ship-bills/${b.id}/batches` : null)
   const lines: Row[] = [...(load ? b.lines : b.lines.filter((l: Row) => n(l.net_qty) > 0)), ...extra], traced = lines.some((l) => l.track_lots || l.track_serials), at = (l: Row, k: string) => v[`${l.product_id}/${k}`] ?? ''
   const put = (l: Row, k: string, x: string) => setV((s) => ({ ...s, [`${l.product_id}/${k}`]: x })), spare = (l: Row) => n(l.net_qty) - kinds.reduce((a, k) => a + n(at(l, k)), 0)
@@ -37,8 +37,7 @@ function Goods({ b, kinds, onClose }: { b: Row; kinds: What[]; onClose: () => vo
       : { path: `/ship-bills/${b.id}/back`, body: { date: head.date, note: head.note || null, crates_back: head.crates_back || 0, crates_damaged: head.crates_damaged || 0, lines: some.map((l) => ({ product_id: l.product_id, ...Object.fromEntries(kinds.map((k) => [k, at(l, k) || '0'])), pick: Object.fromEntries(kinds.map((k) => [k, codes(at(l, `${k}#`), l, n(at(l, k)))])) })) } })
   }
   const title: Label = load ? ['تحميل الشاحنة', 'Load out'] : kinds.length > 1 ? ['استلام العائد', 'Load in'] : NAME[kinds[0]!], box = (key: string, label: Label, type = 'number') => <label className="block"><span className="text-mute">{t(label)}</span><input className={`field mt-1 ${type === 'number' ? 'num text-end' : ''}`} type={type} min={0} value={head[key]} onChange={(e) => setHead({ ...head, [key]: e.target.value })} /></label>
-  return (
-    <Modal wide title={`${t(title)} · ${b.number}`} onClose={onClose}>
+  const form = (
       <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); go() }}>
         <div className="grid sm:grid-cols-4 gap-3">{box('date', ['التاريخ', 'Date'], 'date')}{load ? box('crates_out', ['الصناديق الخارجة', 'Crates out']) : crated > 0 && <>{box('crates_back', [`صناديق عادت (من ${crated})`, `Crates back (of ${crated})`])}{box('crates_damaged', ['صناديق تالفة أو مفقودة', 'Damaged or lost crates'])}</>}{!load && box('note', ['ملاحظات', 'Notes'], 'text')}</div>
         {!load && <div className="flex flex-wrap gap-2">{kinds.map((k) => <button key={k} type="button" className="btn" onClick={() => setV((s) => ({ ...s, ...Object.fromEntries(lines.map((l) => [`${l.product_id}/${k}`, String(n(at(l, k)) + Math.max(0, spare(l)))])) }))}>{t(k === 'return' ? ['الباقي كله مرتجع', 'All the rest is returned'] : k === 'damage' ? ['الباقي كله تالف', 'All the rest is damaged'] : ['الباقي كله منتهٍ', 'All the rest has perished'])}</button>)}</div>}
@@ -51,8 +50,8 @@ function Goods({ b, kinds, onClose }: { b: Row; kinds: What[]; onClose: () => vo
         {load && !first && <div className="max-w-md"><Input f={{ key: 'product_id', label: ['إضافة صنف آخر', 'Add another item'], type: 'select', options: (x) => x.products.filter((p) => p.type !== 'service' && !lines.some((l) => l.product_id === p.id)) }} form={add} set={(p) => { const x = look?.products?.find((y) => y.id === p.product_id); if (x) setExtra([...extra, { product_id: x.id, sku: x.sku, product: x.name, product_en: x.name_en, uom: x.uom, track_lots: x.track_lots, track_serials: x.track_serials }]); setAdd({ product_id: null }) }} /><p className="text-mute text-xs mt-1">{t(['أضف صنفاً لم يُطلب', 'Add an item that was not requested'])}</p></div>}
         <Alert error={send.error} /><button className="btn btn-main" disabled={send.isPending}><Save size={15} />{t(title)}</button>
       </form>
-    </Modal>
   )
+  return day ? form : <Modal wide title={`${t(title)} · ${b.number}`} onClose={onClose}>{form}</Modal>
 }
 
 /** Closing the trip: what did not come back was sold to the customer of the route, or has arrived at our site in the state. */
@@ -177,4 +176,75 @@ export function DayTotal() {
   return <><Title sub={t(['أصناف اليوم حسب الخطوط في ورقة واحدة.', 'The items of the day by route on one sheet.'])} actions={rows.length > 0 && <Output code="ZLDT" title={title} build={() => listSpec(title, cols, rows, [...meta(f, ['date']), [['القياس', 'Measure'], t(name)]], foot)} />}>{t(title)} · {t(name)}</Title>
     <section className="card"><Choices f={f} set={set} keys={['date']} /><div className="flex flex-wrap gap-2 p-3 border-b border-line">{measures.map(([x, l]) => <button key={x} type="button" className="pill" aria-pressed={k === x} onClick={() => setK(x)}>{t(l)}</button>)}</div>
       {bills.length > 0 && <p className="px-4 pt-3 text-mute">{t(['الصناديق', 'Crates'])}: {t(['خرجت', 'out'])} <b className="num">{whole(sums(bills, ['crates_out']).crates_out)}</b> · {t(['عادت', 'back'])} <b className="num">{whole(sums(bills, ['crates_back']).crates_back)}</b></p>}<Alert error={error} />{data ? <Table rows={rows} cols={cols} foot={foot} /> : !error && <Loading />}</section></>
+}
+
+export const VanWarehouse = () => <Report code="ZVANSALES_WH" title={['تقرير المستودع لمبيعات الشاحنات', 'Van sales warehouse report']} sub={['ما خرج من كل مستودع إلى الشاحنات وما عاد إليه، وما بقي عليها وما طُلب ولم يُحمّل.', 'What every warehouse gave to trucks and got back, what is still on them and what is requested but not loaded.']} keys={['from', 'to', 'route']} url={(f) => `/shipping/warehouse${span(f)}`} top={tiles} sum={[...MOVED, 'on_truck', 'open', 'on_hand']} cols={() => [{ key: 'warehouse', label: ['المستودع', 'Warehouse'] }, SKU, ITEM, UOM, i('trips', 'الرحلات', 'Trips'), ...moved, q('on_truck', 'على الشاحنات الآن', 'On trucks now'), q('open', 'مطلوب لم يُحمّل', 'Requested, not loaded'), q('on_hand', 'رصيد المستودع', 'In the warehouse')]} />
+
+/** Opens one step of a bill from a list, without leaving it. */
+function Step({ id, what, onClose }: { id: number; what: What[] | 'settle'; onClose: () => void }) {
+  const { data, error } = useApi(`/ship-bills/${id}`)
+  if (!data) return error ? <Modal title={t(['فاتورة شحن', 'Shipping bill'])} onClose={onClose}><Alert error={error} /></Modal> : null
+  return what === 'settle' ? <Settle b={data} onClose={onClose} /> : <Goods b={data} kinds={what} onClose={onClose} />
+}
+const OPEN: Col = { key: 'number', label: ['الفاتورة', 'Bill'], render: (r) => (r.number ? <Link className={link} to={`/shipping/${r.id}`}>{r.number}</Link> : '—'), text: (r) => r.number }, STATE: Col = { key: 'status', label: ['الحالة', 'Status'], render: (r) => (r.status ? <Badge s={r.status} /> : <span className="text-mute">{t(['بلا فاتورة', 'No bill yet'])}</span>) }
+/** Every truck of the day and the next step for it: request, load out, take back, settle, print. */
+export function Cockpit() {
+  const [f, set] = useSpan(), can = useCan(), store = can('inventory:write'), sell = can('sales:write'), [print, setPaper] = useState<Row | null>(null), [step, setStep] = useState<{ id: number; what: What[] | 'settle' } | null>(null)
+  const { data: routes, error } = useApi('/ship-routes?limit=500'), { data: day } = useApi(`/ship-bills${query({ date: f.date, limit: 500 })}`, { placeholderData: (p: any) => p }), { data: out } = useApi('/ship-bills?status=loaded&limit=500')
+  if (!routes || !day || !out) return <Wait error={error} />
+  const kind = (r: Row) => !f.kind || r.kind === f.kind, bills: Row[] = day.rows.filter((r: Row) => kind(r) && r.status !== 'cancelled'), none: Row[] = routes.rows.filter((r: Row) => r.active && kind(r) && !bills.some((b) => b.route_id === r.id)).map((r: Row) => ({ route: r.code, route_name: r.name, route_name_en: r.name_en, kind: r.kind, salesperson: r.salesperson, track_no: r.track_no, route_id: r.id }))
+  const rows = [...[...bills].reverse(), ...none], late: Row[] = out.rows.filter((r: Row) => kind(r) && r.date < f.date), title: Label = ['لوحة قيادة مبيعات الشاحنات', 'Van sales cockpit'], count = (s: string) => bills.filter((b) => b.status === s).length, money1 = can('sales:read')
+  const cols: Col[] = [{ ...ROUTE(), render: (r) => <div className="whitespace-nowrap">{r.route} · {nameOf(r, 'route_name')}<div className="text-mute text-xs">{[r.salesperson, r.track_no].filter(Boolean).join(' · ')}</div></div> }, OPEN, STATE, q('wanted', 'المطلوب', 'Requested'), q('loaded', 'المحمّل', 'Loaded'), q('returned', 'مرتجع', 'Returned'), q('damaged', 'تالف', 'Damaged'), q('perished', 'منتهٍ', 'Perished'), ...(money1 ? [m('invoice_total', 'الفاتورة', 'Invoiced'), m('cash', 'المحصّل', 'Collected')] : [q('net', 'الصافي', 'Net')])], paper: Col[] = [ROUTE(), { key: 'salesperson', label: ['المندوب', 'Salesperson'] }, { key: 'track_no', label: ['رقم الشاحنة', 'Truck number'] }, ...cols.slice(1)]
+  const act = (r: Row) => { const b = (label: Label, what: What[] | 'settle', main = false) => <button className={`btn ${main ? 'btn-main' : ''}`} onClick={() => setStep({ id: r.id, what })}>{t(label)}</button>
+    return <div className="flex gap-1.5 justify-end">{!r.id && (store || sell) && <Link className="btn" to={`/shipping/${r.kind === 'daily' ? 'daily?t=VT01D' : 'states?t=VT01S'}`} state={{ init: { route_id: r.route_id, date: f.date, salesperson: r.salesperson, track_no: r.track_no } }}>{t(['إنشاء', 'Create'])}</Link>}{r.status === 'draft' && store && b(['تحميل', 'Load'], ['load'], true)}{r.status === 'loaded' && <>{store && b(['مرتجع', 'Return'], ['return', 'damage', 'perished'], true)}{(r.to_warehouse_id ? store : sell) && b(['تسوية', 'Settle'], 'settle')}</>}{r.id && <button className="btn" aria-label={`${t(['طباعة', 'Print'])} ${r.number}`} onClick={() => setPaper(r)}><Printer size={15} /></button>}</div> }
+  return (
+    <>
+      <Title sub={t(['كل شاحنات اليوم والخطوة التالية لكل منها.', 'Every truck of the day, and the next step for each.'])} actions={<><Link className="btn" to="/shipping/requests">{t(['ورقة الطلبات', 'Request sheet'])}</Link>{rows.length > 0 && <Output code="ZVANSALES" title={title} build={() => listSpec(title, paper, rows, meta(f, ['date']))} />}</>}>{t(title)}</Title>
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 mb-4"><Stat label={['بانتظار التحميل', 'Waiting to load']} value={whole(count('draft'))} /><Stat label={['في الطريق', 'On the road']} value={whole(count('loaded'))} /><Stat label={['سُوّيت', 'Settled']} value={whole(count('closed'))} tone="text-good" /><Stat label={['المحمّل', 'Loaded']} value={qty(sums(bills, ['loaded']).loaded)} /><Stat label={['العائد والفاقد', 'Returned and lost']} value={qty(['returned', 'damaged', 'perished'].reduce((a, k) => a + n(sums(bills, [k])[k]), 0))} />{money1 ? <Stat label={['المحصّل', 'Collected']} value={money(sums(bills, ['cash']).cash)} /> : <Stat label={['الصافي', 'Net']} value={qty(sums(bills, ['net']).net)} />}</div>
+      <section className="card"><Choices f={f} set={set} keys={['date']} /><Table rows={rows} cols={cols} actions={act} /></section>
+      {late.length > 0 && <Card title={['خرجت قبل هذا اليوم ولم تُسوَّ', 'Went out earlier and not settled yet']}><Table rows={late} cols={[{ key: 'date', label: ['التاريخ', 'Date'] }, ...cols]} actions={act} /></Card>}
+      {print && <DocPrint kind="shipping" row={print} onClose={() => setPaper(null)} />}
+      {step && <Step id={step.id} what={step.what} onClose={() => setStep(null)} />}
+    </>
+  )
+}
+
+/** All transport in one place: trucks to the states, transfers between sites, customer deliveries and parcels with carriers. */
+export function Transport() {
+  const [at, setAt] = useState('states'), sources = {
+    states: useApi('/ship-bills?kind=state&status=loaded&limit=200'), daily: useApi('/ship-bills?kind=daily&status=loaded&limit=200'), plan: useApi('/ship-bills?status=draft&limit=200'), transfers: useApi('/transfers?state=in_transit&limit=200'), deliveries: useApi('/deliveries?status=open&limit=200'), parcels: useApi('/shipments?delivery=shipped&limit=200'),
+  } as Record<string, { data?: any; error: unknown }>, to = (path: string): Col => ({ key: 'number', label: ['المستند', 'Document'], render: (r) => <Link className={link} to={`/${path}/${r.id}`}>{r.number}</Link>, text: (r) => r.number }), DATE: Col = { key: 'date', label: ['التاريخ', 'Date'] }
+  const due: Col = { key: 'expected_date', label: ['الوصول المتوقع', 'Expected arrival'], render: (r) => <span className={r.expected_date && r.expected_date < today() ? 'text-bad font-medium' : ''}>{r.expected_date ?? '—'}</span>, text: (r) => r.expected_date }, truck: Col[] = [to('shipping'), DATE, ROUTE(), { key: 'driver', label: ['السائق', 'Driver'] }, { key: 'track_no', label: ['رقم الشاحنة', 'Truck number'] }], WHO: Col = { key: 'partner', label: ['العميل', 'Customer'] }
+  const views: Record<string, { label: Label; path: string; cols: Col[] }> = {
+    states: { label: ['شاحنات إلى الولايات', 'Trucks to the states'], path: 'shipping/states', cols: [...truck, due, q('loaded', 'المحمّل', 'Loaded')] }, daily: { label: ['شاحنات يومية في الطريق', 'Daily trucks on the road'], path: 'shipping/daily', cols: [...truck, q('loaded', 'المحمّل', 'Loaded'), q('net', 'الباقي عليها', 'Left on it')] }, plan: { label: ['بانتظار التحميل', 'Waiting to load'], path: 'shipping', cols: [...truck, q('wanted', 'المطلوب', 'Requested')] },
+    transfers: { label: ['نقل بين المواقع في الطريق', 'Transfers in transit'], path: 'transfers', cols: [to('transfers'), DATE, { key: 'from_site', label: ['من', 'From'] }, { key: 'to_site', label: ['إلى', 'To'] }, due] }, deliveries: { label: ['تسليمات لم تُصرف', 'Deliveries to post'], path: 'deliveries', cols: [to('deliveries'), DATE, WHO, { key: 'order_number', label: ['أمر البيع', 'Sales order'] }, { key: 'warehouse', label: ['المستودع', 'Warehouse'] }] }, parcels: { label: ['مع شركات النقل', 'With carriers'], path: 'shipments', cols: [to('shipments'), DATE, WHO, { key: 'tracking', label: ['رقم التتبع', 'Tracking'] }, i('parcels', 'الطرود', 'Boxes')] },
+  }
+  const v = views[at]!, s = sources[at]!, rows: Row[] = s.data?.rows ?? [], title: Label = ['النقل والشحن', 'Transportation and shipping']
+  return (
+    <>
+      <Title sub={t(['كل ما هو في الطريق أو ينتظر الخروج.', 'Everything that is on the road or waiting to leave.'])} actions={<><Link className="btn btn-main" to="/shipping/states?t=VT01S">{t(['شحنة لولاية', 'Shipment to a state'])}</Link>{rows.length > 0 && <Output code="ZTSW" title={title} build={() => listSpec(v.label, v.cols, rows)} />}</>}>{t(title)}</Title>
+      <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 mb-4">{Object.entries(views).map(([k, x]) => <button key={k} type="button" aria-pressed={at === k} className={`card p-4 text-start ${at === k ? 'ring-2 ring-brand' : ''}`} onClick={() => setAt(k)}><span className="text-mute">{t(x.label)}</span><b className="block num text-xl mt-1">{sources[k]!.data ? whole(sources[k]!.data.total ?? sources[k]!.data.rows.length) : '…'}</b></button>)}</div>
+      <Card title={v.label} side={<Link className="btn" to={`/${v.path}`}>{t(['القائمة كاملة', 'Full list'])}</Link>}><Alert error={s.error} />{s.data ? <Table rows={rows} cols={v.cols} /> : !s.error && <Loading />}</Card>
+    </>
+  )
+}
+
+/** End of the day: the trucks come home one after the other, and what each brings back is counted: returned, damaged, perished and crates. */
+export function EndOfDay() {
+  const [f, set] = useSpan(), can = useCan(), [at, setAt] = useState(0), { data: out, error } = useApi('/ship-bills?status=loaded&limit=500'), { data: day } = useApi(`/ship-bills${query({ date: f.date, limit: 500 })}`), [settle, setSettle] = useState(false)
+  const trucks: Row[] = (out?.rows ?? []).filter((r: Row) => r.date <= f.date && (!f.kind || r.kind === f.kind)).reverse(), one = trucks.find((r) => r.id === at) ?? trucks.find((r) => !n(r.returned) && !n(r.damaged) && !n(r.perished)) ?? trucks[0], { data: b, error: bad } = useApi(one ? `/ship-bills/${one.id}` : null), back = (r: Row) => n(r.returned) + n(r.damaged) + n(r.perished)
+  const title: Label = ['مرتجع وتالف آخر اليوم', 'End of day: return and damage'], bills: Row[] = (day?.rows ?? []).filter((r: Row) => ['loaded', 'closed'].includes(r.status) && (!f.kind || r.kind === f.kind)), cols: Col[] = [ROUTE(), { key: 'salesperson', label: ['المندوب', 'Salesperson'] }, OPEN, STATE, q('loaded', 'المحمّل', 'Loaded'), q('returned', 'المرتجع', 'Returned'), q('damaged', 'التالف', 'Damaged'), q('perished', 'المنتهي', 'Perished'), q('net', 'الصافي', 'Net'), i('crates_out', 'صناديق خرجت', 'Crates out'), i('crates_back', 'صناديق عادت', 'Crates back')], foot = bills.length ? { route: t(['المجموع', 'Total']), route_name: '', ...sums(bills, ['loaded', 'returned', 'damaged', 'perished', 'net', 'crates_out', 'crates_back']) } : undefined
+  return (
+    <>
+      <Title sub={t(['اختر الشاحنة العائدة واكتب ما رجع منها وما تلف.', 'Choose the truck that is back and enter what it returned and what is damaged.'])} actions={bills.length > 0 && <Output code="ZVSRETURN" title={title} build={() => listSpec(title, cols, bills, meta(f, ['date']), foot)} />}>{t(title)}</Title>
+      <Alert error={error} />
+      <section className="card"><Choices f={f} set={set} keys={['date']} />
+        {!out ? <Loading /> : !one ? <p className="p-6 text-mute text-center">{t(['لا توجد شاحنة في الطريق؛ عادت كلها وسُوّيت.', 'No truck is on the road; all are back and settled.'])}</p> : <>
+          <div className="flex flex-wrap gap-2 p-3 border-b border-line">{trucks.map((r) => <button key={r.id} type="button" className="pill" aria-pressed={one.id === r.id} onClick={() => setAt(r.id)}>{r.route} · {nameOf(r, 'route_name')}{back(r) > 0 && <span className="tab-count num">{qty(back(r))}</span>}</button>)}</div>
+          <Alert error={bad} />{b && b.id === one.id ? <div className="p-4 space-y-4"><div className="flex flex-wrap items-center gap-2"><Link className={`${link} font-semibold`} to={`/shipping/${b.id}`}>{b.number}</Link><span className="text-mute me-auto">{[b.date, b.salesperson, b.track_no].filter(Boolean).join(' · ')}</span>{(b.to_warehouse_id ? can('inventory:write') : can('sales:write')) && <button type="button" className="btn" onClick={() => setSettle(true)}><PackageCheck size={15} />{t(['تسوية وإغلاق', 'Settle'])}</button>}</div>
+            {can('inventory:write') ? <Goods key={`${b.id}/${b.docs.length}/${f.date}`} b={b} kinds={['return', 'damage', 'perished']} day={f.date} onClose={() => setAt(b.id)} /> : <Alert error={new Error(t(['لا تملك صلاحية هذه العملية', 'You are not authorized for this transaction']))} />}</div> : !bad && <Loading />}</>}</section>
+      {bills.length > 0 && <Card title={['ملخص شاحنات اليوم', 'Trucks of the day']}><Table rows={bills} cols={cols} foot={foot} /></Card>}
+      {settle && b && <Settle b={b} onClose={() => setSettle(false)} />}
+    </>
+  )
 }

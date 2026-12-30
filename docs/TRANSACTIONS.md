@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-444 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+448 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -28,7 +28,7 @@
 | الكود | العملية | Transaction |
 |---|---|---|
 | `VL01N` | إنشاء تسليم لأمر بيع | Create delivery for a sales order |
-| `VL02N` | تغيير تسليم | Change delivery |
+| `VL02N` | تسليم صادر: تغيير وترحيل صرف البضاعة | Outbound delivery: change, post goods issue |
 | `VL03N` | عرض تسليم | Display delivery |
 | `VL06O` | قائمة تسليمات المبيعات | List of outbound deliveries |
 | `ZVL2` | ترحيل صرف البضاعة | Post goods issue |
@@ -48,6 +48,8 @@
 
 | الكود | العملية | Transaction |
 |---|---|---|
+| `ZVANSALES` | لوحة قيادة مبيعات الشاحنات | Van sales cockpit |
+| `ZTSW` | النقل والشحن | Transportation and shipping |
 | `VT01D` | إنشاء فاتورة شحن يومي | Create daily shipping bill |
 | `VT02D` | تغيير فاتورة شحن يومي | Change daily shipping bill |
 | `VT03D` | عرض فاتورة شحن يومي | Display daily shipping bill |
@@ -60,14 +62,15 @@
 | `VT70` | قائمة كل فواتير الشحن | List of all shipping bills |
 | `ZLRQ` | ورقة طلبات التحميل لكل الخطوط | Load request sheet for all routes |
 | `ZLOUT` | تحميل الشاحنة | Load out |
-| `ZLIN` | استلام العائد كله | Load in: everything that comes back |
+| `ZVSRETURN` | مرتجع وتالف مبيعات الشاحنات آخر اليوم | Van sales return: return and damage at the end of the day |
+| `ZLIN` | استلام عائد شاحنة واحدة | Load in for one bill |
 | `ZLRET` | تسجيل مرتجع | Record returned goods |
 | `ZLDMG` | تسجيل تالف | Record damaged goods |
 | `ZLPER` | تسجيل منتهي الصلاحية | Record perished goods |
 | `ZLREV` | عكس حركة تحميل أو مرتجع أو تالف | Reverse a load, return or damage document |
 | `ZSETL` | تسوية وإغلاق فاتورة شحن | Settle and close a shipping bill |
 | `ZLCAN` | إلغاء فاتورة شحن | Cancel a shipping bill |
-| `ZSHB` | طباعة فواتير الشحن | Print shipping bills |
+| `ZVSPRINT` | طباعة فواتير شحن الشاحنات | Van sales dispatch print |
 | `ZVT1` | إنشاء خط شحن | Create shipping route |
 | `ZVT2` | تغيير خط شحن | Change shipping route |
 | `ZVT3` | عرض خط شحن | Display shipping route |
@@ -78,6 +81,7 @@
 
 | الكود | العملية | Transaction |
 |---|---|---|
+| `ZVANSALES_WH` | تقرير المستودع لمبيعات الشاحنات | Van sales warehouse report |
 | `ZLRR` | تقرير التحميل والمرتجع والتالف | Load-out, return and damage report |
 | `ZLDT` | إجمالي اليوم: الأصناف حسب الخطوط | Daily total: items by routes |
 | `ZLPL` | خطة التحميل: طبليات وصناديق وحبات | Loading plan: pallets, crates and pieces |

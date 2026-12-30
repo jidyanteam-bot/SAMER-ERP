@@ -93,6 +93,8 @@ test('the return of the trip before goes out again; the sheet makes one bill for
   const g = await store.get(`/shipping/requests?date=${NEXT}&kind=daily`)
   assert.deepEqual(await store.get(`/shipping/carry?route_id=${r1.id}&date=${NEXT}&trip=3`), []) // already on the bill of this trip
   assert.equal(g.routes.length, 2); assert.equal(Number(g.cells.find((c: any) => c.route_id === r1.id && c.product_id === juice).carry_qty), 20)
+  const wh = (await store.get(`/shipping/warehouse?from=${NEXT}&to=${NEXT}`)).find((x: any) => x.sku === 'J')
+  assert.deepEqual([Number(wh.open), Number(wh.load), Number(wh.on_truck), wh.trips], [95, 0, 0, 2])
   const plan = await store.get(`/shipping/plan?date=${NEXT}`), j = plan.find((x: any) => x.sku === 'J'), y = plan.find((x: any) => x.sku === 'Y')
   assert.deepEqual([Number(j.total), j.pallets, j.crates, Number(j.pieces)], [95, 1, 0, 35])
   assert.deepEqual([Number(y.total), y.pallets, y.crates, Number(y.pieces), y.short], [78, 0, 3, 6, '0'])
