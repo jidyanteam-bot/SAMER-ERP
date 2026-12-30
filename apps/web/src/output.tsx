@@ -14,6 +14,7 @@ import { Alert, Modal, On, numeric, type Col } from './ui.tsx'
 export type Spec = {
   title: Label; number?: string; doc?: [type: string, id: number]; status?: string; meta?: [Label, any][]; parties?: [Label, (string | null | undefined | false)[]][]
   tables: { title?: Label; cols: Col[]; rows: readonly Row[]; foot?: Row }[]; totals?: [Label, string, boolean?][]; notes?: [Label, any][]; signs?: Label[]; qr?: string; barcode?: boolean; plain?: boolean; bill?: Bill // plain: a list or report, without the letterhead; bill: laid out as a shipping bill
+  form?: number; forms?: [Label, Bill][] // other states of the same bill to choose from; `form` is chosen to begin with, else it is `bill`
 }
 type Options = { lang: Lang; paper: string; turn: '' | 'portrait' | 'landscape'; copies: number; prices: boolean; signs: boolean; logo: boolean; terms: boolean; mark: boolean }
 
@@ -138,16 +139,16 @@ const fileName = (s: string) => s.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').sl
 /** Preview, options and the three ways out: printer, PDF, Excel. */
 export function OutputDialog({ code, title, build, name, csv, onClose }: { code: string; title: Label; build: () => Spec[]; name: string; csv?: () => void; onClose: () => void }) {
   const look = useLookups(), set = (k: string) => (look?.settings?.find((s) => s.key === k)?.value ?? {}) as Row, company = set('company'), print = set('print')
-  const [own, setOwn] = useState<Partial<Options>>(() => remembered(code)), [copies, setCopies] = useState(1), [loaded, setLoaded] = useState(false), [err, setErr] = useState<unknown>(), [busy, setBusy] = useState(''), [printing, setPrinting] = useState(false), [zoom, setZoom] = useState(innerWidth < 700 ? 0.42 : 0.62)
+  const [own, setOwn] = useState<Partial<Options>>(() => remembered(code)), [copies, setCopies] = useState(1), [loaded, setLoaded] = useState(false), [err, setErr] = useState<unknown>(), [busy, setBusy] = useState(''), [printing, setPrinting] = useState(false), [chosen, setForm] = useState<string | null>(null), [zoom, setZoom] = useState(innerWidth < 700 ? 0.42 : 0.62)
   const o: Options = { lang: (['ar', 'en'].includes(print.lang) ? print.lang : lang) as Lang, paper: print.paper ?? 'A4', turn: '', prices: true, signs: print.signatures ?? true, logo: print.logo ?? true, terms: true, mark: true, ...own, copies }
   const change = (p: Partial<Options>) => { const n = { ...own, ...p }; setOwn(n); try { localStorage.setItem(key(code), JSON.stringify(n)) } catch { /* private window */ } }
   useEffect(() => { fonts().then(() => setLoaded(true), setErr) }, [])
-  const specs = useMemo(() => inLang(o.lang, build), [o.lang, build]), first = specs[0], one = specs.length === 1 && first?.doc, tongue: Lang = first?.bill ? 'en' : o.lang // a shipping bill is in English, whatever the screen is in
+  const specs = useMemo(() => inLang(o.lang, build), [o.lang, build]), first = specs[0], one = specs.length === 1 && first?.doc, form = chosen ?? String(first?.form ?? ''), tongue: Lang = first?.bill ? 'en' : o.lang // a shipping bill is in English, whatever the screen is in
   const { data: past } = useApi<Row>(one ? `/outputs?doc_type=${one[0]}&doc_id=${one[1]}` : null)
   const papers = useMemo(() => inLang(tongue, () => specs.flatMap((s) => Array.from({ length: s.plain ? 1 : copies }, (_, i) => {
     const again = Number(past?.times ?? 0), stamp = s.status === 'draft' ? t(['مسودة', 'DRAFT']) : s.status === 'cancelled' || s.status === 'void' ? t(['ملغى', 'CANCELLED']) : !o.mark || s.plain ? undefined : again || i ? `${t(['نسخة', 'COPY'])} ${again + i}` : copies > 1 ? t(['الأصل', 'ORIGINAL']) : undefined
-    return toPaper(s, { ...o, lang: tongue }, code, company, print, s.bill && o.paper !== '80mm' ? undefined : stamp)
-  }))), [specs, JSON.stringify(o), company, print, past?.times])
+    return toPaper(form && s.forms ? { ...s, bill: s.forms[Number(form)]![1] } : s, { ...o, lang: tongue }, code, company, print, s.bill && o.paper !== '80mm' ? undefined : stamp)
+  }))), [specs, form, JSON.stringify(o), company, print, past?.times])
   const sheets = useMemo(() => (loaded ? papers.map((p) => ({ p, ...layout(p, o.paper, o.turn ? o.turn === 'landscape' : !!p.landscape, measure) })) : []), [papers, loaded, o.paper, o.turn])
   const pages = sheets.flatMap((s, i) => Array.from({ length: s.pages }, (_, n) => ({ k: `${i}-${n}`, ops: s.ops.filter((x) => x.page === n), size: s.size, rtl: fromRight(s.p, o.paper), image: s.p.image })))
   const log = (format: string) => { for (const s of specs) if (s.doc) void api('/outputs', 'POST', { output: code, doc_type: s.doc[0], doc_id: s.doc[1], number: s.number, format, copies, lang: tongue }).catch(() => {}) }
@@ -169,6 +170,7 @@ export function OutputDialog({ code, title, build, name, csv, onClose }: { code:
       <Alert error={err} />
       <div className="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-5">
         <div className="grid grid-cols-2 md:grid-cols-1 gap-3 content-start">
+          {first?.forms && <Choice label={['النسخة', 'Version']} value={form} set={setForm} options={[['', t(['حسب حالة الفاتورة', 'As the bill stands'])], ...first.forms.map(([l], i) => [String(i), t(l)] as [string, string])]} />}
           {!first?.bill && <Choice label={['اللغة', 'Language']} value={o.lang} set={(v) => change({ lang: v as Lang })} options={[['ar', 'العربية'], ['en', 'English']]} />}
           <Choice label={['الورق', 'Paper']} value={o.paper} set={(v) => change({ paper: v })} options={Object.keys(SIZES).map((k) => [k, k === '80mm' ? t(['إيصال 80 مم', 'Receipt 80 mm']) : k])} />
           <Choice label={['الاتجاه', 'Orientation']} value={o.turn} set={(v) => change({ turn: v as Options['turn'] })} options={[['', t(['تلقائي', 'Automatic'])], ['portrait', t(['طولي', 'Portrait'])], ['landscape', t(['عرضي', 'Landscape'])]]} />

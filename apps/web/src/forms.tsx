@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { english } from './system.ts'
 import { ENUM, STATUS, api, inLang, lang, money, nameOf, qty, say, t, type Label, type Row } from './lib.tsx'
 import { inWords } from './out/words.ts'
+import type { Bill } from './out/bill.ts'
 import { Output, OutputDialog, type Spec } from './output.tsx'
 import type { Col } from './ui.tsx'
 
@@ -79,22 +80,27 @@ const rfqSpec = (r: Row): Spec[] => (r.suppliers.length ? r.suppliers : [{}]).ma
   tables: [{ cols: [LINE, SKU, ITEM, UOM, Q, c('blank1', ['سعر الوحدة', 'Unit price'], undefined, { text: () => '' }), c('blank2', ['الإجمالي', 'Total'], undefined, { text: () => '' })], rows: numbered(r.lines) }], notes: [[NOTES, r.notes], [['يُرجى ذكر', 'Please state'], t(['العملة ومدة التوريد ومدة سريان العرض وشروط الدفع.', 'currency, lead time, how long the offer is valid, and payment terms.'])]], signs: [['ختم المورد وتوقيعه', 'Supplier stamp and signature']],
 }))
 /** The form drivers sign, always in English: boxes for what comes back stay empty until something is recorded. */
-const plain = (v: any) => (Number(v) ? String(Number(v)) : ''), day = (d: string) => `${d.slice(8)}/${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(d.slice(5, 7)) - 1]}/${d.slice(0, 4)}`
+const day = (d: string) => `${d.slice(8)}/${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(d.slice(5, 7)) - 1]}/${d.slice(0, 4)}`
 const SHORT: Record<string, string> = { carton: 'CTN', pcs: 'PCS', piece: 'PCS' }, unit = (s: string) => { const e = english(s ?? ''); return SHORT[e.toLowerCase()] ?? e.toUpperCase() }
-export const shippingSpec = (b: Row): Spec => inLang('en', () => {
+export const shippingSpec = (b: Row, final?: boolean): Spec => inLang('en', () => {
   const load = (l: Row) => (b.status === 'draft' ? Number(l.request_qty) + Number(l.carry_qty) : Number(l.load_qty)), lines: Row[] = b.lines.map((l: Row) => ({ ...l, load: load(l), uom: unit(l.uom), uom_en: null })).filter((l: Row) => l.load > 0)
   const sum = total(lines, 'load') + b.crates_out, row = (cells: string[]) => ({ cells, n: cells.map((x, i) => (i > 1 && x && Number.isFinite(Number(x)) ? Number(x) : null)) })
-  return {
-    title: ['فاتورة شحن', 'Shipping bill'], number: b.number, doc: ['shipping', b.id], status: b.status, meta: [[D, b.date], [['الخط', 'Route'], `${b.route} ${nameOf(b, 'route_name')}`], [['المندوب', 'Salesperson'], b.salesperson], [['السائق', 'Driver'], b.driver], [['رقم الشاحنة', 'Truck number'], b.track_no], [['الصناديق', 'Crates'], b.crates_out || ''], [['الحالة', 'Status'], said(b.status)]],
-    tables: [{ cols: [SKU, ITEM, c('load', ['المحمّل', 'Load'], 'qty'), UOM, c('damage_qty', ['التالف', 'Damage'], 'qty'), c('perished_qty', ['المنتهي', 'Perished'], 'qty'), c('return_qty', ['المرتجع', 'Return'], 'qty')], rows: lines, foot: { sku: 'Total', load: total(lines, 'load') } }], notes: [[NOTES, b.note]],
-    bill: {
+  const sheet = (done: boolean): Bill => {
+    const back = (v: any) => (done ? String(Number(v)) : ''), all = (k: string, crates: number) => String(Math.round((total(lines, k) + crates) * 1e4) / 1e4)
+    return {
       title: ['فاتورة شحن', 'Shipping Bill'], mid: b.truck ?? '', left: [['Division', b.division ?? (b.kind === 'state' ? 'ST' : 'DD')], ['Sales Code', b.sales_code ?? ''], ['Sales Man', b.salesperson ?? ''], ['Route', b.trip > 1 ? `${b.route}/${b.trip}` : b.route]],
       right: [['Serial NO.', b.number], ['Track NO', b.track_no ?? '', true], ['Delivery Date', day(b.date)], ['Document status', said(b.status).toUpperCase()]],
       heads: ['Code', 'Description', 'Load', 'Unit', 'Damage', 'Perished', 'Return'], under: ['Route', b.route],
-      rows: [...(b.crates_out ? [row(['CRATES', 'CRATES', String(b.crates_out), 'PIECE', plain(b.crates_damaged), '', plain(b.crates_back)])] : []), ...lines.map((l) => row([l.sku, nameOf(l, 'product'), String(l.load), l.uom, plain(l.damage_qty), plain(l.perished_qty), plain(l.return_qty)]))],
-      note: [...lines.filter((l) => Number(l.free_qty)).map((l) => `${qty(l.free_qty)} Free ${nameOf(l, 'product')}`), b.note, b.seal_no && `Seal NO ${b.seal_no}`].filter(Boolean).join(' · '), total: ['TOTAL', String(Math.round(sum * 1e4) / 1e4)],
+      rows: [...(b.crates_out ? [row(['CRATES', 'CRATES', String(b.crates_out), 'PIECE', back(b.crates_damaged), back(0), back(b.crates_back)])] : []), ...lines.map((l) => row([l.sku, nameOf(l, 'product'), String(l.load), l.uom, back(l.damage_qty), back(l.perished_qty), back(l.return_qty)]))],
+      note: [...lines.filter((l) => Number(l.free_qty)).map((l) => `${qty(l.free_qty)} Free ${nameOf(l, 'product')}`), b.note, b.seal_no && `Seal NO ${b.seal_no}`].filter(Boolean).join(' · '), total: ['TOTAL', String(Math.round(sum * 1e4) / 1e4)], ...(done && { ended: [all('damage_qty', b.crates_damaged), all('perished_qty', 0), all('return_qty', b.crates_back)] }),
       out: 'Load Out', back: 'Load IN', signs: [['Checker', b.checker ?? ''], ['Salesman', ''], ['Security', '']],
-    },
+    }
+  }
+  const over = final ?? (b.status === 'closed' || b.lines.some((l: Row) => Number(l.return_qty) || Number(l.damage_qty) || Number(l.perished_qty)) || b.crates_back + b.crates_damaged > 0)
+  return {
+    title: ['فاتورة شحن', 'Shipping bill'], number: b.number, doc: ['shipping', b.id], status: b.status, meta: [[D, b.date], [['الخط', 'Route'], `${b.route} ${nameOf(b, 'route_name')}`], [['المندوب', 'Salesperson'], b.salesperson], [['السائق', 'Driver'], b.driver], [['رقم الشاحنة', 'Truck number'], b.track_no], [['الصناديق', 'Crates'], b.crates_out || ''], [['الحالة', 'Status'], said(b.status)]],
+    tables: [{ cols: [SKU, ITEM, c('load', ['المحمّل', 'Load'], 'qty'), UOM, c('damage_qty', ['التالف', 'Damage'], 'qty'), c('perished_qty', ['المنتهي', 'Perished'], 'qty'), c('return_qty', ['المرتجع', 'Return'], 'qty')], rows: lines, foot: { sku: 'Total', load: total(lines, 'load') } }], notes: [[NOTES, b.note]],
+    bill: sheet(over), form: final ? 1 : undefined, forms: [[['نسخة التحميل: خانات فارغة', 'Load-out copy: empty boxes'], sheet(false)], [['النسخة النهائية: المرتجع والتالف والمنتهي', 'Final copy: return, damage and perished'], sheet(true)]],
   }
 })
 const contractSpec = (r: Row): Spec => ({
@@ -149,6 +155,7 @@ export const FORMS: Record<string, Form> = {
   reservation: f('ZPRS', ['سندات الحجز', 'Reservations'], '/reservations', 'inventory:read', 'reservation', reservationSpec, [WH, c('target', ['لصالح', 'For']), c('state', ['الحالة', 'Status'], 'status')]),
   transfer: f('ZPST', ['أوامر النقل', 'Stock transfers'], '/transfers', 'inventory:read', 'transfer', transferSpec, [c('from_site', ['من', 'From']), c('to_site', ['إلى', 'To']), c('state', ['الحالة', 'Status'], 'status')]),
   shipping: f('ZVSPRINT', ['فواتير الشحن', 'Van sales dispatch print'], '/ship-bills', 'inventory:read', 'shipping', shippingSpec, [c('route', ['الخط', 'Route']), c('salesperson', ['المندوب', 'Salesperson']), KIND, STATUSC]),
+  shipping_final: f('ZVSFINAL', ['فواتير الشحن النهائية', 'Final shipping bills'], '/ship-bills', 'inventory:read', 'shipping', (b) => shippingSpec(b, true), [c('route', ['الخط', 'Route']), c('salesperson', ['المندوب', 'Salesperson']), KIND, STATUSC]),
   wave: f('LT31', ['قوائم الالتقاط', 'Pick lists'], '/waves', 'inventory:read', 'wave', waveSpec, [WH, STATUSC]),
   inspection: f('ZPQA', ['تقارير الفحص', 'Inspection reports'], '/quality/inspections', 'inventory:read', 'inspection', inspectionSpec, [c('product', ['الصنف', 'Item']), STATUSC]),
   production: f('CO04', ['أوامر الإنتاج', 'Production orders'], '/production', 'manufacturing:read', 'production', productionSpec, [c('product', ['المنتج', 'Product']), STATUSC]),

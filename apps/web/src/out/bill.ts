@@ -5,7 +5,7 @@ import type { Sheet, XCell } from './xlsx.ts'
 export type Bill = {
   title: [string, string] // in Arabic on the left, in English on the right
   left: [string, string][]; mid: string; right: [string, string, boolean?][] // true: in red
-  heads: string[]; under: [string, string]; rows: { cells: string[]; n: (number | null)[] }[]; note: string; total: [string, string]
+  heads: string[]; under: [string, string]; rows: { cells: string[]; n: (number | null)[] }[]; note: string; total: [string, string]; ended?: [string, string, string] // ended: damaged, perished and returned in all, on the final bill
   out: string; back: string; signs: [string, string][] // who signs, going out and coming in alike, and the name if it is known
 }
 const INK = '#000000', RED = '#9c0006', BAND = '#ababab', STRIP = '#d0cece', MUTE = '#5b6b82'
@@ -55,7 +55,7 @@ export function billLayout(p: Paper & { bill: Bill }, W: number, H: number, m: M
   }
   if (y + below > floor) { page++; y = M }
   y += 12
-  text(b.note, 0, at[2]! - 60 * k, y, z); text(b.total[0], at[2]! - 58 * k, 54 * k, y + 5, z - 0.5, { align: 'end' }); text(b.total[1], at[2]!, w[2]!, y + 5, z, { align: 'center' }); y += z * 2.2 + 6
+  text(b.note, 0, at[2]! - 60 * k, y, z); text(b.total[0], at[2]! - 58 * k, 54 * k, y + 5, z - 0.5, { align: 'end' }); text(b.total[1], at[2]!, w[2]!, y + 5, z, { align: 'center' }); b.ended?.forEach((s, i) => text(s, at[4 + i]!, w[4 + i]!, y + 5, z, { align: 'center' })); y += z * 2.2 + 6
   const box = y; y += 10
   rect(0.8, y, at[6]!, 11 * k, STRIP); text(b.out, 5, inner * 0.4, y + 1, z - 0.5); text(b.back, at[2]! - 10, w[2]! + 40, y + 1, z - 0.5); y += 13 * k
   for (const [a, name] of b.signs) { text(a, 5, w[0]! + 24 * k, y + 4, z - 0.5); text(name, w[0]! + 32 * k, at[2]! - w[0]! - 48 * k, y + 4, z - 0.5, { bold: false }); text(a, at[2]! - 10, w[2]! + 30, y + 4, z - 0.5); y += 16 * k; rect(0.8, y, at[6]!, 0.6) }
@@ -75,7 +75,7 @@ export function billSheet(p: Paper & { bill: Bill }): Sheet {
   rows.push(b.heads.map((h, i) => ({ v: h.replace('\n', ' '), s: i > 1 ? 'middle' : 'strong' })))
   rows.push([e, { v: b.under[0], s: 'strong' }, { v: b.under[1], s: 'middle' }])
   for (const r of b.rows) rows.push(r.cells.map((s, i) => ({ v: r.n[i] ?? (s || null), s: i > 1 ? 'box' : 'boxtext' })))
-  rows.push([], [{ v: b.note, s: 'strong' }, { v: b.total[0], s: 'far' }, { v: Number(b.total[1]), s: 'middle' }], [])
+  rows.push([], [{ v: b.note, s: 'strong' }, { v: b.total[0], s: 'far' }, { v: Number(b.total[1]), s: 'middle' }, e, ...(b.ended ?? []).map((s) => ({ v: Number(s), s: 'middle' as const }))], [])
   rows.push([{ v: b.out, s: 'band' }, { v: null, s: 'band' }, { v: b.back, s: 'band' }, ...Array.from({ length: 4 }, () => ({ v: null, s: 'band' as const }))])
   for (const [a, name] of b.signs) rows.push([{ v: a, s: 'boxtext' }, { v: name, s: 'boxtext' }, { v: a, s: 'boxtext' }, ...Array.from({ length: 4 }, () => ({ v: null, s: 'boxtext' as const }))])
   return { name: p.number ?? p.title, rtl: false, portrait: true, widths: [24, 42, 13, 13, 22, 15, 15], rows, merge }

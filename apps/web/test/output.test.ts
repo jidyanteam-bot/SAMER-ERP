@@ -72,5 +72,6 @@ test('the shipping bill keeps its own form: left to right, empty boxes for what 
   for (const who of ['Checker', 'Salesman', 'Security']) assert.equal(one.ops.filter((o) => o.k === 'text' && o.s === who).length, 2, who) // under Load Out and under Load IN
   assert.ok(layout({ ...p, bill: { ...bill, rows: Array.from({ length: 90 }, () => row(['A-1', 'x', '1', 'u', '', '', ''])) } }, 'A4', false, measure).pages > 1)
   const sheet = toSheet(p); assert.equal(sheet.rtl, false); assert.ok(sheet.rows.some((r) => r[0]?.v === 'A-1' && r[2]?.v === 240 && r[6]?.v === null))
+  const done = layout({ ...p, bill: { ...bill, ended: ['3', '7', '19'] } }, 'A4', false, measure).ops.flatMap((o) => (o.k === 'text' && ['3', '7', '19'].includes(o.s) ? [o.x] : [])); assert.equal(done.length, 3); assert.deepEqual(done, [...done].sort((a, b) => a - b))
   assert.equal(new TextDecoder('latin1').decode((await toPdf([p], 'A4', null, fonts)).slice(0, 5)), '%PDF-')
 })

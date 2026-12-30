@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-448 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+449 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -71,6 +71,7 @@
 | `ZSETL` | تسوية وإغلاق فاتورة شحن | Settle and close a shipping bill |
 | `ZLCAN` | إلغاء فاتورة شحن | Cancel a shipping bill |
 | `ZVSPRINT` | طباعة فواتير شحن الشاحنات | Van sales dispatch print |
+| `ZVSFINAL` | طباعة فواتير الشحن النهائية بعد المرتجع والتالف | Print final shipping bills after return and damage |
 | `ZVT1` | إنشاء خط شحن | Create shipping route |
 | `ZVT2` | تغيير خط شحن | Change shipping route |
 | `ZVT3` | عرض خط شحن | Display shipping route |
