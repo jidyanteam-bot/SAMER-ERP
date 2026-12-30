@@ -118,7 +118,7 @@ export const zQty = atLeast(4, (d) => d.gt(0), 'must be greater than zero')
 export const zPrice = atLeast(4, (d) => d.gte(0), 'must not be negative')
 export const zMoney = atLeast(2, (d) => d.gte(0), 'must not be negative')
 export const zAmount = atLeast(2, (d) => d.gt(0), 'must be greater than zero')
-export const zRate = atLeast(6, (d) => d.gt(0), 'must be greater than zero')
+export const zRate = atLeast(12, (d) => d.gt(0), 'must be greater than zero')
 export const zPct = atLeast(3, (d) => d.gte(0) && d.lte(100), 'must be between 0 and 100')
 export const zList = z.object({
   q: z.string().max(100).optional(),

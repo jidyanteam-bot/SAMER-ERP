@@ -5,10 +5,17 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { can, fail, list, one, route, zId, zList } from '../core.ts'
+import { D, can, fail, list, one, route, setting, zId, zList, zPrice } from '../core.ts'
+import { BASES } from '../bootstrap.ts'
 import { db, type Row, type Tx } from '../db.ts'
 import { matchStep, newSecret } from '../totp.ts'
 import { validVatNumber } from './einvoice.ts'
+
+/** Whether anything has been written that is worth money: from then on the currency of the books stands. */
+const inUse = async (sql: Tx) => {
+  for (const t of ['journal_entries', 'stock_moves', 'orders', 'invoices', 'payments', 'contracts', 'rfqs', 'recurring', 'requisitions', 'production_orders', 'ship_bills', 'assets', 'payroll_runs', 'claims', 'projects', 'budgets']) if ((await sql`select 1 from ${sql(t)} limit 1`).length) return true
+  return false
+}
 
 const kdf = promisify(scrypt) as (p: string, s: string, n: number) => Promise<Buffer>
 export async function hashPassword(p: string) {
@@ -186,6 +193,28 @@ export function adminRoutes(app: FastifyInstance) {
     if (on && !(validVatNumber(company.tax_number) && company.street && company.city && company.postal && company.building && company.district))
       fail('الفوترة الإلكترونية تتطلب رقماً ضريبياً من 15 خانة يبدأ وينتهي بـ3، والعنوان الوطني كاملاً', 'E-invoicing needs a 15-digit VAT number that starts and ends with 3, and the full national address')
     for (const [key, value] of Object.entries(body)) await sql`update settings set value = ${sql.json(value as any)} where key = ${key}`
+  })
+  // The currency of the books: free to choose until something has been written in it.
+  route(app, { method: 'GET', url: '/settings/currency', perm: read, tag, summary: 'Currency of the books and the dollar rate' }, async ({ sql }) => {
+    const base = await setting(sql, 'base_currency') as string, rates = Object.fromEntries((await sql`select code, rate from currencies`).map((r) => [r.code, r.rate]))
+    const usd = base === 'USD' ? rates.SDG && D(1).div(rates.SDG) : base === 'SDG' ? rates.USD && D(rates.USD) : null
+    return { base, usd_rate: usd ? usd.toDecimalPlaces(4).toString() : null, locked: await inUse(sql) }
+  })
+  route(app, { method: 'PUT', url: '/settings/currency', perm: write, tag, summary: 'Choose the currency of the books (until the first document) and set the dollar rate', body: z.object({ base: z.enum(Object.keys(BASES) as [keyof typeof BASES]), usd_rate: zPrice.nullish() }) }, async ({ sql, body: b }) => {
+    const old = (await one(sql, sql`select value from settings where key = 'base_currency' for update`)).value as string, other = b.base === 'SDG' ? 'USD' : 'SDG'
+    if (b.usd_rate && !D(b.usd_rate).gt(0)) fail('سعر الدولار يجب أن يكون أكبر من صفر', 'The dollar rate must be greater than zero')
+    if (b.base !== old) {
+      if (await inUse(sql)) fail('سُجلت مستندات بالعملة الحالية فلا يمكن تغييرها. أنشئ شركة جديدة بالعملة المطلوبة من الكود OX02', 'Documents already exist in the present currency, so it cannot change. Create a new company in the other currency with code OX02')
+      await sql`insert into currencies values (${b.base}, ${BASES[b.base]}, 1) on conflict (code) do update set rate = 1`
+      await sql`update settings set value = ${sql.json(b.base)} where key = 'base_currency'`
+      for (const t of ['partners', 'price_lists']) await sql`update ${sql(t)} set currency = ${b.base} where currency = ${old}`
+      // every other rate was a rate to the old currency
+      const [kept] = await sql`select currency from (select currency from partners union select currency from price_lists) x where currency not in (${b.base}, ${other}) limit 1`
+      if (kept) fail(`غيّر أولاً عملة الأطراف وقوائم الأسعار المسجلة بعملة ${kept.currency}`, `First change the currency of partners and price lists kept in ${kept.currency}`)
+      if (!b.usd_rate && (await sql`select 1 from partners where currency = ${other} union select 1 from price_lists where currency = ${other}`).length) fail('اكتب سعر الدولار', 'Enter the dollar rate')
+      await sql`delete from currencies where code not in (${b.base}, ${b.usd_rate ? other : b.base})`
+    }
+    if (b.usd_rate) await sql`insert into currencies values (${other}, ${BASES[other]}, ${(b.base === 'SDG' ? D(b.usd_rate) : D(1).div(b.usd_rate).toDecimalPlaces(12)).toString()}) on conflict (code) do update set rate = excluded.rate`
   })
   route(app, { method: 'GET', url: '/audit', perm: read, tag, summary: 'Audit trail', query: zList }, ({ sql, query }) => list(sql, sql`select a.*, u.name as user_name from audit_log a left join users u on u.id = a.user_id`, query, { search: ['table_name', 'row_id', 'user_name', 'action'], filters: ['table_name', 'row_id', 'action'] }))
 }

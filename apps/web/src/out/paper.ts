@@ -181,7 +181,7 @@ export function layout(p: Paper, paper: string, landscape: boolean, m: Measure):
 
 /** The same document as a workbook: heading, one table under another, figures as numbers. */
 export function toSheet(p: Paper): Sheet {
-  if (p.bill) return billSheet({ ...p, bill: p.bill })
+  if (p.bill) return billSheet({ ...p, bill: p.bill }, p.image ? shape(p.image) : 1)
   const cols = Math.max(2, ...p.tables.map((t) => t.cols.length)), rows: XCell[][] = [], width = Array(cols).fill(12) as number[], merge: [number, number][] = []
   const wide = (i: number, s: string) => { width[i] = Math.min(48, Math.max(width[i]!, s.length * 1.15 + 3)) }
   merge.push([rows.length, cols]); rows.push([{ v: [p.title, p.number].filter(Boolean).join(' '), s: 'title' }])

@@ -1,4 +1,4 @@
-import { ArrowUpFromLine, PackageCheck, Pencil, Printer, Save, Truck, Undo2 } from 'lucide-react'
+import { ArrowUpFromLine, FileSpreadsheet, PackageCheck, Pencil, Printer, Save, Truck, Undo2 } from 'lucide-react'
 import { useState, type ClipboardEvent, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { DocPrint, PrintDoc } from '../forms.tsx'
@@ -111,8 +111,8 @@ export function ShippingBill() {
 type Span = Row & { kind: string; date: string; from: string; to: string; route_id: any; trip: string }
 /** The choices above a sheet or report; they stay the same from one shipping screen to the next. */
 let last: Span = { kind: '', date: today(), from: `${today().slice(0, 8)}01`, to: today(), route_id: '', trip: '1' }
-const useSpan = () => { const [f, set] = useState(last); return [f, (p: Row) => set((s) => (last = { ...s, ...p } as Span))] as const }
-function Choices({ f, set, keys, children }: { f: Span; set: (p: Row) => void; keys: ('date' | 'from' | 'to' | 'trip' | 'route')[]; children?: ReactNode }) {
+export const useSpan = () => { const [f, set] = useState(last); return [f, (p: Row) => set((s) => (last = { ...s, ...p } as Span))] as const }
+export function Choices({ f, set, keys, children }: { f: Span; set: (p: Row) => void; keys: ('date' | 'from' | 'to' | 'trip' | 'route')[]; children?: ReactNode }) {
   const routes = useLookups()?.ship_routes ?? [], box = (k: string, label: Label, type: string) => <label className="block"><span className="text-mute">{t(label)}</span><input className="field mt-1" type={type} min={type === 'number' ? 1 : undefined} max={type === 'number' ? 9 : undefined} value={f[k]} onChange={(e) => e.target.value && set({ [k]: e.target.value })} /></label>
   return <div className="flex flex-wrap items-end gap-3 p-3 border-b border-line">
     {keys.includes('date') && box('date', ['اليوم', 'Day'], 'date')}{keys.includes('from') && box('from', ['من', 'From'], 'date')}{keys.includes('to') && box('to', ['إلى', 'To'], 'date')}{keys.includes('trip') && box('trip', ['الرحلة', 'Trip'], 'number')}
@@ -137,6 +137,7 @@ export function Requests() {
   return (
     <>
       <Title sub={t(['اكتب المطلوب لكل خط أو الصقه من إكسل؛ يُحفظ فاتورة شحن لكل خط.', 'Type what every route needs or paste it from Excel; one shipping bill is saved for each route.'])} actions={<>
+        <Link className="btn" to="/shipping/import"><FileSpreadsheet size={15} />{t(['من إكسل', 'From Excel'])}</Link>
         <Output code="ZLRQ" title={['ورقة طلبات التحميل', 'Load request sheet']} build={() => listSpec(['ورقة طلبات التحميل', 'Load request sheet'], cols, flat(), meta(f, ['date']), sums(flat(), cols.slice(2).map((c) => c.key)))} />
         {!dirty && ready.length > 0 && can('inventory:write') && <button className="btn" disabled={load.isPending} onClick={() => load.mutate({ path: '/shipping/load', body: { ids: ready } })}><Truck size={15} />{t([`تحميل الكل (${ready.length})`, `Load all (${ready.length})`])}</button>}
         <button className="btn btn-main" disabled={!dirty || !rows.length || send.isPending} onClick={() => send.mutate({ path: '/shipping/requests', body: { date: f.date, trip: f.trip, carry, rows } })}><Save size={15} />{t(['حفظ الطلبات', 'Save requests'])}</button></>}>{t(['ورقة طلبات التحميل', 'Load request sheet'])}</Title>
@@ -199,7 +200,7 @@ export function Cockpit() {
     return <div className="flex gap-1.5 justify-end">{!r.id && (store || sell) && <Link className="btn" to={`/shipping/${r.kind === 'daily' ? 'daily?t=VT01D' : 'states?t=VT01S'}`} state={{ init: { route_id: r.route_id, date: f.date, salesperson: r.salesperson, track_no: r.track_no } }}>{t(['إنشاء', 'Create'])}</Link>}{r.status === 'draft' && store && b(['تحميل', 'Load'], ['load'], true)}{r.status === 'loaded' && <>{store && b(['مرتجع', 'Return'], ['return', 'damage', 'perished'], true)}{(r.to_warehouse_id ? store : sell) && b(['تسوية', 'Settle'], 'settle')}</>}{r.id && <button className="btn" aria-label={`${t(['طباعة', 'Print'])} ${r.number}`} onClick={() => setPaper(r)}><Printer size={15} /></button>}</div> }
   return (
     <>
-      <Title sub={t(['كل شاحنات اليوم والخطوة التالية لكل منها.', 'Every truck of the day, and the next step for each.'])} actions={<><Link className="btn" to="/shipping/requests">{t(['ورقة الطلبات', 'Request sheet'])}</Link>{rows.length > 0 && <Output code="ZVANSALES" title={title} build={() => listSpec(title, paper, rows, meta(f, ['date']))} />}</>}>{t(title)}</Title>
+      <Title sub={t(['كل شاحنات اليوم والخطوة التالية لكل منها.', 'Every truck of the day, and the next step for each.'])} actions={<>{(store || sell) && <Link className="btn" to="/shipping/import"><FileSpreadsheet size={15} />{t(['من إكسل', 'From Excel'])}</Link>}<Link className="btn" to="/shipping/requests">{t(['ورقة الطلبات', 'Request sheet'])}</Link>{rows.length > 0 && <Output code="ZVANSALES" title={title} build={() => listSpec(title, paper, rows, meta(f, ['date']))} />}</>}>{t(title)}</Title>
       <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 mb-4"><Stat label={['بانتظار التحميل', 'Waiting to load']} value={whole(count('draft'))} /><Stat label={['في الطريق', 'On the road']} value={whole(count('loaded'))} /><Stat label={['سُوّيت', 'Settled']} value={whole(count('closed'))} tone="text-good" /><Stat label={['المحمّل', 'Loaded']} value={qty(sums(bills, ['loaded']).loaded)} /><Stat label={['العائد والفاقد', 'Returned and lost']} value={qty(['returned', 'damaged', 'perished'].reduce((a, k) => a + n(sums(bills, [k])[k]), 0))} />{money1 ? <Stat label={['المحصّل', 'Collected']} value={money(sums(bills, ['cash']).cash)} /> : <Stat label={['الصافي', 'Net']} value={qty(sums(bills, ['net']).net)} />}</div>
       <section className="card"><Choices f={f} set={set} keys={['date']} /><Table rows={rows} cols={cols} actions={act} /></section>
       {late.length > 0 && <Card title={['خرجت قبل هذا اليوم ولم تُسوَّ', 'Went out earlier and not settled yet']}><Table rows={late} cols={[{ key: 'date', label: ['التاريخ', 'Date'] }, ...cols]} actions={act} /></Card>}
@@ -236,7 +237,7 @@ export function EndOfDay() {
   const title: Label = ['مرتجع وتالف آخر اليوم', 'End of day: return and damage'], bills: Row[] = (day?.rows ?? []).filter((r: Row) => ['loaded', 'closed'].includes(r.status) && (!f.kind || r.kind === f.kind)), cols: Col[] = [ROUTE(), { key: 'salesperson', label: ['المندوب', 'Salesperson'] }, OPEN, STATE, q('loaded', 'المحمّل', 'Loaded'), q('returned', 'المرتجع', 'Returned'), q('damaged', 'التالف', 'Damaged'), q('perished', 'المنتهي', 'Perished'), q('net', 'الصافي', 'Net'), i('crates_out', 'صناديق خرجت', 'Crates out'), i('crates_back', 'صناديق عادت', 'Crates back')], foot = bills.length ? { route: t(['المجموع', 'Total']), route_name: '', ...sums(bills, ['loaded', 'returned', 'damaged', 'perished', 'net', 'crates_out', 'crates_back']) } : undefined
   return (
     <>
-      <Title sub={t(['اختر الشاحنة العائدة واكتب ما رجع منها وما تلف.', 'Choose the truck that is back and enter what it returned and what is damaged.'])} actions={bills.length > 0 && <Output code="ZVSRETURN" title={title} build={() => listSpec(title, cols, bills, meta(f, ['date']), foot)} />}>{t(title)}</Title>
+      <Title sub={t(['اختر الشاحنة العائدة واكتب ما رجع منها وما تلف.', 'Choose the truck that is back and enter what it returned and what is damaged.'])} actions={<><Link className="btn" to="/shipping/import"><FileSpreadsheet size={15} />{t(['من إكسل', 'From Excel'])}</Link>{bills.length > 0 && <Output code="ZVSRETURN" title={title} build={() => listSpec(title, cols, bills, meta(f, ['date']), foot)} />}</>}>{t(title)}</Title>
       <Alert error={error} />
       <section className="card"><Choices f={f} set={set} keys={['date']} />
         {!out ? <Loading /> : !one ? <p className="p-6 text-mute text-center">{t(['لا توجد شاحنة في الطريق؛ عادت كلها وسُوّيت.', 'No truck is on the road; all are back and settled.'])}</p> : <>

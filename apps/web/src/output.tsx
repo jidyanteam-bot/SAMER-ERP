@@ -86,6 +86,14 @@ const qrBits = (text: string) => { const q = qrcode(0, 'M'); q.addData(text); q.
 const barsPath = (units: number[]) => { let x = 0, d = ''; units.forEach((n, i) => { if (i % 2 === 0) d += `M${x} 0h${n}v1h-${n}z`; x += n }); return { d, n: x } }
 const qrPath = (bits: boolean[][]) => bits.map((r, y) => r.map((b, x) => (b ? `M${x} ${y}h1v1h-1z` : '')).join('')).join('')
 
+/** Our own sign as a picture, for a workbook without a company logo. */
+export const sign = () => {
+  const c = Object.assign(document.createElement('canvas'), { width: 420, height: 420 }), g = c.getContext('2d')!
+  g.scale(3, 3); g.fillStyle = '#12284c'; g.fill(new Path2D(MARK.leaf)); g.translate(-9.2, -9.2); g.scale(1.32, 1.32)
+  g.strokeStyle = '#fff'; g.lineWidth = 14; g.lineCap = g.lineJoin = 'round'; g.stroke(new Path2D(MARK.path)); g.fillStyle = '#f5a524'
+  for (const [x, y] of MARK.dots) { g.beginPath(); g.arc(x, y, 7.5, 0, 7); g.fill() }
+  return c.toDataURL('image/png')
+}
 function PageSvg({ ops, size: [W, H], rtl, image }: { ops: Op[]; size: [number, number]; rtl: boolean; image?: string }) {
   const left = (o: { x: number; w: number }) => (rtl ? W - o.x - o.w : o.x)
   return (
@@ -155,7 +163,7 @@ export function OutputDialog({ code, title, build, name, csv, onClose }: { code:
   const go = async (what: string, fn: () => Promise<unknown>) => { setBusy(what); setErr(undefined); try { await fn() } catch (e) { if ((e as Error).name !== 'AbortError') setErr(e) } finally { setBusy('') } }
   const file = fileName(specs.length === 1 && first?.number ? first.number : `${name}-${today()}`)
   const pdf = async () => { const f = await fonts(), { toPdf } = await import('./out/pdf.ts'); return new Blob([await toPdf(papers, o.paper, o.turn ? o.turn === 'landscape' : null, f, qrBits) as BlobPart], { type: 'application/pdf' }) }
-  const excel = async () => { const { writeXlsx } = await import('./out/xlsx.ts'); return writeXlsx(papers.filter((_, i) => first?.plain || i % copies === 0).map(toSheet)) }
+  const excel = async () => { const { writeXlsx } = await import('./out/xlsx.ts'); return writeXlsx(papers.filter((_, i) => first?.plain || i % copies === 0).map((x) => toSheet(x.bill && x.logo && !x.image ? { ...x, image: sign() } : x))) }
   const done = (format: string, ar: string, en: string) => { log(format); say('S', t([ar, en])) }
   const size = sheets[0] ? `${(sheets[0].size[0] / 72).toFixed(3)}in ${(sheets[0].size[1] / 72).toFixed(3)}in` : 'A4'
   return (

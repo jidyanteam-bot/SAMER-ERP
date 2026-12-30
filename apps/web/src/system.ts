@@ -2,7 +2,7 @@
 const WORDS: Record<string, string> = {
   'المستودع الرئيسي': 'Main warehouse', 'بضاعة بالطريق': 'Goods in transit', 'الشركة الرئيسية': 'Main company', 'شركتي': 'My company', 'الإدارة': 'Head office', 'غير موزع': 'Not assigned', 'عميل نقدي': 'Cash customer', 'أرباح غير مقفلة': 'Unclosed profit',
   'مدير النظام': 'Administrator', 'مدير مالي': 'Finance manager', 'محاسب': 'Accountant', 'مندوب مبيعات': 'Sales representative', 'مسؤول مشتريات': 'Buyer', 'أمين مستودع': 'Storekeeper', 'مشرف إنتاج': 'Production supervisor', 'موارد بشرية': 'HR officer', 'مدير مشاريع': 'Project manager',
-  'ضريبة القيمة المضافة 15%': 'VAT 15%', 'صفرية 0%': 'Zero rated 0%', 'ريال سعودي': 'Saudi riyal', 'دولار أمريكي': 'US dollar', 'يورو': 'Euro',
+  'ضريبة القيمة المضافة 15%': 'VAT 15%', 'صفرية 0%': 'Zero rated 0%', 'ريال سعودي': 'Saudi riyal', 'جنيه سوداني': 'Sudanese pound', 'دولار أمريكي': 'US dollar', 'يورو': 'Euro',
   'قطعة': 'pcs', 'حبة': 'pcs', 'عبوة': 'pack', 'كرتون': 'carton', 'علبة': 'box', 'كيس': 'bag', 'طقم': 'set', 'مجموعة': 'set', 'لوح': 'board', 'لتر': 'l', 'كجم': 'kg', 'كيلو': 'kg', 'كيلوجرام': 'kg', 'جرام': 'g', 'طن': 't', 'متر': 'm', 'متر مربع': 'm²', 'رول': 'roll', 'زوج': 'pair', 'دزينة': 'dozen', 'ساعة': 'hour', 'يوم': 'day', 'زيارة': 'visit', 'خدمة': 'service', 'مشروع': 'project', 'باليت': 'pallet', 'طبلية': 'pallet', 'صندوق': 'case',
   'راتب': 'Salary', 'طعام': 'Food', 'سكن': 'Housing', 'مواصلات': 'Transport', 'فواتير': 'Bills', 'صحة': 'Health', 'تعليم': 'Education', 'تسوق': 'Shopping', 'ترفيه': 'Leisure', 'صدقة': 'Charity', 'أخرى': 'Other',
   'رأس المال المدفوع': 'Paid-in capital', 'ساعات عمل على مشروع': 'Hours worked on a project', 'انتهاء الصلاحية': 'Expired', 'استيراد من ملف': 'Imported from a file', 'خطة التجديد': 'Replenishment plan',

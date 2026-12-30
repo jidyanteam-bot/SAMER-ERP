@@ -4,6 +4,7 @@ import { D, can, fail, list, need, nextNumber, one, r2, route, sum, today, zDate
 import type { Row, Tx } from '../db.ts'
 import { blockedSite, lockStock, lotsByCode, relocate, takeLots, type LotQty } from '../stock.ts'
 import { pay } from './finance.ts'
+import { explain } from './import.ts'
 import { clean } from './master.ts'
 import { invoiceOrder, saveOrder, shipOrder, zCode } from './trade.ts'
 
@@ -296,6 +297,119 @@ async function settleBill(c: Ctx, id: number, b: z.output<typeof zSettle>) {
   return one(sql, sql`update ship_bills set ${sql(done)} where id = ${id} returning *`)
 }
 
+// ── Bills from a workbook ──
+const zCell = z.string().trim().max(1000).nullish()
+const zFile = z.object({ trial: z.boolean().default(true), load: z.boolean().default(false), bills: z.array(z.object({
+  sheet: z.string().max(100), route: zCell, number: zCell, date: zCell, trip: zCell, expected_date: zCell, back_date: zCell, sales_code: zCell, salesperson: zCell, driver: zCell, track_no: zCell, truck: zCell, seal_no: zCell, checker: zCell, note: zCell,
+  crates_out: zCell, crates_back: zCell, crates_damaged: zCell, lines: z.array(z.object({ row: z.number().int(), code: zCell, load: zCell, damage: zCell, perished: zCell, return: zCell, free: zCell, batch: zCell })).max(500),
+})).min(1).max(100) })
+type FileBill = z.output<typeof zFile>['bills'][number]
+class Undo extends Error {}
+class Wrong extends Error { list: Row[]; constructor(list: Row[]) { super(); this.list = list } }
+
+/** One sheet of the workbook: a new bill, a change to a request, a load, or what came back. The figures of the sheet are the whole of it, so the same file read twice changes nothing. */
+async function importBill(c: Ctx, f: FileBill, load: boolean, products: Map<string, Row>) {
+  const { sql, user } = c, wrong: Row[] = [], bad = (row: number, ar: string, en: string) => { wrong.push({ row, ar, en }) }
+  const [, code = '', part] = /^(.*?)(?:\/([1-9]))?$/.exec(f.route ?? '') ?? []
+  const [r] = f.route ? await sql`select * from ship_routes where lower(code) in (${f.route.toLowerCase()}, ${code.trim().toLowerCase()}) order by lower(code) = ${f.route.toLowerCase()} desc limit 1` : []
+  if (!r) return fail(f.route ? `لا يوجد خط شحن بالرمز ${f.route}` : 'اكتب رمز الخط', f.route ? `No route with the code ${f.route}` : 'Enter the code of the route')
+  const day = (v: string | null | undefined, ar: string, en: string) => { if (!v) return null; const x = zDate.safeParse(v); if (!x.success) bad(0, `${ar}: تاريخ غير صحيح ${v}`, `${en}: ${v} is not a date`); return x.success ? x.data : null }
+  const number = (row: number, v: string | null | undefined, ar: string, en: string, whole = false) => { if (!v) return null; const x = (whole ? zCount : zPrice).safeParse(v); if (!x.success) { bad(row, `${ar}: قيمة غير صحيحة ${v}`, `${en}: ${v} is not a valid quantity`); return null } return String(x.data) }
+  const date = day(f.date, 'تاريخ الفاتورة', 'Delivery date'), expected = day(f.expected_date, 'تاريخ الوصول', 'Arrival date'), backOn = day(f.back_date, 'تاريخ العودة', 'Return date')
+  const trip = Number(f.trip || (r.code.toLowerCase() === code.trim().toLowerCase() && part) || 1)
+  if (!Number.isInteger(trip) || trip < 1 || trip > 9) bad(0, `رقم الرحلة ${f.trip} غير صحيح`, `Trip ${f.trip} is not a number from 1 to 9`)
+  if (!f.date) bad(0, 'اكتب تاريخ الفاتورة', 'Enter the delivery date')
+  const crates = { out: number(0, f.crates_out, 'الصناديق', 'Crates', true), back: number(0, f.crates_back, 'الصناديق العائدة', 'Crates returned', true), damaged: number(0, f.crates_damaged, 'الصناديق التالفة', 'Damaged crates', true) }
+  const lines: Row[] = []
+  for (const l of f.lines) {
+    const x: Row = { row: l.row, load: number(l.row, l.load, 'التحميل', 'Load'), damage: number(l.row, l.damage, 'التالف', 'Damage'), perished: number(l.row, l.perished, 'المنتهي', 'Perished'), return: number(l.row, l.return, 'المرتجع', 'Return'), free: number(l.row, l.free, 'المجاني', 'Free') }
+    if (![x.load, x.damage, x.perished, x.return].some((v) => D(v).gt(0))) continue // an item the route did not take
+    const p = l.code ? products.get(l.code.toLowerCase()) : undefined
+    if (!p) { bad(l.row, l.code ? `لا يوجد صنف بالرمز ${l.code}` : 'كمية بلا رمز صنف', l.code ? `No item with the code ${l.code}` : 'A quantity without the code of an item'); continue }
+    if (lines.some((y) => y.product_id === p.id)) { bad(l.row, `${p.sku}: الصنف مكرر في الفاتورة`, `${p.sku} is on the bill twice`); continue }
+    const picks = (l.batch ?? '').split(/[,،;\n]+/).map((s) => s.trim()).filter(Boolean), pick = picks.map((s) => { const [a, n] = s.split('='); return { code: a!.trim(), qty: n?.trim() || (p.track_serials ? '1' : picks.length === 1 ? x.load ?? '0' : '') } })
+    const ok = zCodes.safeParse(pick.length ? pick : null)
+    if (!ok.success) bad(l.row, `${p.sku}: اكتب التشغيلات هكذا: ‏A=20, B=4`, `${p.sku}: write the batches like this: A=20, B=4`)
+    lines.push({ ...x, product_id: p.id, sku: p.sku, pick: ok.success ? ok.data : null })
+  }
+  if (wrong.length) throw new Wrong(wrong)
+
+  const [old] = await sql`select * from ship_bills b where route_id = ${r.id} and status <> 'cancelled' and ${f.number ? sql`(number = ${f.number} or (date = ${date} and trip = ${trip})) ` : sql`date = ${date} and trip = ${trip}`} order by ${f.number ? sql`number = ${f.number} desc` : sql`id`} limit 1`
+  if (f.number && old?.number !== f.number) fail(`لا توجد فاتورة ${f.number} لهذا الخط واليوم؛ امسح الرقم لإنشاء فاتورة جديدة`, `There is no bill ${f.number} for this route and day; clear the number to create a new one`)
+  if (old && (old.date !== date || old.trip !== trip) && old.status !== 'draft') fail(`${old.number}: لا يتغير تاريخ الفاتورة أو رحلتها بعد التحميل`, `${old.number}: the day and trip of a loaded bill are fixed`)
+  const done: string[] = [], has = (k: Back) => lines.some((l) => D(l[k]).gt(0)), cameBack = BACK.some(has) || Number(crates.back) + Number(crates.damaged) > 0
+  let id = old?.id as number | undefined
+  if (!old || old.status === 'draft') {
+    const had = old ? await sql`select * from ship_bill_lines where bill_id = ${old.id}` : []
+    const own = (k: 'sales_code' | 'salesperson' | 'driver' | 'track_no' | 'truck' | 'seal_no' | 'checker' | 'note') => f[k] || old?.[k]
+    const wanted = lines.filter((l) => D(l.load).gt(0)).map((l) => { const h = had.find((x) => x.product_id === l.product_id), carry = D(h?.carry_qty).gt(l.load) ? D(l.load) : D(h?.carry_qty); return { product_id: l.product_id as number, request_qty: D(l.load).minus(carry).toString(), carry_qty: carry.toString(), free_qty: l.free ?? h?.free_qty ?? '0', note: h?.note } })
+    if (!wanted.length) fail('أدخل كمية تحميل لصنف واحد على الأقل', 'Enter a load for at least one item')
+    const head = { route_id: r.id, date: date!, trip, expected_date: expected ?? (old?.date === date ? old.expected_date : null), crates_out: crates.out ?? undefined, ...Object.fromEntries((['sales_code', 'salesperson', 'driver', 'track_no', 'truck', 'seal_no', 'checker', 'note'] as const).map((k) => [k, own(k)])) }
+    const same = old && had.length === wanted.length && wanted.every((l) => { const h = had.find((x) => x.product_id === l.product_id); return h && D(h.request_qty).eq(l.request_qty) && D(h.carry_qty).eq(l.carry_qty) && D(h.free_qty).eq(l.free_qty) }) && (crates.out === null || Number(crates.out) === old.crates_out) && Object.entries(head).every(([k, v]) => ['route_id', 'crates_out'].includes(k) || (v ?? null) === (old[k] ?? null))
+    if (!same) { id = (await saveBill(c, zBill.parse(head.crates_out === undefined && old ? { ...head, crates_out: old.crates_out, lines: wanted } : { ...head, lines: wanted }), id)).id; done.push(old ? 'change' : 'create') }
+    if (load || cameBack) {
+      need(user, 'inventory:write')
+      await loadOut(c, id!, zLoad.parse({ lines: lines.filter((l) => D(l.load).gt(0)).map((l) => ({ product_id: l.product_id, qty: l.load, pick: l.pick })), crates_out: (await one(sql, sql`select crates_out from ship_bills where id = ${id!}`)).crates_out }))
+      done.push('load')
+    }
+  }
+  const bill = await one(sql, sql`select * from ship_bills where id = ${id!}`)
+  if (bill.status !== 'draft') {
+    const now = await linesOf(sql, id!), back: Row[] = []
+    for (const l of lines) {
+      const x = now.find((n) => n.product_id === l.product_id)
+      if (l.load !== null && !D(l.load).eq(x?.load_qty)) { bad(l.row, `${l.sku}: التحميل في الملف ${D(l.load)} والمسجل ${D(x?.load_qty)}؛ غيّر التحميل من شاشة الفاتورة`, `${l.sku}: the file says ${D(l.load)} loaded, the bill ${D(x?.load_qty)}; change the load on the screen of the bill`); continue }
+      const more: Row = { product_id: l.product_id }
+      for (const [k, ar, en] of [['return', 'المرتجع', 'returned'], ['damage', 'التالف', 'damaged'], ['perished', 'المنتهي', 'perished']] as const) {
+        const d = l[k] === null ? D(0) : D(l[k]).minus(x?.[COLUMN[k]])
+        if (d.lt(0)) bad(l.row, `${l.sku}: ${ar} المسجل ${D(x?.[COLUMN[k]])} أكثر مما في الملف؛ اعكس المستند أولاً`, `${l.sku}: ${D(x?.[COLUMN[k]])} already recorded as ${en}, more than in the file; reverse the document first`)
+        else if (d.gt(0)) more[k] = d.toString()
+      }
+      if (Object.keys(more).length > 1) back.push(more)
+    }
+    const good = crates.back === null ? 0 : Number(crates.back) - bill.crates_back, lost = crates.damaged === null ? 0 : Number(crates.damaged) - bill.crates_damaged
+    if (good < 0 || lost < 0) bad(0, 'الصناديق المسجلة أكثر مما في الملف', 'More crates are recorded than the file says')
+    if (wrong.length) throw new Wrong(wrong)
+    // who drove and who checked may still be corrected on the road, and what is given free until the bill is settled
+    if (bill.status === 'loaded') {
+      const facts = Object.fromEntries((['sales_code', 'salesperson', 'driver', 'track_no', 'truck', 'seal_no', 'checker', 'note'] as const).filter((k) => f[k] && f[k] !== bill[k]).map((k) => [k, f[k]])), free = lines.filter((l) => l.free !== null && !D(l.free).eq(now.find((n) => n.product_id === l.product_id)?.free_qty))
+      if (Object.keys(facts).length) await sql`update ship_bills set ${sql(facts)} where id = ${id!}`
+      for (const l of free) await sql`update ship_bill_lines set free_qty = ${l.free} where bill_id = ${id!} and product_id = ${l.product_id}`
+      if ((Object.keys(facts).length || free.length) && !done.length) done.push('change')
+    }
+    if (back.length || good || lost) {
+      need(user, 'inventory:write')
+      if (bill.status === 'closed') fail(`${bill.number}: الفاتورة مغلقة؛ صحّح بالمرتجع على فاتورة البيع`, `${bill.number} is closed; correct it with a return on the invoice`)
+      await takeBack(c, id!, zBack.parse({ date: backOn ?? (bill.kind === 'daily' ? bill.date : today()), crates_back: good, crates_damaged: lost, lines: back }))
+      done.push('back')
+    }
+  }
+  const total = (k: string) => sum(lines.map((l) => D(l[k]))).toString()
+  return { id, number: old?.number ?? bill.number, isNew: !old, route: r.code, route_name: r.name, route_name_en: r.name_en, date, trip, items: lines.length, done, load: total('load'), return: total('return'), damage: total('damage'), perished: total('perished'), status: (await one(sql, sql`select status from ship_bills where id = ${id!}`)).status }
+}
+
+/** Every sheet is tried for real by the rules of the screens; if any fails, or it is only a trial, nothing is kept. */
+async function importBills(c: Ctx, b: z.output<typeof zFile>) {
+  mayRequest(c)
+  if (b.load) need(c.user, 'inventory:write')
+  const errors: Row[] = [], bills: Row[] = []
+  try {
+    await (c.sql as any).savepoint(async (outer: Tx) => {
+      const products = new Map((await outer`select id, sku, barcode, track_serials from products where active and type <> 'service'`).flatMap((p) => [...(p.barcode ? [[p.barcode.toLowerCase(), p]] : []), [p.sku.toLowerCase(), p]] as [string, Row][]))
+      for (const f of b.bills) {
+        try {
+          const x = await (outer as any).savepoint((s: Tx) => importBill({ ...c, sql: s } as Ctx, f, b.load, products))
+          if (bills.some((y) => y.id === x.id)) errors.push({ sheet: f.sheet, row: 0, ar: `ورقتان للفاتورة نفسها: الخط ${x.route} الرحلة ${x.trip}`, en: `Two sheets for the same bill: route ${x.route}, trip ${x.trip}` })
+          bills.push({ sheet: f.sheet, ...x })
+        } catch (e) { if (e instanceof Wrong) errors.push(...e.list.map((x) => ({ sheet: f.sheet, ...x }))); else errors.push({ sheet: f.sheet, row: 0, ...explain(e) }) }
+      }
+      if (errors.length || b.trial) throw new Undo()
+    })
+  } catch (e) { if (!(e instanceof Undo)) throw e }
+  const saved = !errors.length && !b.trial
+  return { saved, errors, bills: bills.map(({ isNew, ...x }) => (saved ? x : { ...x, ...(isNew && { id: null, number: null }) })) }
+}
+
 /** For the control screen: what lies on the trucks must be what their open bills say, and the bills what their documents say. */
 export const truckDifferences = (sql: Tx) => sql`select count(*) as v from (select b.van_id, l.product_id, sum(${left(sql)}) as q from ship_bill_lines l join ship_bills b on b.id = l.bill_id where b.status = 'loaded' group by 1, 2) x
   full join (select s.warehouse_id as van_id, s.product_id, s.qty from stock_balances s join warehouses w on w.id = s.warehouse_id where w.kind = 'van') y using (van_id, product_id) where coalesce(x.q, 0) <> coalesce(y.qty, 0)`
@@ -358,6 +472,20 @@ export function shippingRoutes(app: FastifyInstance) {
     return { bills: out }
   })
   route(app, { method: 'POST', url: '/shipping/load', perm: write, tag, summary: 'Load out several bills as requested', body: z.object({ ids: z.array(zId).min(1).max(200) }) }, async (c) => { for (const id of [...new Set(c.body.ids)].sort((a, b) => a - b)) await loadOut(c, id, zLoad.parse({})); return { loaded: new Set(c.body.ids).size } })
+
+  // Bills kept in a workbook
+  route(app, { method: 'GET', url: '/shipping/template', perm: read, tag, summary: 'What the Excel template of a day is filled with', query: zDay }, async ({ sql, query: q, user }) => {
+    const routes = await sql`select r.*, b.id as bill_id from ship_routes r left join ship_bills b on b.route_id = r.id and b.date = ${q.date} and b.trip = ${q.trip} and b.status <> 'cancelled' where (r.active or b.id is not null) and ${q.kind ? sql`r.kind = ${q.kind}` : sql`true`} order by r.kind, r.code limit 100`
+    const items = await sql`select id, sku, name, name_en, uom from products where active and type <> 'service' order by sku limit 5000`
+    const usual = await sql`select b.route_id, l.product_id from ship_bills b join ship_bill_lines l on l.bill_id = b.id where b.date between ${q.date}::date - 60 and ${q.date}::date and b.status <> 'cancelled' group by 1, 2`
+    const out: Row[] = []
+    for (const r of routes) {
+      const mine = usual.filter((x) => x.route_id === r.id).map((x) => x.product_id)
+      out.push({ ...r, bill: r.bill_id ? await detail(sql, r.bill_id, user) : null, usual: items.filter((p) => mine.includes(p.id)).map((p) => p.id) })
+    }
+    return { routes: out, items }
+  })
+  route(app, { method: 'POST', url: '/shipping/import', perm: read, tag, summary: 'Create, load and close out shipping bills from a workbook', body: zFile }, (c) => importBills(c, c.body))
 
   // Reports
   route(app, { method: 'GET', url: '/shipping/plan', perm: read, tag, summary: 'Loading plan of a day: pallets, crates and pieces to prepare', query: zDay.omit({ trip: true }) }, async ({ sql, query: q }) =>
