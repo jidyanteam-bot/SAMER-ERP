@@ -63,12 +63,13 @@ test('dates and numbers after Arabic text do not turn round on the screen', asyn
   assert.equal(upright('التاريخ: 2026-03-10'), 'التاريخ: \u20662026-03-10\u2069'); assert.equal(upright('Date: 2026-03-10'), 'Date: 2026-03-10')
 })
 test('the shipping bill keeps its own form: left to right, empty boxes for what comes back', async () => {
-  const row = (cells: string[]) => ({ cells, n: cells.map((x, i) => (i > 1 && Number(x) ? Number(x) : null)) }), bill = { title: ['فاتورة شحن', 'Shipping Bill'] as [string, string], left: [['Route', 'R1']] as [string, string][], mid: '4 TON', right: [['Serial NO.', 'DD/260105-01'], ['Track NO', '77', true]] as [string, string, boolean?][], heads: ['Code', 'Description', 'Load', 'Unit', 'Damage', 'Perished', 'Return'], under: ['Route', 'R1'] as [string, string], rows: [row(['CRATES', 'CRATES', '12', 'PIECE', '', '', '']), row(['A-1', 'حليب طازج', '240', 'علبة', '', '', ''])], note: '', total: ['TOTAL', '252'] as [string, string], out: 'Load Out', back: 'Load IN', signs: [['Checker', ''], ['SalesMan', ''], ['Security', '']] as [string, string][], sign: 'Signature' }
+  const row = (cells: string[]) => ({ cells, n: cells.map((x, i) => (i > 1 && Number(x) ? Number(x) : null)) }), bill = { title: ['فاتورة شحن', 'Shipping Bill'] as [string, string], left: [['Route', 'R1']] as [string, string][], mid: '4 TON', right: [['Serial NO.', 'DD/260105-01'], ['Track NO', '77', true]] as [string, string, boolean?][], heads: ['Code', 'Description', 'Load', 'Unit', 'Damage', 'Perished', 'Return'], under: ['Route', 'R1'] as [string, string], rows: [row(['CRATES', 'CRATES', '12', 'PIECE', '', '', '']), row(['A-1', 'حليب طازج', '240', 'علبة', '', '', ''])], note: '', total: ['TOTAL', '252'] as [string, string], out: 'Load Out', back: 'Load IN', signs: [['Checker', ''], ['Salesman', ''], ['Security', '']] as [string, string][] }
   const p = paper(1, { number: 'DD/260105-01', bill, image: null })
   const measure = (s: string, z: number) => s.length * z * 0.5, one = layout(p, 'A4', false, measure), at = (s: string) => { const o = one.ops.find((x) => x.k === 'text' && x.s === s); assert.ok(o, s); return o as { x: number; y: number } }
   assert.equal(one.pages, 1)
   assert.ok(at('Code').x < at('Description').x && at('Load').x < at('Unit').x && at('Perished').x < at('Return').x)
-  assert.ok(at('240').y > at('12').y && at('TOTAL').y > at('240').y && at('Signature').y > at('TOTAL').y)
+  assert.ok(at('240').y > at('12').y && at('TOTAL').y > at('240').y && at('Security').y > at('TOTAL').y)
+  for (const who of ['Checker', 'Salesman', 'Security']) assert.equal(one.ops.filter((o) => o.k === 'text' && o.s === who).length, 2, who) // under Load Out and under Load IN
   assert.ok(layout({ ...p, bill: { ...bill, rows: Array.from({ length: 90 }, () => row(['A-1', 'x', '1', 'u', '', '', ''])) } }, 'A4', false, measure).pages > 1)
   const sheet = toSheet(p); assert.equal(sheet.rtl, false); assert.ok(sheet.rows.some((r) => r[0]?.v === 'A-1' && r[2]?.v === 240 && r[6]?.v === null))
   assert.equal(new TextDecoder('latin1').decode((await toPdf([p], 'A4', null, fonts)).slice(0, 5)), '%PDF-')

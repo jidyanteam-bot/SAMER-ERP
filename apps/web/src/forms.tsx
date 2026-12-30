@@ -93,7 +93,7 @@ export const shippingSpec = (b: Row): Spec => inLang('en', () => {
       heads: ['Code', 'Description', 'Load', 'Unit', 'Damage', 'Perished', 'Return'], under: ['Route', b.route],
       rows: [...(b.crates_out ? [row(['CRATES', 'CRATES', String(b.crates_out), 'PIECE', plain(b.crates_damaged), '', plain(b.crates_back)])] : []), ...lines.map((l) => row([l.sku, nameOf(l, 'product'), String(l.load), l.uom, plain(l.damage_qty), plain(l.perished_qty), plain(l.return_qty)]))],
       note: [...lines.filter((l) => Number(l.free_qty)).map((l) => `${qty(l.free_qty)} Free ${nameOf(l, 'product')}`), b.note, b.seal_no && `Seal NO ${b.seal_no}`].filter(Boolean).join(' · '), total: ['TOTAL', String(Math.round(sum * 1e4) / 1e4)],
-      out: 'Load Out', back: 'Load IN', signs: [['Checker', b.checker ?? ''], ['SalesMan', ''], ['Security', '']], sign: 'Signature',
+      out: 'Load Out', back: 'Load IN', signs: [['Checker', b.checker ?? ''], ['Salesman', ''], ['Security', '']],
     },
   }
 })
