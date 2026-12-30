@@ -46,7 +46,7 @@ export async function migrate() {
     const sql = t as unknown as Tx
     await sql`select pg_advisory_xact_lock(4710)`
     if ((await sql`select 1 from users limit 1`).length) return false
-    await bootstrap(sql, { email, name: 'مدير النظام', password_hash, currency: process.env.BASE_CURRENCY ?? 'SAR', company: 'شركتي' })
+    await bootstrap(sql, { email, name: 'مدير النظام', password_hash, currency: process.env.BASE_CURRENCY || 'SDG', company: 'شركتي' })
     return true
   })
   if (created && !given) console.log(`\n  First administrator: ${email}\n  Password (shown once): ${password}\n`)

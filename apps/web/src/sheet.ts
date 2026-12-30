@@ -81,7 +81,7 @@ export function tidy(raw: string, type?: 'date' | 'number'): string {
   const s = raw.trim()
   if (!type || !s) return s
   const d = digits(s)
-  if (type === 'number') return d.replace(/[,٬\s\u00a0]|ر\.?س\.?|SAR/gi, '').replace('٫', '.')
+  if (type === 'number') return d.replace(/[,٬\s\u00a0]|ر\.?س\.?|ج\.?س\.?|SAR|SDG|USD|\$/gi, '').replace('٫', '.')
   if (/^\d{5}(\.\d+)?$/.test(d)) return fromSerial(Number(d))
   const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$/.exec(d), y = /^(\d{4})[/.-](\d{1,2})[/.-](\d{1,2})(?:[T ].*)?$/.exec(d)
   if (m) return `${m[3]}-${m[2]!.padStart(2, '0')}-${m[1]!.padStart(2, '0')}`

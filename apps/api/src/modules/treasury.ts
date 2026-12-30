@@ -23,7 +23,7 @@ export function readCsv(text: string): string[][] {
 }
 const western = (s: string) => s.replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/٫/g, '.').replace(/٬/g, ',')
 function readAmount(raw: string): string | null {
-  let s = western(raw).replace(/[\s\u200e\u200f]|SAR|ر\.?س\.?/gi, '')
+  let s = western(raw).replace(/[\s\u200e\u200f]|SAR|SDG|USD|\$|ر\.?س\.?|ج\.?س\.?/gi, '')
   if (!s || s === '-') return null
   const neg = /^\(.*\)$/.test(s) || /^-|-$|DR$/i.test(s)
   s = s.replace(/[()+-]|DR$|CR$/gi, '')

@@ -12,6 +12,7 @@ await root?.unsafe(`create database ${name}`)
 if (!phone) process.env.DATABASE_URL = Object.assign(new URL(server), { pathname: `/${name}` }).href
 process.env.ADMIN_PASSWORD = 'admin-password'
 process.env.LOGIN_RATE_LIMIT = '1000'
+process.env.BASE_CURRENCY ??= 'SAR' // the figures in these tests are written in riyals; currency.test.ts starts from the default
 
 const { db } = await import('../src/db.ts')
 const { migrate } = await import('../src/migrate.ts')

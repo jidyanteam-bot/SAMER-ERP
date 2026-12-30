@@ -17,7 +17,7 @@ services:
       DATABASE_URL: postgres://nasaq:${DB_PASSWORD}@db:5432/nasaq
       ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
-      BASE_CURRENCY: ${BASE_CURRENCY:-SAR}
+      BASE_CURRENCY: ${BASE_CURRENCY:-SDG}
       COMPANY_TZ: ${COMPANY_TZ:-Asia/Riyadh}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       TRUST_PROXY: ${TRUST_PROXY:-false}

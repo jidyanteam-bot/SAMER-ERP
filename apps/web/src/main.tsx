@@ -9,7 +9,7 @@ import { ApiError, UserContext, lang, queryClient, t, useApi, useCan, type User 
 import { Invoice, Journal, Mrp, Order, Payments, Payroll, Production, Settings, Users } from './pages/documents.tsx'
 import { Dashboard, Integrity, Periods, REPORTS, ReportPage } from './pages/reports.tsx'
 import { Allocation, Analysis, Distribution, Lot, Planning, Requisition, Scan, Transfer, Wave } from './pages/supply.tsx'
-import { Companies, Emails } from './pages/platform.tsx'
+import { Companies, Currency, Emails } from './pages/platform.tsx'
 import { PosSession, Till } from './pages/pos.tsx'
 import { LandedCosts, Rfq } from './pages/sourcing.tsx'
 import { Bank, Eos, Fx } from './pages/treasury.tsx'
@@ -51,7 +51,7 @@ function Shell({ user }: { user: User }) {
           <Route path="/work-orders/:id" element={<WorkOrder />} /><Route path="/tickets/:id" element={<Ticket />} /><Route path="/claims/:id" element={<Claim />} />
           <Route path="/migo" element={<Migo />} /><Route path="/material-docs/:source/:id" element={<MaterialDoc />} /><Route path="/reservations/:id" element={<Reservation />} /><Route path="/picking" element={<Picking />} />
           <Route path="/shipping/:id" element={<ShippingBill />} /><Route path="/shipping/return" element={<EndOfDay />} /><Route path="/shipping/cockpit" element={<Cockpit />} /><Route path="/shipping/transport" element={<Transport />} /><Route path="/shipping/warehouse" element={<VanWarehouse />} /><Route path="/shipping/requests" element={<Requests />} /><Route path="/shipping/report" element={<ShipReport />} /><Route path="/shipping/day" element={<DayTotal />} /><Route path="/shipping/plan" element={<LoadPlan />} /><Route path="/shipping/crates" element={<Crates />} /><Route path="/shipping/performance" element={<Performance />} />
-          <Route path="/outputs" element={<Outputs />} /><Route path="/output-log" element={<OutputLog />} /><Route path="/print-settings" element={<PrintSettings />} /><Route path="/labels" element={<Labels />} />
+          <Route path="/currency" element={<Currency />} /><Route path="/outputs" element={<Outputs />} /><Route path="/output-log" element={<OutputLog />} /><Route path="/print-settings" element={<PrintSettings />} /><Route path="/labels" element={<Labels />} />
           <Route path="*" element={<p>{t(['الصفحة غير موجودة', 'Page not found'])}</p>} />
         </Routes>
     </Frame>

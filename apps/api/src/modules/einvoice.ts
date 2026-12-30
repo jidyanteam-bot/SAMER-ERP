@@ -32,7 +32,7 @@ function party(tag: string, p: Row) {
 }
 
 /** The invoice as UBL 2.1 in the ZATCA profile. `qr` is left out of the text that is hashed, as the specification requires. */
-export function ubl(i: Row, lines: readonly Row[], e: { uuid: string; icv: number; pih: string; qr?: string }, seller: Row, buyer: Row, original: string | null): string {
+export function ubl(i: Row, lines: readonly Row[], e: { uuid: string; icv: number; pih: string; qr?: string }, seller: Row, buyer: Row, original: string | null, base: string): string {
   const cur = i.currency, m = (tag: string, v: unknown, c = cur) => `<cbc:${tag} currencyID="${x(c)}">${D(v as string).toFixed(2)}</cbc:${tag}>`
   const standard = Boolean(buyer.tax_number), at = stamp(i.issued_at)
   const category = (rate: string) => (D(rate).gt(0) ? 'S' : 'Z')
@@ -43,14 +43,14 @@ export function ubl(i: Row, lines: readonly Row[], e: { uuid: string; icv: numbe
   const total = (list: readonly Row[], k: string) => list.reduce((s, l) => s.plus(l[k]), D(0))
   return `<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:ext="urn:oasis:names:specification:ubl:schema:xsd:CommonExtensionComponents-2">`
     + `<cbc:ProfileID>reporting:1.0</cbc:ProfileID><cbc:ID>${x(i.number)}</cbc:ID><cbc:UUID>${e.uuid}</cbc:UUID><cbc:IssueDate>${at.slice(0, 10)}</cbc:IssueDate><cbc:IssueTime>${at.slice(11)}</cbc:IssueTime>`
-    + `<cbc:InvoiceTypeCode name="${standard ? '0100000' : '0200000'}">${i.kind === 'credit' ? 381 : 388}</cbc:InvoiceTypeCode>${el('cbc:Note', i.notes)}<cbc:DocumentCurrencyCode>${x(cur)}</cbc:DocumentCurrencyCode><cbc:TaxCurrencyCode>SAR</cbc:TaxCurrencyCode>`
+    + `<cbc:InvoiceTypeCode name="${standard ? '0100000' : '0200000'}">${i.kind === 'credit' ? 381 : 388}</cbc:InvoiceTypeCode>${el('cbc:Note', i.notes)}<cbc:DocumentCurrencyCode>${x(cur)}</cbc:DocumentCurrencyCode><cbc:TaxCurrencyCode>${x(base)}</cbc:TaxCurrencyCode>`
     + (original ? `<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>${x(original)}</cbc:ID></cac:InvoiceDocumentReference></cac:BillingReference>` : '')
     + ref('ICV', `<cbc:UUID>${e.icv}</cbc:UUID>`) + ref('PIH', embed(e.pih)) + (e.qr ? ref('QR', embed(e.qr)) : '')
     + party('AccountingSupplierParty', seller) + party('AccountingCustomerParty', buyer)
     + `<cac:Delivery><cbc:ActualDeliveryDate>${i.date}</cbc:ActualDeliveryDate></cac:Delivery>`
     + `<cac:PaymentMeans><cbc:PaymentMeansCode>1</cbc:PaymentMeansCode>${i.kind === 'credit' ? el('cbc:InstructionNote', i.notes || 'Return') : ''}</cac:PaymentMeans>`
     + `<cac:TaxTotal>${m('TaxAmount', i.tax_total)}${rates.map(([r, ls]) => `<cac:TaxSubtotal>${m('TaxableAmount', total(ls, 'net'))}${m('TaxAmount', total(ls, 'tax'))}<cac:TaxCategory><cbc:ID>${category(r)}</cbc:ID><cbc:Percent>${D(r).toFixed(2)}</cbc:Percent>${category(r) === 'Z' ? el('cbc:TaxExemptionReasonCode', seller.zero_code) + el('cbc:TaxExemptionReason', seller.zero_reason) : ''}${scheme}</cac:TaxCategory></cac:TaxSubtotal>`).join('')}</cac:TaxTotal>`
-    + `<cac:TaxTotal>${m('TaxAmount', i.base_tax, 'SAR')}</cac:TaxTotal>`
+    + `<cac:TaxTotal>${m('TaxAmount', i.base_tax, base)}</cac:TaxTotal>`
     + `<cac:LegalMonetaryTotal>${m('LineExtensionAmount', i.subtotal)}${m('TaxExclusiveAmount', i.subtotal)}${m('TaxInclusiveAmount', i.total)}${m('AllowanceTotalAmount', 0)}${m('PrepaidAmount', 0)}${m('PayableAmount', i.total)}</cac:LegalMonetaryTotal>`
     + lines.map((l, n) => `<cac:InvoiceLine><cbc:ID>${n + 1}</cbc:ID><cbc:InvoicedQuantity unitCode="PCE">${D(l.qty)}</cbc:InvoicedQuantity>${m('LineExtensionAmount', l.net)}<cac:TaxTotal>${m('TaxAmount', l.tax)}${m('RoundingAmount', D(l.net).plus(l.tax))}</cac:TaxTotal>`
       + `<cac:Item><cbc:Name>${x(l.description)}</cbc:Name><cac:ClassifiedTaxCategory><cbc:ID>${category(l.tax_rate)}</cbc:ID><cbc:Percent>${D(l.tax_rate).toFixed(2)}</cbc:Percent>${scheme}</cac:ClassifiedTaxCategory></cac:Item><cac:Price><cbc:PriceAmount currencyID="${x(cur)}">${r2(l.net).div(l.qty).toDecimalPlaces(6)}</cbc:PriceAmount></cac:Price></cac:InvoiceLine>`).join('')
@@ -68,9 +68,10 @@ export async function issueEInvoice({ sql }: Ctx, inv: Row) {
   const original = inv.credited_id ? (await one(sql, sql`select number from invoices where id = ${inv.credited_id}`)).number as string : null
   const [{ uuid }] = await sql`select gen_random_uuid()::text as uuid` as any
   const e = { uuid, icv: c!.last as number, pih: (prev?.hash as string) ?? FIRST_HASH }
-  const hash = createHash('sha256').update(ubl(inv, lines, e, seller, buyer, original)).digest('base64')
+  const base = await setting(sql, 'base_currency') as string
+  const hash = createHash('sha256').update(ubl(inv, lines, e, seller, buyer, original, base)).digest('base64')
   const qr = qrTlv([seller.name, seller.tax_number, stamp(inv.issued_at), D(inv.base_total).toFixed(2), D(inv.base_tax).toFixed(2)])
-  await sql`insert into einvoices ${sql({ invoice_id: inv.id, icv: e.icv, uuid, previous_hash: e.pih, hash, qr, xml: '<?xml version="1.0" encoding="UTF-8"?>\n' + ubl(inv, lines, { ...e, qr }, seller, buyer, original) })}`
+  await sql`insert into einvoices ${sql({ invoice_id: inv.id, icv: e.icv, uuid, previous_hash: e.pih, hash, qr, xml: '<?xml version="1.0" encoding="UTF-8"?>\n' + ubl(inv, lines, { ...e, qr }, seller, buyer, original, base) })}`
 }
 
 export function einvoiceRoutes(app: FastifyInstance) {

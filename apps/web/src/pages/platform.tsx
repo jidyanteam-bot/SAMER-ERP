@@ -1,8 +1,8 @@
 import { Bell as BellIcon, Download, Paperclip, Trash2 } from 'lucide-react'
 import { useContext, useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ApiError, UserContext, api, lang, query, queryClient, saveFile, t, useApi, useCan, useSend, type Row } from '../lib.tsx'
-import { Action, Alert, List, Loading, Modal, Table, Title } from '../ui.tsx'
+import { ApiError, ENUM, UserContext, api, lang, query, queryClient, saveFile, t, useApi, useCan, useSend, type Row } from '../lib.tsx'
+import { Action, Alert, Form, List, Loading, Modal, Table, Title, type Field } from '../ui.tsx'
 
 const size = (n: number) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(0)} KB` : `${(n / 1048576).toFixed(1)} MB`)
 const time = (v: string) => <span className="num">{new Date(v).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</span>
@@ -72,11 +72,31 @@ export function Emails() {
   )
 }
 
+/** OB22: Sudanese pound or dollar, and what a dollar is worth today. */
+export function Currency() {
+  const { data: d, error } = useApi<Row>('/settings/currency'), can = useCan(), [saved, setSaved] = useState(false)
+  return (
+    <>
+      <Title sub={t(['العملة التي تُمسك بها الدفاتر وتُكتب بها الأسعار والتقارير.', 'The currency of the books, the prices and the reports.'])}>{t(['عملة الشركة', 'Company currency'])}</Title>
+      <Alert error={error} />
+      {d ? <section className="card p-5 max-w-3xl">
+        <p className="mb-3">{t(['العملة الحالية', 'Present currency'])}: <b>{ENUM[d.base] ? t(ENUM[d.base]!) : d.base}</b></p>
+        {d.locked && <p className="text-mute mb-3">{t(['سُجلت مستندات بالعملة الحالية، فلم تعد تتغير. لاستخدام عملة أخرى أنشئ شركة جديدة من الكود OX02.', 'Documents exist in the present currency, so it no longer changes. To use another, create a new company with code OX02.'])}</p>}
+        {d.locked && !['SDG', 'USD'].includes(d.base) ? null : <Form key={`${d.base}${d.usd_rate}`} readOnly={!can('admin:write')} initial={{ base: ['SDG', 'USD'].includes(d.base) ? d.base : 'SDG', usd_rate: d.usd_rate ?? '' }} action="/settings/currency" method="PUT" onDone={() => { setSaved(true); void queryClient.invalidateQueries() }}
+          fields={[...(d.locked ? [] : [{ key: 'base', label: ['عملة الدفاتر', 'Currency of the books'], type: 'select', required: true, options: ['SDG', 'USD'], hint: ['اخترها قبل أول مستند. الأسعار التي كتبتها تبقى أرقامها كما هي ولا تُحوَّل.', 'Choose before the first document. Prices already entered keep their figures; they are not converted.'] } as Field]),
+            { key: 'usd_rate', label: ['سعر الدولار بالجنيه', 'Pounds for one dollar'], type: 'number', hint: ['كم جنيهاً يساوي الدولار الواحد. لازم للتعامل بالعملتين معاً، ويمكن تحديثه كل يوم؛ المستندات السابقة لا تتأثر.', 'How many pounds one dollar is worth. Needed to deal in both currencies; update it as often as you like, earlier documents are not affected.'] }]}
+          transform={(b) => ({ base: b.base ?? d.base, usd_rate: b.usd_rate })} />}
+        {saved && <p role="status" className="text-good mt-2">{t(['تم الحفظ', 'Saved'])}</p>}
+      </section> : !error && <Loading />}
+    </>
+  )
+}
+
 export function Companies() {
   const { data, error } = useApi<Row[]>('/companies'), can = useCan(), me = useContext(UserContext)
   return (
     <>
-      <Title sub={t(['لكل شركة دفاترها ومستنداتها ومستخدموها، وتجتمع في «القوائم الموحدة».', 'Each company has its own books, documents and users; they meet in the consolidated statements.'])} actions={can('admin:write') && me.company_id === 1 && <Action main label={['شركة جديدة', 'New company']} path="/companies" fields={[{ key: 'name', label: ['اسم الشركة', 'Company name'], required: true }, { key: 'base_currency', label: ['العملة الأساسية (لا تتغير لاحقاً)', 'Base currency (cannot change later)'], def: 'SAR', required: true }]} onDone={() => void queryClient.invalidateQueries()} />}>{t(['الشركات', 'Companies'])}</Title>
+      <Title sub={t(['لكل شركة دفاترها ومستنداتها ومستخدموها، وتجتمع في «القوائم الموحدة».', 'Each company has its own books, documents and users; they meet in the consolidated statements.'])} actions={can('admin:write') && me.company_id === 1 && <Action main label={['شركة جديدة', 'New company']} path="/companies" fields={[{ key: 'name', label: ['اسم الشركة', 'Company name'], required: true }, { key: 'base_currency', label: ['العملة الأساسية (لا تتغير بعد أول مستند)', 'Base currency (fixed after the first document)'], type: 'select', options: ['SDG', 'USD'], def: 'SDG', required: true }]} onDone={() => void queryClient.invalidateQueries()} />}>{t(['الشركات', 'Companies'])}</Title>
       <Alert error={error} />
       <section className="card">{data ? <Table rows={data} cols={[{ key: 'name', label: ['الشركة', 'Company'] }, { key: 'currency', label: ['العملة', 'Currency'] }, { key: 'tax_number', label: ['الرقم الضريبي', 'Tax number'] }, { key: 'users', label: ['المستخدمون', 'Users'], type: 'int' }, { key: 'created_at', label: ['أُنشئت', 'Created'], render: (r) => time(r.created_at) }]} /> : !error && <Loading />}</section>
       <p className="text-mute mt-3">{t(['لإعطاء مستخدم صلاحية في شركة أخرى: انتقل إليها من القائمة الجانبية، ثم أضفه في «المستخدمون» بالبريد نفسه. وللمعاملات بين الشركات: اختر الشركة في بطاقة العميل أو المورد.', 'To give someone access to another company, switch to it and add them under Users with the same e-mail. For trade between companies, choose the company on the customer or supplier card.'])}</p>

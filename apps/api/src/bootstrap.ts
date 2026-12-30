@@ -84,6 +84,10 @@ const ROLES: [string, string, string[]][] = [
   ['مدير مشاريع', 'Project manager', [...all('projects'), 'partners:read', 'sales:read', 'sales:write']],
 ]
 
+/** The currencies books can be kept in; the first is what a new company starts with. */
+export const BASES = { SDG: 'جنيه سوداني', USD: 'دولار أمريكي' }
+const NAMES: Record<string, string> = { ...BASES, SAR: 'ريال سعودي' }
+
 /** Minimum data for an empty company, including its first administrator. */
 export async function bootstrap(sql: Tx, o: { email: string; name: string; password_hash: string; currency: string; company: string }) {
   const settings: Record<string, any> = {
@@ -95,7 +99,7 @@ export async function bootstrap(sql: Tx, o: { email: string; name: string; passw
   for (const [key, value] of Object.entries(settings)) await sql`insert into settings values (${key}, ${sql.json(value)})`
   for (const [name, name_en, permissions] of ROLES) await sql`insert into roles ${sql({ name, name_en, permissions })}`
   await sql`insert into users (email, name, password_hash, role_id) values (${o.email}, ${o.name}, ${o.password_hash}, 1)`
-  await sql`insert into currencies ${sql([{ code: o.currency, name: o.currency === 'SAR' ? 'ريال سعودي' : o.currency, rate: '1' }])}`
+  await sql`insert into currencies ${sql([{ code: o.currency, name: NAMES[o.currency] ?? o.currency, rate: '1' }])}`
   await sql`insert into taxes ${sql([{ name: 'ضريبة القيمة المضافة 15%', rate: '15' }, { name: 'صفرية 0%', rate: '0' }])}`
   const ids = new Map<string, number>()
   for (const [code, name, name_en, type, f = ''] of CHART) {
