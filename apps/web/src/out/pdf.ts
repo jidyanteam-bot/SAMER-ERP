@@ -1,7 +1,7 @@
 import type { PDFDocument, PDFFont, PDFPage } from 'pdf-lib'
 import { reads, runs } from './bidi.ts'
 import { code128 } from './code128.ts'
-import { LABELS, MARK, layout, wrap, type Label1, type Paper } from './paper.ts'
+import { fromRight, LABELS, MARK, layout, wrap, type Label1, type Paper } from './paper.ts'
 
 /** Draws the documents as a PDF with real, selectable text. Works without a network: library and fonts come with the program. */
 export type Fonts = { regular: ArrayBuffer | Uint8Array; bold: ArrayBuffer | Uint8Array }
@@ -44,7 +44,7 @@ const finish = async (doc: PDFDocument, title: string, lang: string) => { doc.se
 export async function toPdf(papers: Paper[], paper: string, landscape: boolean | null, fonts: Fonts, qrBits: QrBits): Promise<Uint8Array> {
   const d = await open(fonts), image = papers.find((p) => p.image)?.image, png = image ? await d.doc.embedPng(image).catch(() => null) : null
   for (const p of papers) {
-    const rtl = p.lang === 'ar', { ops, pages, size: [W, H] } = layout(p, paper, landscape ?? !!p.landscape, d.measure), sheets = Array.from({ length: pages }, () => d.doc.addPage([W, H]))
+    const rtl = fromRight(p, paper), { ops, pages, size: [W, H] } = layout(p, paper, landscape ?? !!p.landscape, d.measure), sheets = Array.from({ length: pages }, () => d.doc.addPage([W, H]))
     for (const o of ops) {
       const page = sheets[o.page]!, left = rtl ? W - o.x - o.w : o.x
       if (o.k === 'rect') page.drawRectangle({ x: left, y: H - o.y - o.h, width: o.w, height: o.h, color: d.color(o.color) })

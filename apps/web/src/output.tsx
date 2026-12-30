@@ -5,14 +5,15 @@ import { createPortal } from 'react-dom'
 import { ENUM, STATUS, android, api, inLang, lang, money, nameOf, printPage, qty, saveFile, say, t, today, useApi, useLookups, whole, type Label, type Lang, type Row } from './lib.tsx'
 import { code128 } from './out/code128.ts'
 import { reads, upright } from './out/bidi.ts'
-import { LABELS, MARK, SIZES, layout, toSheet, type Cell, type Label1, type Op, type PTable, type Paper } from './out/paper.ts'
+import type { Bill } from './out/bill.ts'
+import { LABELS, MARK, SIZES, fromRight, layout, toSheet, type Cell, type Label1, type Op, type PTable, type Paper } from './out/paper.ts'
 import type { Style } from './out/xlsx.ts'
 import { Alert, Modal, On, numeric, type Col } from './ui.tsx'
 
 /** What a document says, before the choice of language, paper and format. Built while the output language is active. */
 export type Spec = {
   title: Label; number?: string; doc?: [type: string, id: number]; status?: string; meta?: [Label, any][]; parties?: [Label, (string | null | undefined | false)[]][]
-  tables: { title?: Label; cols: Col[]; rows: readonly Row[]; foot?: Row }[]; totals?: [Label, string, boolean?][]; notes?: [Label, any][]; signs?: Label[]; qr?: string; barcode?: boolean; plain?: boolean // plain: a list or report, without the letterhead
+  tables: { title?: Label; cols: Col[]; rows: readonly Row[]; foot?: Row }[]; totals?: [Label, string, boolean?][]; notes?: [Label, any][]; signs?: Label[]; qr?: string; barcode?: boolean; plain?: boolean; bill?: Bill // plain: a list or report, without the letterhead; bill: laid out as a shipping bill
 }
 type Options = { lang: Lang; paper: string; turn: '' | 'portrait' | 'landscape'; copies: number; prices: boolean; signs: boolean; logo: boolean; terms: boolean; mark: boolean }
 
@@ -60,7 +61,7 @@ function toPaper(s: Spec, o: Options, code: string, company: Row, print: Row, st
     parties: (s.parties ?? []).map(([k, l]) => ({ title: t(k), lines: l.filter(Boolean) as string[] })).filter((x) => x.lines.length), tables,
     totals: o.prices ? (s.totals ?? []).map(([k, v, b]) => [t(k), v, !!b]) : [], qr: s.qr, barcode: s.barcode ? s.number : undefined,
     notes: [...(s.notes ?? []).filter(([, v]) => v).map(([k, v]) => ({ title: t(k), text: String(v) })), ...(o.terms && !s.plain && print.terms ? [{ title: t(['الشروط والأحكام', 'Terms and conditions']), text: print.terms as string }] : [])],
-    signs: o.signs ? (s.signs ?? []).map(t) : [], footer: s.plain ? undefined : print.footer || undefined, printed: `${t(['طُبع في', 'Printed'])} ${stampTime()} · ${code}`, page: [t(['صفحة', 'Page']), t(['من', 'of'])], landscape: tables.some((x) => x.cols.length > 8),
+    signs: o.signs ? (s.signs ?? []).map(t) : [], footer: s.plain ? undefined : print.footer || undefined, printed: `${t(['طُبع في', 'Printed'])} ${stampTime()} · ${code}`, page: [t(['صفحة', 'Page']), t(['من', 'of'])], landscape: !s.bill && tables.some((x) => x.cols.length > 8), bill: s.bill,
   }
 }
 
@@ -148,7 +149,7 @@ export function OutputDialog({ code, title, build, name, csv, onClose }: { code:
     return toPaper(s, o, code, company, print, stamp)
   }))), [specs, JSON.stringify(o), company, print, past?.times])
   const sheets = useMemo(() => (loaded ? papers.map((p) => ({ p, ...layout(p, o.paper, o.turn ? o.turn === 'landscape' : !!p.landscape, measure) })) : []), [papers, loaded, o.paper, o.turn])
-  const pages = sheets.flatMap((s, i) => Array.from({ length: s.pages }, (_, n) => ({ k: `${i}-${n}`, ops: s.ops.filter((x) => x.page === n), size: s.size, rtl: s.p.lang === 'ar', image: s.p.image })))
+  const pages = sheets.flatMap((s, i) => Array.from({ length: s.pages }, (_, n) => ({ k: `${i}-${n}`, ops: s.ops.filter((x) => x.page === n), size: s.size, rtl: fromRight(s.p, o.paper), image: s.p.image })))
   const log = (format: string) => { for (const s of specs) if (s.doc) void api('/outputs', 'POST', { output: code, doc_type: s.doc[0], doc_id: s.doc[1], number: s.number, format, copies, lang: o.lang }).catch(() => {}) }
   const go = async (what: string, fn: () => Promise<unknown>) => { setBusy(what); setErr(undefined); try { await fn() } catch (e) { if ((e as Error).name !== 'AbortError') setErr(e) } finally { setBusy('') } }
   const file = fileName(specs.length === 1 && first?.number ? first.number : `${name}-${today()}`)

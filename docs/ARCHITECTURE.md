@@ -40,6 +40,12 @@ packaging/android     WebView client for a running server
 
 A reservation (`modules/reservations.ts`) lowers what is *available* but not what is *on hand*, and posts no journal entry. Sales, allocation, replenishment and MRP all read availability net of open reservations. Issuing against it goes through the same goods issue as everything else.
 
+## Shipping bills
+
+A route (`ship_routes`) owns a warehouse of kind `van`. `modules/shipping.ts` moves goods between the loading warehouse, the van and the blocked site: `ship_docs` is one posted document per kind (load, return, damage, perished, arrival), and `ship_bill_lines` holds the running totals. Loading and returning post no journal entry, because the company still owns the goods. Settling a customer route creates an order, a delivery from the van, an invoice and a payment through the same functions as any other sale; settling a route to our own site posts an arrival there. Triggers in `007_shipping.sql` keep every other module away from vans, `stock_position.loaded` shows what is on trucks, and two integrity checks compare vans with open bills and bills with their documents.
+
+The printed bill (`apps/web/src/out/bill.ts`) has its own layout for paper, PDF and Excel and always runs from left to right.
+
 ## Printed output
 
 `forms.tsx` turns a record into a neutral description (`Spec`), `out/paper.ts` lays it out once, and the preview, the printer and the PDF draw that same layout. The Excel file is written from the same description with real numbers and dates. Fonts and libraries come with the program, so it works offline. `print_log` records who printed what; from the second time on, the copy is marked.

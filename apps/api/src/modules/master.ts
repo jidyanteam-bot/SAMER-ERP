@@ -22,8 +22,8 @@ export const resources: Resource[] = [
       coalesce((select sum(base) from open_balances where partner_id = p.id and side = 'purchase'), 0) as payable from partners p` },
   { url: '/products', table: 'products', mod: 'inventory', tag: 'Master data', search: ['sku', 'name', 'name_en', 'barcode'], filters: ['type'],
     before: async (_c, b) => { if (b.track_serials) b.track_lots = true },
-    schema: z.object({ sku: code, name, name_en: text, type: z.enum(['goods', 'raw', 'finished', 'service']), uom: z.string().min(1).max(30).default('قطعة'), barcode: z.string().trim().min(1).max(60).nullish(), sale_price: zPrice.default('0'), purchase_price: zPrice.default('0'), tax_id: zId.nullish(), supplier_id: zId.nullish(), reorder_point: oq, reorder_qty: oq, track_lots: z.boolean().default(false), track_serials: z.boolean().default(false), weight: oq, shelf_life_days: z.coerce.number().int().min(1).max(36500).nullish(), lead_time_days: z.coerce.number().int().min(0).max(730).default(7), pack_qty: zQty.default('1'), active }),
-    view: (sql) => sql`select p.*, s.on_hand, s.value, s.reserved, s.incoming, s.blocked, s.on_hand - s.reserved as available from products p left join stock_position s on s.product_id = p.id` },
+    schema: z.object({ sku: code, name, name_en: text, type: z.enum(['goods', 'raw', 'finished', 'service']), uom: z.string().min(1).max(30).default('قطعة'), barcode: z.string().trim().min(1).max(60).nullish(), sale_price: zPrice.default('0'), purchase_price: zPrice.default('0'), tax_id: zId.nullish(), supplier_id: zId.nullish(), reorder_point: oq, reorder_qty: oq, track_lots: z.boolean().default(false), track_serials: z.boolean().default(false), weight: oq, shelf_life_days: z.coerce.number().int().min(1).max(36500).nullish(), lead_time_days: z.coerce.number().int().min(0).max(730).default(7), pack_qty: zQty.default('1'), crate_qty: oq, pallet_qty: oq, active }),
+    view: (sql) => sql`select p.*, s.on_hand, s.value, s.reserved, s.incoming, s.blocked, s.loaded, s.on_hand - s.reserved as available from products p left join stock_position s on s.product_id = p.id` },
   { url: '/warehouses', table: 'warehouses', mod: 'inventory', tag: 'Master data', search: ['code', 'name'], filters: ['kind'],
     schema: z.object({ code, name, kind: z.enum(['depot', 'warehouse', 'store']).default('warehouse'), source_id: zId.nullish(), address: text, active }),
     view: (sql) => sql`select w.*, coalesce((select sum(value) from stock_balances where warehouse_id = w.id), 0) as value, s.name as source from warehouses w left join warehouses s on s.id = w.source_id where w.kind in ('depot', 'warehouse', 'store')` },
@@ -93,7 +93,7 @@ export function masterRoutes(app: FastifyInstance) {
   route(app, { method: 'GET', url: '/lookups', perm: null, tag: 'Master data', summary: 'Reference lists for forms' }, async ({ sql, user }) => {
     const q = {
       partners: sql`select id, code, name, is_customer, is_supplier, currency from partners where active order by name`,
-      products: sql`select id, sku, name, type, uom, sale_price, purchase_price, tax_id, track_lots, track_serials, shelf_life_days, barcode from products where active order by sku`,
+      products: sql`select id, sku, name, name_en, type, uom, sale_price, purchase_price, tax_id, track_lots, track_serials, shelf_life_days, barcode from products where active order by sku`,
       warehouses: sql`select id, code, name, kind, source_id from warehouses where active and kind in ('depot', 'warehouse', 'store') order by id`,
       currencies: sql`select code, name, rate from currencies order by code`,
       taxes: sql`select id, name, rate from taxes where active order by rate desc`,
@@ -105,6 +105,7 @@ export function masterRoutes(app: FastifyInstance) {
       work_centers: sql`select id, code, name from work_centers where active order by code`,
       tasks: sql`select id, title as name, project_id from tasks where status <> 'done' order by id`,
       carriers: sql`select id, code, name from carriers where active order by name`,
+      ship_routes: sql`select id, code, name, name_en, kind, salesperson, sales_code, driver, track_no, truck, warehouse_id from ship_routes where active order by code`,
       price_lists: sql`select id, name, currency from price_lists where active order by name`,
       companies: sql`select id, coalesce(nullif(name, ''), 'الشركة الرئيسية') as name from public.companies order by id`,
       production: sql`select m.id, m.number as code, p.name, m.status from production_orders m join products p on p.id = m.product_id where m.status in ('draft', 'issued') order by m.id desc`,

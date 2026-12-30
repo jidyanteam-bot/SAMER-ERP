@@ -18,6 +18,7 @@ export function english(s: string): string {
   if (!AR.test(s)) return s
   const w = WORDS[s.trim()]; if (w) return w
   const site = /^(.*) – (?:محجوز|معزول) \(تالف\/منتهي\)$/.exec(s); if (site) return `${english(site[1]!)} – blocked (damaged/expired)`
+  const truck = /^شاحنة ([\w./-]+)$/.exec(s); if (truck) return `Truck ${truck[1]}`
   const hours = /^(.*) — ساعات عمل$/.exec(s); if (hours) return `${hours[1]} — hours worked`
   const every = /^صيانة دورية كل (\d+) يوماً$/.exec(s); if (every) return `Preventive maintenance every ${every[1]} days`
   for (const [ar, en] of MEMOS) if (s.startsWith(ar)) { const rest = s.slice(ar.length); if (/^ (إلغاء|عكس|رواتب|إهلاك)/.test(rest)) return `${en} ${english(rest.trim())}`; if (REST.test(rest)) { const i = rest.indexOf(': '); return en + (i > 0 && ['عكس'].includes(ar) ? rest.slice(0, i + 2) + english(rest.slice(i + 2)) : rest) } }

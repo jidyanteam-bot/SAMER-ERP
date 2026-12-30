@@ -1,19 +1,20 @@
 /** Writes a real Excel workbook: typed numbers, frozen header, filter, totals and right-to-left sheets. No library, nothing leaves the device. */
 export type XCell = string | number | null | { v: string | number | null; s: Style }
-export type Style = 'title' | 'label' | 'head' | 'money' | 'qty' | 'int' | 'pct' | 'text' | 'sum' | 'sumtext'
-export type Sheet = { name: string; rtl: boolean; widths: number[]; rows: XCell[][]; header?: number; filter?: [from: number, to: number, cols: number]; merge?: [row: number, cols: number][] } // header: index of the row that stays on screen
+export type Style = 'title' | 'label' | 'head' | 'money' | 'qty' | 'int' | 'pct' | 'text' | 'sum' | 'sumtext' | 'strong' | 'middle' | 'far' | 'red' | 'band' | 'box' | 'boxtext' // from strong on: the shipping bill
+export type Sheet = { name: string; rtl: boolean; widths: number[]; rows: XCell[][]; header?: number; filter?: [from: number, to: number, cols: number]; merge?: [row: number, cols: number, from?: number][]; portrait?: boolean } // header: index of the row that stays on screen
 
-const STYLES: Style[] = ['text', 'title', 'label', 'head', 'money', 'qty', 'int', 'pct', 'sum', 'sumtext']
+const STYLES: Style[] = ['text', 'title', 'label', 'head', 'money', 'qty', 'int', 'pct', 'sum', 'sumtext', 'strong', 'middle', 'far', 'red', 'band', 'box', 'boxtext']
 const esc = (s: string) => s.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
 export const colName = (i: number): string => (i < 26 ? '' : colName(Math.floor(i / 26) - 1)) + String.fromCharCode(65 + (i % 26))
 
 const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0.####"/></numFmts>
-<fonts count="5"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="15"/><color rgb="FF12284C"/><name val="Arial"/></font><font><sz val="11"/><color rgb="FF5B6B82"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font></fonts>
-<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF12284C"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEF2F8"/></patternFill></fill></fills>
-<borders count="2"><border/><border><left/><right/><top/><bottom style="thin"><color rgb="FFD5DCE6"/></bottom></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>
-<cellXfs count="10"><xf fontId="0" borderId="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf fontId="1"/><xf fontId="2"/><xf fontId="3" fillId="2" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
+<fonts count="7"><font><sz val="11"/><name val="Arial"/></font><font><b/><sz val="15"/><color rgb="FF12284C"/><name val="Arial"/></font><font><sz val="11"/><color rgb="FF5B6B82"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Arial"/></font><font><b/><sz val="11"/><name val="Arial"/></font><font><b/><sz val="11"/><color rgb="FF9C0006"/><name val="Arial"/></font><font><b/><sz val="12"/><name val="Arial"/></font></fonts>
+<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF12284C"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFEEF2F8"/></patternFill></fill><fill><patternFill patternType="solid"><fgColor rgb="FFBFBFBF"/></patternFill></fill></fills>
+<borders count="3"><border/><border><left/><right/><top/><bottom style="thin"><color rgb="FFD5DCE6"/></bottom></border><border><left style="thin"/><right style="thin"/><top style="thin"/><bottom style="thin"/></border></borders><cellStyleXfs count="1"><xf/></cellStyleXfs>
+<cellXfs count="17"><xf fontId="0" borderId="1" applyBorder="1" applyAlignment="1"><alignment vertical="top" wrapText="1"/></xf><xf fontId="1"/><xf fontId="2"/><xf fontId="3" fillId="2" applyFill="1" applyAlignment="1"><alignment vertical="center" wrapText="1"/></xf>
 <xf numFmtId="4" fontId="0" borderId="1" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="164" fontId="0" borderId="1" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="3" fontId="0" borderId="1" applyNumberFormat="1" applyBorder="1"/><xf numFmtId="164" fontId="0" borderId="1" applyNumberFormat="1" applyBorder="1"/>
-<xf numFmtId="4" fontId="4" fillId="3" applyNumberFormat="1" applyFill="1"/><xf fontId="4" fillId="3" applyFill="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
+<xf numFmtId="4" fontId="4" fillId="3" applyNumberFormat="1" applyFill="1"/><xf fontId="4" fillId="3" applyFill="1"/>
+<xf fontId="4" applyFont="1" applyAlignment="1"><alignment horizontal="left"/></xf><xf fontId="4" applyFont="1" applyAlignment="1"><alignment horizontal="center"/></xf><xf fontId="4" applyFont="1" applyAlignment="1"><alignment horizontal="right"/></xf><xf fontId="5" applyFont="1" applyAlignment="1"><alignment horizontal="left"/></xf><xf fontId="4" fillId="4" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="6" borderId="2" applyNumberFormat="1" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf><xf fontId="6" borderId="2" applyFont="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`
 
 function sheetXml(s: Sheet): string {
   const cell = (c: XCell, r: number, i: number) => {
@@ -25,8 +26,8 @@ function sheetXml(s: Sheet): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr><sheetViews><sheetView workbookViewId="0"${s.rtl ? ' rightToLeft="1"' : ''}>${top}</sheetView></sheetViews><sheetFormatPr defaultRowHeight="15"/>`
     + `<cols>${s.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${s.rows.map((r, i) => (r.length ? `<row r="${i + 1}">${r.map((c, j) => cell(c, i, j)).join('')}</row>` : '')).join('')}</sheetData>`
     + (s.filter ? `<autoFilter ref="A${s.filter[0] + 1}:${colName(s.filter[2] - 1)}${s.filter[1] + 1}"/>` : '')
-    + (s.merge?.length ? `<mergeCells count="${s.merge.length}">${s.merge.map(([r, n]) => `<mergeCell ref="A${r + 1}:${colName(n - 1)}${r + 1}"/>`).join('')}</mergeCells>` : '')
-    + `<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.2" footer="0.2"/><pageSetup orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>`
+    + (s.merge?.length ? `<mergeCells count="${s.merge.length}">${s.merge.map(([r, n, from = 0]) => `<mergeCell ref="${colName(from)}${r + 1}:${colName(n - 1)}${r + 1}"/>`).join('')}</mergeCells>` : '')
+    + `<pageMargins left="0.4" right="0.4" top="0.5" bottom="0.5" header="0.2" footer="0.2"/><pageSetup orientation="${s.portrait ? 'portrait' : 'landscape'}" fitToWidth="1" fitToHeight="0"/></worksheet>`
 }
 
 const TABLE = new Uint32Array(256).map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n })

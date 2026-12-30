@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-414 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+444 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -43,6 +43,46 @@
 | `ZCAR2` | تغيير شركة شحن | Change carrier |
 | `ZCAR3` | عرض شركة شحن | Display carrier |
 | `ZCAR` | قائمة شركات الشحن | List of carriers |
+
+### الشحن اليومي والشحن للولايات
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `VT01D` | إنشاء فاتورة شحن يومي | Create daily shipping bill |
+| `VT02D` | تغيير فاتورة شحن يومي | Change daily shipping bill |
+| `VT03D` | عرض فاتورة شحن يومي | Display daily shipping bill |
+| `VT11` | قائمة الشحنات اليومية | List of daily shipments |
+| `VT01S` | إنشاء فاتورة شحن لولاية | Create shipping bill to a state |
+| `VT02S` | تغيير فاتورة شحن لولاية | Change shipping bill to a state |
+| `VT03S` | عرض فاتورة شحن لولاية | Display shipping bill to a state |
+| `VT12` | قائمة شحنات الولايات | List of shipments to the states |
+| `VT03N` | عرض أي فاتورة شحن | Display any shipping bill |
+| `VT70` | قائمة كل فواتير الشحن | List of all shipping bills |
+| `ZLRQ` | ورقة طلبات التحميل لكل الخطوط | Load request sheet for all routes |
+| `ZLOUT` | تحميل الشاحنة | Load out |
+| `ZLIN` | استلام العائد كله | Load in: everything that comes back |
+| `ZLRET` | تسجيل مرتجع | Record returned goods |
+| `ZLDMG` | تسجيل تالف | Record damaged goods |
+| `ZLPER` | تسجيل منتهي الصلاحية | Record perished goods |
+| `ZLREV` | عكس حركة تحميل أو مرتجع أو تالف | Reverse a load, return or damage document |
+| `ZSETL` | تسوية وإغلاق فاتورة شحن | Settle and close a shipping bill |
+| `ZLCAN` | إلغاء فاتورة شحن | Cancel a shipping bill |
+| `ZSHB` | طباعة فواتير الشحن | Print shipping bills |
+| `ZVT1` | إنشاء خط شحن | Create shipping route |
+| `ZVT2` | تغيير خط شحن | Change shipping route |
+| `ZVT3` | عرض خط شحن | Display shipping route |
+| `ZVT4` | قائمة خطوط الشحن والشاحنات | List of shipping routes and trucks |
+| `ZCRTB` | استلام صناديق عائدة من خط | Take back crates from a route |
+
+### تقارير الشحن
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZLRR` | تقرير التحميل والمرتجع والتالف | Load-out, return and damage report |
+| `ZLDT` | إجمالي اليوم: الأصناف حسب الخطوط | Daily total: items by routes |
+| `ZLPL` | خطة التحميل: طبليات وصناديق وحبات | Loading plan: pallets, crates and pieces |
+| `ZCRT` | رصيد الصناديق لدى الخطوط | Crates held by routes |
+| `ZLPF` | أداء الخطوط | Route performance |
 
 ### الفوترة
 

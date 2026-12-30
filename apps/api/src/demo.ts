@@ -256,6 +256,36 @@ export async function fill(PASSWORD: string) {
   await add('/me/budgets', { category: 'طعام', amount: 1500 })
   await add('/me/tasks', { title: 'تجديد رخصة القيادة', due_date: addDays(today(), 20) })
 
+  // office hospitality goods that go out on trucks: city routes every day, and longer trips to other regions
+  const food = await partner('S-006', 'مؤسسة ضيافة المكاتب', 'supplier'), goods: [number, number][] = []
+  for (const [sku, name, name_en, uom, buy, sell, crate_qty, pallet_qty, days] of [['HS-WATER', 'ماء شرب 330 مل (كرتون)', 'Drinking water 330 ml (carton)', 'كرتون', 9, 14, 0, 60, 0], ['HS-MILK', 'حليب طازج 1 لتر', 'Fresh milk 1 L', 'علبة', 4.2, 6, 12, 480, 9], ['HS-JUICE', 'عصير برتقال 1 لتر', 'Orange juice 1 L', 'علبة', 5.5, 8.5, 12, 480, 20], ['HS-DATES', 'تمر سكري 500 جم', 'Sukkari dates 500 g', 'علبة', 11, 18, 24, 0, 300], ['HS-COFFEE', 'قهوة عربية 250 جم', 'Arabic coffee 250 g', 'علبة', 16, 26, 24, 0, 0]] as const)
+    goods.push([await product(sku, name, 'goods', uom, buy, sell, { name_en, supplier_id: food, crate_qty, pallet_qty, ...(days && { track_lots: true, shelf_life_days: days }) }), days])
+  const [water, milk, juice, dates, coffee] = goods.map(([id]) => id) as [number, number, number, number, number]
+  for (const [ago, share] of [[8, 1], [3, 1.5]] as const) {
+    const on = addDays(today(), -ago), o = await a('POST', '/purchases/orders', { partner_id: food, warehouse_id: 1, date: on, expected_date: on, lines: goods.map(([product_id], i) => ({ product_id, qty: [500, 720, 480, 240, 200][i]! * share, price: [9, 4.2, 5.5, 11, 16][i] })) })
+    await a('POST', `/purchases/orders/${o.id}/confirm`)
+    const { lines } = await a('GET', `/purchases/orders/${o.id}`)
+    await a('POST', `/purchases/orders/${o.id}/ship`, { date: on, delivery_note: `DN-7${ago}`, lines: lines.map((l: any) => { const days = goods.find(([id]) => id === l.product_id)![1]; return { order_line_id: l.id, qty: l.qty, ...(days && { lots: [{ code: `H${on.slice(5).replace('-', '')}-${String(l.product_id)}`, expiry_date: addDays(on, days), qty: Number(l.qty) }] }) } }) })
+    await a('POST', `/purchases/orders/${o.id}/invoice`, { date: on, external_ref: `HS-7${ago}` })
+  }
+  const route = async (code: string, name: string, name_en: string, kind: string, region: string, salesperson: string, sales_code: string, driver: string, track_no: string, more: any) => add('/ship-routes', { code, name, name_en, kind, region, salesperson, sales_code, driver, track_no, truck: kind === 'daily' ? '4 TON' : '12 TON', division: kind === 'daily' ? 'DD' : 'ST', warehouse_id: 1, cash_account_id: acc['1101'], cost_center_id: cc[0], ...more })
+  const custody = async (code: string, name: string) => partner(code, name, 'customer', { payment_days: 7 })
+  const north = await route('R-01', 'شمال الرياض', 'North Riyadh', 'daily', 'الرياض', 'ياسر العتيبي', 'S-11', 'منير حسن', '4471', { customer_id: await custody('V-01', 'عهدة خط شمال الرياض') }), east = await route('R-02', 'شرق الرياض', 'East Riyadh', 'daily', 'الرياض', 'بدر القحطاني', 'S-12', 'رضا سالم', '4482', { customer_id: await custody('V-02', 'عهدة خط شرق الرياض') }), south = await route('R-03', 'جنوب الرياض', 'South Riyadh', 'daily', 'الرياض', 'فيصل الدوسري', 'S-13', 'عمر ناجي', '4493', { customer_id: await custody('V-03', 'عهدة خط جنوب الرياض') })
+  const dammam = await route('T-DMM', 'الدمام', 'Dammam', 'state', 'المنطقة الشرقية', 'سامي الحربي', 'S-21', 'جمال فتحي', '9031', { customer_id: await partner('C-010', 'موزع المنطقة الشرقية', 'customer', { payment_days: 30 }), days: 1 }), jed = await route('T-JED', 'جدة', 'Jeddah', 'state', 'منطقة مكة المكرمة', 'سامي الحربي', 'S-21', 'وليد أنور', '9042', { to_warehouse_id: jeddah, days: 2, cash_account_id: null })
+  const haul = async (route_id: number, ago: number, take: number[], back: [number, number, number, number][] | null, cash?: number) => { // back: product, returned, damaged, perished
+    const date = addDays(today(), -ago), items = [water, milk, juice, dates, coffee], bill = await a('POST', '/ship-bills', { route_id, date, carry: ago < 4, checker: 'ماجد المستودع', lines: items.flatMap((product_id, i) => (take[i] ? [{ product_id, request_qty: take[i] }] : [])) })
+    if (back) await a('POST', `/ship-bills/${bill.id}/load`, {})
+    if (!back?.length) return bill.id
+    const { crates_out } = await a('GET', `/ship-bills/${bill.id}`)
+    await a('POST', `/ship-bills/${bill.id}/back`, { date, crates_back: Math.max(0, crates_out - 2), crates_damaged: 1, lines: back.map(([i, r, damage, perished]) => ({ product_id: items[i], return: r, damage, perished })) })
+    await a('POST', `/ship-bills/${bill.id}/settle`, { date, ...(cash && { cash }) })
+    return bill.id
+  }
+  await haul(north, 5, [40, 96, 60, 24, 12], [[1, 8, 2, 0], [2, 4, 0, 0]], 1500); await haul(east, 5, [36, 72, 48, 0, 24], [[1, 6, 0, 3], [0, 2, 1, 0]], 1200); await haul(south, 5, [30, 84, 36, 24, 0], [[2, 0, 1, 0], [1, 5, 0, 0]], 900)
+  await haul(jed, 4, [120, 0, 96, 48, 48], [[2, 0, 3, 0]])
+  await haul(north, 2, [44, 108, 60, 0, 24], [[1, 12, 1, 0], [0, 3, 0, 0]], 1700); await haul(east, 2, [30, 84, 48, 24, 12], [[1, 9, 0, 2], [2, 5, 1, 0]], 1300); await haul(south, 2, [38, 96, 36, 0, 12], [[1, 4, 2, 0]], 1100)
+  await haul(dammam, 1, [100, 120, 96, 48, 24], []); await haul(north, 0, [42, 96, 60, 24, 12], []); await haul(east, 0, [34, 84, 48, 0, 24], null); await haul(south, 0, [32, 84, 36, 24, 12], null); await haul(jed, 0, [100, 0, 84, 48, 36], null)
+
   const bad = (await a('GET', '/reports/integrity')).filter((r: any) => !r.ok)
   if (bad.length) throw new Error(`Demo data does not reconcile: ${JSON.stringify(bad)}`)
   console.log(`\nDemo company ready; all ledgers reconcile.\nPassword for every demo user: ${PASSWORD}\n${USERS.map(([u, , r]) => `  ${u}@example.com (role ${r})`).join('\n')}`)

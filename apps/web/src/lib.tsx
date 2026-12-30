@@ -91,6 +91,7 @@ export const STATUS: Record<string, [...Label, 'good' | 'warn' | 'bad' | 'mute' 
   planned: ['مخطط', 'Planned', 'mute'], todo: ['للتنفيذ', 'To do', 'mute'], doing: ['قيد التنفيذ', 'Doing', 'brand'], review: ['مراجعة', 'Review', 'warn'],
   closed: ['مغلق', 'Closed', 'mute'], awarded: ['تمت الترسية', 'Awarded', 'good'], accepted: ['مقبول', 'Accepted', 'good'], matched: ['مطابق', 'Matched', 'good'], packed: ['جاهز للشحن', 'Packed', 'mute'], shipped: ['مع الناقل', 'With carrier', 'warn'], delivered: ['سُلّم للعميل', 'Delivered', 'good'], returned: ['أعيد', 'Returned', 'bad'], queued: ['في الانتظار', 'Queued', 'warn'], sent: ['أُرسل', 'Sent', 'good'], failed: ['فشل', 'Failed', 'bad'],
   waiting: ['بانتظار العميل', 'Waiting for customer', 'warn'], solved: ['محلولة', 'Solved', 'good'], paused: ['موقوف مؤقتاً', 'Paused', 'warn'], ended: ['منتهٍ', 'Ended', 'mute'], urgent: ['عاجلة', 'Urgent', 'bad'], high: ['مرتفعة', 'High', 'warn'], normal: ['عادية', 'Normal', 'brand'], low: ['منخفضة', 'Low', 'mute'],
+  loaded: ['محمّلة', 'Loaded', 'warn'],
   held: ['محجوز بالكامل', 'Fully held', 'good'], short: ['ناقص', 'Short', 'bad'], part_issued: ['صُرف جزء منه', 'Partly issued', 'warn'],
   new: ['جديدة', 'New', 'mute'], qualified: ['مؤهلة', 'Qualified', 'brand'], proposal: ['عرض سعر', 'Proposal', 'brand'], negotiation: ['تفاوض', 'Negotiation', 'warn'], won: ['مكسوبة', 'Won', 'good'], lost: ['خاسرة', 'Lost', 'bad'],
 }
@@ -110,5 +111,7 @@ export const ENUM: Record<string, Label> = {
   order: ['من أمر', 'From an order'], direct: ['مباشر', 'Direct'], qty: ['حسب الكمية', 'By quantity'], provision: ['مخصص', 'Provision'], settlement: ['تصفية', 'Settlement'], sale: ['بيع', 'Sale'], purchase: ['شراء', 'Purchase'], journal: ['قيد', 'Journal entry'],
   issue: ['صرف داخلي', 'Goods issue'], issue_return: ['إرجاع صرف', 'Issue returned'], cost_center: ['مركز تكلفة', 'Cost center'], project: ['مشروع', 'Project'], reservation: ['حجز', 'Reservation'], print: ['طباعة', 'Print'], pdf: ['ملف PDF', 'PDF file'], xlsx: ['ملف Excel', 'Excel file'], ar: ['العربية', 'Arabic'], en: ['الإنجليزية', 'English'],
   planning: ['التخطيط', 'Planning'], allocation: ['التوزيع', 'Distribution'], assemble: ['تجميع طقم', 'Assemble'], disassemble: ['تفكيك طقم', 'Disassemble'], kit: ['طقم (KD)', 'Kit (KD)'],
+  daily: ['شحن يومي', 'Daily route'], state: ['شحن للولايات', 'To the states'], van: ['شاحنة', 'Truck'], load: ['تحميل', 'Load out'], return: ['مرتجع', 'Return'], perished: ['منتهي الصلاحية', 'Perished'], arrival: ['وصول', 'Arrival'],
+  ship_load: ['تحميل شاحنة', 'Load out'], ship_return: ['مرتجع شاحنة', 'Return from truck'], ship_damage: ['تالف من شاحنة', 'Damaged on truck'], ship_perished: ['منتهٍ من شاحنة', 'Perished on truck'], ship_arrival: ['وصول شحنة ولاية', 'Arrival in the state'], shipping: ['شحن', 'Shipping'],
   all: ['الكل', 'All'], sale_only: ['أوامر البيع', 'Sales orders'], transfer_only: ['أوامر النقل', 'Transfers'], priority: ['الأولوية أولاً', 'Priority first'], fair: ['حصص متناسبة', 'Fair share'], need: ['حسب الاحتياج', 'By need'], by_sales: ['حسب المبيعات', 'By sales'], equal: ['بالتساوي', 'Equally'],
 }

@@ -72,7 +72,7 @@ async function priceLine(sql: Tx, side: Side, l: LineIn, h: { partner: Row; curr
   const contract_line_id = side === 'purchase' && auto?.contract_line_id && D(price).eq(auto.price) ? auto.contract_line_id : null
   return { product_id: l.product_id, description: l.description ?? null, qty: l.qty, price, discount: l.discount, tax_id, tax_rate, net: net.toFixed(2), tax: tax.toFixed(2), contract_line_id }
 }
-export async function saveOrder(ctx: Ctx, side: Side, body: z.input<typeof zOrder>, id?: number, list?: number | null): Promise<Row> {
+export async function saveOrder(ctx: Ctx, side: Side, body: z.input<typeof zOrder>, id?: number, list?: number | null, more: Row = {}): Promise<Row> {
   const { sql, user } = ctx
   const b = zOrder.parse(body)
   const partner = await partnerFor(sql, side, b.partner_id)
@@ -93,7 +93,7 @@ export async function saveOrder(ctx: Ctx, side: Side, body: z.input<typeof zOrde
     order = (await sql`update orders set ${sql({ ...head, changed_by: user.id })} where id = ${id} returning *`)[0]!
     await sql`delete from order_lines where order_id = ${id}`
   } else {
-    order = (await sql`insert into orders ${sql({ ...head, side, number: await nextNumber(sql, cfg[side].order, b.date), created_by: user.id })} returning *`)[0]!
+    order = (await sql`insert into orders ${sql({ ...head, ...more, side, number: await nextNumber(sql, cfg[side].order, b.date), created_by: user.id })} returning *`)[0]!
   }
   await sql`insert into order_lines ${sql(lines.map((l) => ({ ...l, order_id: order.id })))}`
   return order
@@ -519,7 +519,8 @@ export async function returnInvoice(ctx: Ctx, side: Side, id: number, b: z.outpu
   const stocked = b.lines.map((w) => all.find((l) => l.id === w.invoice_line_id)).filter((l) => l?.product_id && l.type !== 'service')
   let ship: Row | undefined
   if (stocked.length) {
-    const site = b.blocked ? await blockedSite(sql, order!.warehouse_id) : order!.warehouse_id
+    const [truck] = await sql`select source_id from warehouses where id = ${order!.warehouse_id} and kind = 'van'` // sold from a truck: comes back to its warehouse
+    const home = truck?.source_id ?? order!.warehouse_id, site = b.blocked ? await blockedSite(sql, home) : home
     await lockStock(ctx, stocked.map((l) => l!.product_id), [site])
     ship = (await sql`insert into shipments ${sql({ number: await nextNumber(sql, c.back, b.date), kind: c.ret, order_id: order!.id, warehouse_id: site, date: b.date, created_by: user.id })} returning *`)[0]
   }

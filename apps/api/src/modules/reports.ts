@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
 import { D, addDays, can, one, route, sum, today, zDate, zId } from '../core.ts'
 import type { Row, Tx } from '../db.ts'
+import { billDifferences, truckDifferences } from './shipping.ts'
 
 const yearStart = () => `${today().slice(0, 4)}-01-01`
 const zRange = z.object({ from: zDate.default(yearStart), to: zDate.default(today), cost_center_id: zId.optional(), project_id: zId.optional() })
@@ -26,6 +27,8 @@ export async function integrity(sql: Tx): Promise<Row[]> {
     row('quantities', 'المخزون: أصناف تختلف كمياتها عن حركاتها', 'Products whose quantity differs from their moves', await val(sql`select count(*) as v from (select product_id, warehouse_id, sum(qty) as q from stock_moves group by 1, 2) m full join stock_balances b using (product_id, warehouse_id) where coalesce(m.q, 0) <> coalesce(b.qty, 0)`), 0),
     row('lots', 'المخزون: أصناف تختلف تشغيلاتها عن رصيدها', 'Products whose batches differ from their balance', await val(sql`select count(*) as v from stock_balances b join products p on p.id = b.product_id where p.track_lots and b.qty <> coalesce((select sum(x.qty) from lot_balances x join lots l on l.id = x.lot_id where l.product_id = b.product_id and x.warehouse_id = b.warehouse_id), 0)`), 0),
     row('transit', 'النقل: أصناف تختلف كميتها بالطريق عن أوامر النقل', 'Products whose stock on the road differs from open transfers', await val(sql`select count(*) as v from (select product_id, sum(shipped_qty - received_qty - damaged_qty - lost_qty) as q from transfer_lines group by 1) t full join (select b.product_id, b.qty from stock_balances b join warehouses w on w.id = b.warehouse_id where w.kind = 'transit') s using (product_id) where coalesce(t.q, 0) <> coalesce(s.qty, 0)`), 0),
+    row('trucks', 'الشحن: أصناف يختلف رصيدها على الشاحنات عن فواتير الشحن المفتوحة', 'Products whose stock on the trucks differs from the open shipping bills', await val(truckDifferences(sql)), 0),
+    row('ship_bills', 'الشحن: أسطر تخالف كمياتها مستندات التحميل والمرتجع والتالف', 'Shipping bill lines that differ from their load, return and damage documents', await val(billDifferences(sql)), 0),
     row('allocated', 'التخصيص: أصناف خُصص منها أكثر من الرصيد', 'Products allocated beyond their stock', await val(sql`select count(*) as v from (select product_id, warehouse_id, sum(qty) as q from allocations group by 1, 2) a left join stock_balances b using (product_id, warehouse_id) where a.q > coalesce(b.qty, 0)`), 0),
     row('reservations', 'الحجوزات: أسطر تخالف كميتها المصروفة مستنداتها', 'Reservation lines whose issued quantity differs from their documents', await val(sql`select count(*) as v from (select l.id from reservation_lines l left join inventory_doc_lines x on x.reservation_line_id = l.id group by l.id having l.issued_qty <> coalesce(sum(x.qty - x.returned_qty), 0)) z`), 0),
     row('bins', 'الأرفف: أصناف في الأرفف أكثر من رصيدها', 'Products with more in bins than in stock', await val(sql`select count(*) as v from (select k.warehouse_id, b.product_id, b.lot_id, sum(b.qty) as q from bin_balances b join bins k on k.id = b.bin_id group by 1, 2, 3) x
@@ -126,6 +129,7 @@ export function reportRoutes(app: FastifyInstance) {
         (select count(distinct l.id)::int from lot_balances b join lots l on l.id = b.lot_id join warehouses w on w.id = b.warehouse_id where b.qty > 0 and w.kind <> 'blocked' and l.expiry_date < ${today()}) as expired,
         (select count(distinct l.id)::int from lot_balances b join lots l on l.id = b.lot_id join warehouses w on w.id = b.warehouse_id where b.qty > 0 and w.kind <> 'blocked' and l.expiry_date between ${today()} and ${today()}::date + 30) as near,
         (select count(*)::int from reservations where status = 'open') as reservations, (select count(*)::int from reservations where status = 'open' and need_date <= ${today()}) as reservations_due,
+        (select count(*)::int from ship_bills where status = 'draft' and date <= ${today()}) as ship_load, (select count(*)::int from ship_bills where status = 'loaded' and coalesce(expected_date, date) < ${today()}) as ship_settle, (select count(*)::int from ship_bills where status = 'loaded') as ship_road,
         (select coalesce(sum(b.value), 0) from stock_balances b join warehouses w on w.id = b.warehouse_id where w.kind = 'blocked') as blocked`),
     }
     if (r('manufacturing')) out.manufacturing = await one(sql, sql`select count(*) filter (where status = 'draft')::int as draft, count(*) filter (where status = 'issued')::int as running from production_orders`)

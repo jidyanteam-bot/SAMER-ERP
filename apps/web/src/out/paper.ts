@@ -1,3 +1,4 @@
+import { billLayout, billSheet, type Bill } from './bill.ts'
 import { code128 } from './code128.ts'
 import type { Sheet, Style, XCell } from './xlsx.ts'
 
@@ -9,8 +10,10 @@ export type Paper = {
   company?: { name: string; lines: string[] }; logo?: boolean; image?: string
   meta: [string, string][]; parties: { title: string; lines: string[] }[]; tables: PTable[]; totals: [string, string, boolean][]
   qr?: string; barcode?: string; notes: { title: string; text: string }[]; signs: string[]; footer?: string; printed: string; page: [string, string] // page: "Page" and "of"
-  landscape?: boolean
+  landscape?: boolean; bill?: Bill // bill: laid out like a shipping bill, except on the narrow receipt roll
 }
+/** Which side reading starts on. A shipping bill runs from left to right in every language. */
+export const fromRight = (p: Paper, paper: string) => p.lang === 'ar' && (!p.bill || paper === '80mm')
 export type Label1 = { title: string; lines: string[]; code: string; qr?: boolean; big?: string }
 export const SIZES: Record<string, [number, number]> = { A4: [210, 297], A5: [148, 210], Letter: [216, 279], '80mm': [80, 0] }
 export const LABELS: Record<string, [number, number]> = { '50x30': [50, 30], '70x40': [70, 40], '100x50': [100, 50], '100x150': [100, 150] }
@@ -68,6 +71,7 @@ export function layout(p: Paper, paper: string, landscape: boolean, m: Measure):
   const slip = paper === '80mm', mm = SIZES[paper] ?? SIZES.A4!
   let W = mm[0] * MM, H = slip ? 1e6 : mm[1] * MM
   if (landscape && !slip) [W, H] = [H, W]
+  if (p.bill && !slip) return billLayout({ ...p, bill: p.bill }, W, H, m, p.image ? shape(p.image) : 1)
   const M = slip ? 10 : paper === 'A5' ? 26 : 34, foot = slip ? 12 : 30, inner = W - 2 * M, base = slip || paper === 'A5' ? 8 : 9
   const ops: Op[] = []
   let page = 0, y = M
@@ -177,6 +181,7 @@ export function layout(p: Paper, paper: string, landscape: boolean, m: Measure):
 
 /** The same document as a workbook: heading, one table under another, figures as numbers. */
 export function toSheet(p: Paper): Sheet {
+  if (p.bill) return billSheet({ ...p, bill: p.bill })
   const cols = Math.max(2, ...p.tables.map((t) => t.cols.length)), rows: XCell[][] = [], width = Array(cols).fill(12) as number[], merge: [number, number][] = []
   const wide = (i: number, s: string) => { width[i] = Math.min(48, Math.max(width[i]!, s.length * 1.15 + 3)) }
   merge.push([rows.length, cols]); rows.push([{ v: [p.title, p.number].filter(Boolean).join(' '), s: 'title' }])

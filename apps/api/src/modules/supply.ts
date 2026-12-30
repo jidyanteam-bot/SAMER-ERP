@@ -324,7 +324,7 @@ export async function plan(sql: Tx, q: z.output<typeof zPlan>): Promise<Row[]> {
       union all select l.product_id, r.warehouse_id, l.qty - l.ordered_qty from requisition_progress l join requisitions r on r.id = l.requisition_id where r.status in ('draft','pending','approved')
       union all select l.product_id, t.to_id, l.qty - l.received_qty - l.damaged_qty - l.lost_qty from transfer_lines l join transfers t on t.id = l.transfer_id where t.status in ('draft','confirmed')
       union all select l.product_id, r.to_warehouse_id, l.qty - l.issued_qty from reservation_lines l join reservations r on r.id = l.reservation_id where r.status = 'open' and r.purpose = 'transfer' and not l.closed) x group by 1, 2`,
-    sql`select m.product_id, m.warehouse_id, ${WEEKS - 1} - (${today()}::date - m.date) / 7 as week, -sum(m.qty)::float as v from stock_moves m join shipments s on m.source_type = 'shipment' and s.id = m.source_id
+    sql`select m.product_id, case when h.kind = 'van' then h.source_id else m.warehouse_id end as warehouse_id, ${WEEKS - 1} - (${today()}::date - m.date) / 7 as week, -sum(m.qty)::float as v from stock_moves m join shipments s on m.source_type = 'shipment' and s.id = m.source_id join warehouses h on h.id = m.warehouse_id
       where s.kind in ('delivery','sale_return','reversal') and m.date > ${today()}::date - ${WEEKS * 7}::int and m.date <= ${today()} group by 1, 2, 3`,
   ])
   const key = (p: number, w: number) => `${p}|${w}`

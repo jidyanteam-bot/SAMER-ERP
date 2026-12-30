@@ -25,10 +25,10 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_LANGUAGE "English"
 LangString LAN ${LANG_ARABIC} "السماح للجوال وأجهزة الشبكة"
 LangString LAN ${LANG_ENGLISH} "Allow phones and computers on the network"
-VIProductVersion "0.7.2.0"
+VIProductVersion "0.8.0.0"
 VIAddVersionKey ProductName "SAMER ERP"
 VIAddVersionKey FileDescription "SAMER ERP Setup"
-VIAddVersionKey FileVersion "0.7.2"
+VIAddVersionKey FileVersion "0.8.0"
 VIAddVersionKey LegalCopyright "Apache-2.0"
 
 Function .onInit
@@ -94,7 +94,7 @@ Section "SAMER ERP"
   CreateShortcut "$DESKTOP\SAMER ERP.lnk" "$INSTDIR\SAMER ERP.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "${KEY}" DisplayName "SAMER ERP"
-  WriteRegStr HKLM "${KEY}" DisplayVersion "0.7.2"
+  WriteRegStr HKLM "${KEY}" DisplayVersion "0.8.0"
   WriteRegStr HKLM "${KEY}" DisplayIcon "$INSTDIR\SAMER ERP.exe"
   WriteRegStr HKLM "${KEY}" UninstallString '"$INSTDIR\uninstall.exe"'
 SectionEnd
