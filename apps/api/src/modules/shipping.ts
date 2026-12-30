@@ -370,6 +370,13 @@ async function importBill(c: Ctx, f: FileBill, load: boolean, products: Map<stri
     const good = crates.back === null ? 0 : Number(crates.back) - bill.crates_back, lost = crates.damaged === null ? 0 : Number(crates.damaged) - bill.crates_damaged
     if (good < 0 || lost < 0) bad(0, 'الصناديق المسجلة أكثر مما في الملف', 'More crates are recorded than the file says')
     if (wrong.length) throw new Wrong(wrong)
+    // who drove and who checked may still be corrected on the road, and what is given free until the bill is settled
+    if (bill.status === 'loaded') {
+      const facts = Object.fromEntries((['sales_code', 'salesperson', 'driver', 'track_no', 'truck', 'seal_no', 'checker', 'note'] as const).filter((k) => f[k] && f[k] !== bill[k]).map((k) => [k, f[k]])), free = lines.filter((l) => l.free !== null && !D(l.free).eq(now.find((n) => n.product_id === l.product_id)?.free_qty))
+      if (Object.keys(facts).length) await sql`update ship_bills set ${sql(facts)} where id = ${id!}`
+      for (const l of free) await sql`update ship_bill_lines set free_qty = ${l.free} where bill_id = ${id!} and product_id = ${l.product_id}`
+      if ((Object.keys(facts).length || free.length) && !done.length) done.push('change')
+    }
     if (back.length || good || lost) {
       need(user, 'inventory:write')
       if (bill.status === 'closed') fail(`${bill.number}: الفاتورة مغلقة؛ صحّح بالمرتجع على فاتورة البيع`, `${bill.number} is closed; correct it with a return on the invoice`)

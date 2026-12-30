@@ -51,7 +51,7 @@ export async function template(d: Row, date: string, trip: string, company: Row,
   return writeXlsx([...sheets, lists, guide])
 }
 
-const DID: Record<string, Label> = { create: ['فاتورة جديدة', 'New bill'], change: ['تعديل الطلب', 'Request changed'], load: ['تحميل', 'Load out'], back: ['مرتجع وتالف', 'Return and damage'] }
+const DID: Record<string, Label> = { create: ['فاتورة جديدة', 'New bill'], change: ['تعديل البيانات', 'Details changed'], load: ['تحميل', 'Load out'], back: ['مرتجع وتالف', 'Return and damage'] }
 const WHY: Record<string, Label> = {
   'old-xls': ['ملف xls قديم. احفظه من إكسل بصيغة xlsx ثم أعد المحاولة.', 'This is an old .xls file. Save it as .xlsx in Excel and try again.'], locked: ['الملف محمي بكلمة سر. احفظ نسخة بلا كلمة سر ثم أعد المحاولة.', 'The file has a password. Save a copy without one and try again.'],
   'too-big': ['الملف كبير جداً. الحد 10 ميجابايت.', 'The file is too big. The limit is 10 MB.'], none: ['لا توجد فاتورة شحن في الملف. استعمل القالب الجاهز.', 'There is no shipping bill in the file. Use the template.'], empty: ['لا توجد كميات في الملف. اكتبها في الخانات الصفراء ثم احفظ الملف.', 'There are no quantities in the file. Type them in the yellow boxes and save the file.'], many: ['الحد 100 فاتورة في الملف.', 'The limit is 100 bills in a file.'],

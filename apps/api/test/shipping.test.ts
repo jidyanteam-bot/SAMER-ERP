@@ -204,6 +204,8 @@ test('bills from a workbook: tried first, kept only when every sheet is right, a
   assert.deepEqual((await send([file({ lines: [cell('J', { load: '30', return: '7', damage: '1' })] })])).bills[0].done, ['back'])
   const now = await store.get(`/ship-bills/${id}`); assert.deepEqual([now.crates_back, Number(now.lines[0].return_qty), Number(now.lines[0].damage_qty), now.docs.length], [3, 7, 1, 4])
   assert.equal(now.docs.at(-1).date, D1, 'a daily route comes back on its own day')
+  assert.deepEqual((await send([file({ checker: 'Hassan', lines: [cell('J', { load: '30', free: '3' })] })])).bills[0].done, ['change'], 'names and free goods may change on the road')
+  const fixed = await store.get(`/ship-bills/${id}`); assert.deepEqual([fixed.checker, Number(fixed.lines[0].free_qty)], ['Hassan', 3])
   assert.match((await send([file({ lines: [cell('J', { load: '30', return: '6' })] })])).errors[0].en, /already recorded as returned/)
   assert.match((await send([file({ lines: [cell('J', { load: '31' })] })])).errors[0].en, /the file says 31 loaded, the bill 30/)
   assert.match((await send([file({ number: 'DD/1-1' })])).errors[0].en, /no bill DD\/1-1/)
