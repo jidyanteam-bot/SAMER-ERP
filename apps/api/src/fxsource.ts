@@ -4,6 +4,7 @@
  * so their daily bulletins, and the parallel market, are read from news sites that print them as tables.
  */
 import { lookup } from 'node:dns/promises'
+import { get } from 'node:https'
 import { isIP } from 'node:net'
 
 export type Reading = { source: string; currency: string; date: string; buy: number; sell: number; url: string }
@@ -116,19 +117,28 @@ const inside = (ip: string): boolean => {
   const [a, b] = ip.split('.').map(Number) as [number, number]
   return a === 0 || a === 10 || a === 127 || a >= 224 || (a === 100 && b >= 64 && b < 128) || (a === 169 && b === 254) || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168) || (a === 198 && (b === 18 || b === 19))
 }
+type Answer = { status: number; location?: string; body: AsyncIterable<Uint8Array> & { destroy(): unknown } }
+/** One request, to the very address that was checked: a name that changes its address in between gains nothing. Tests put their own in its place. */
+export const web = {
+  get: (url: URL, address: string, signal: AbortSignal) => new Promise<Answer>((done, no) => {
+    const family = isIP(address)
+    get(url, { signal, headers: { 'user-agent': 'Mozilla/5.0 (compatible; SAMER-ERP exchange rates)', accept: 'text/html,application/json,*/*;q=0.5' }, lookup: (_h, o, cb: any) => (o.all ? cb(null, [{ address, family }]) : cb(null, address, family)) },
+      (r) => done({ status: r.statusCode ?? 0, location: r.headers.location, body: r })).on('error', no)
+  }),
+}
 /** Text from the internet: HTTPS only, never an address inside the company's own network, bounded in time and in size. */
 export async function read(url: string): Promise<string> {
   const signal = AbortSignal.timeout(25_000)
   for (let hop = 0, at = new URL(url); hop < 5; hop++) {
     if (at.protocol !== 'https:' || at.username || (at.port && at.port !== '443')) throw new Error('only https addresses are read')
     const host = at.hostname.replace(/^\[|\]$/g, '')
-    if ((isIP(host) ? [host] : (await lookup(host, { all: true })).map((x) => x.address)).some(inside)) throw new Error('address inside a private network')
-    const r = await fetch(at, { signal, redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (compatible; SAMER-ERP exchange rates)', accept: 'text/html,application/json,*/*;q=0.5' } })
-    const to = r.status >= 300 && r.status < 400 ? r.headers.get('location') : null
-    if (to) { await r.body?.cancel(); at = new URL(to, at); continue }
-    if (!r.ok) throw new Error(`HTTP ${r.status}`)
+    const found = isIP(host) ? [host] : (await lookup(host, { all: true })).sort((a, b) => a.family - b.family).map((x) => x.address)
+    if (!found.length || found.some(inside)) throw new Error('address inside a private network')
+    const r = await web.get(at, found[0]!, signal)
+    if (r.status >= 300 && r.status < 400 && r.location) { r.body.destroy(); at = new URL(r.location, at); continue }
+    if (r.status !== 200) { r.body.destroy(); throw new Error(`HTTP ${r.status}`) }
     const parts: Uint8Array[] = []; let size = 0
-    for await (const p of r.body as any as AsyncIterable<Uint8Array>) { size += p.length; if (size > LIMIT) throw new Error('page too large'); parts.push(p) }
+    for await (const p of r.body) { size += p.length; if (size > LIMIT) throw new Error('page too large'); parts.push(p) }
     return Buffer.concat(parts).toString('utf8')
   }
   throw new Error('too many redirects')

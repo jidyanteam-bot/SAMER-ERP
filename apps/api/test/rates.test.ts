@@ -1,9 +1,10 @@
 process.env.BASE_CURRENCY = 'SDG'
 import assert from 'node:assert/strict'
+import { Readable } from 'node:stream'
 import { after, before, test } from 'node:test'
 import { db, start, user, type Client } from './helpers.ts'
 
-const { central, collect, custom, posts, ratesOf, read, tables } = await import('../src/fxsource.ts')
+const { central, collect, custom, posts, ratesOf, read, tables, web: network } = await import('../src/fxsource.ts')
 const { refreshDue } = await import('../src/modules/rates.ts')
 const { addDays, today } = await import('../src/core.ts')
 
@@ -18,14 +19,13 @@ post(D1, `<h2>سعر العملات أمام الجنيه السوداني من 
   <p>أسعار منشورة لم يجر تحديثها</p>${grid([['البنك', 'التحويل (شراء / بيع)'], ['بنك البركة', '500 / 510']])}`)]
 const CBOS = `<label>E.g., 31-12-2026</label><span>07/03/2022</span>${grid([['العملة', 'The Currency', 'Buying', 'Selling', 'Middle'], ['الدولار', 'USD', '445.3988', '448.7393', '447.0690'], ['', 'Canadian Dollar', '350', '353', '351'], ['', 'CL.Dollar (Egypt)', '36', '37', '36.5']])}<span>06/03/2022</span>${grid([['Currency', 'Buying', 'Selling'], ['USD', '1', '1']])}`
 
-let web: Record<string, () => Response> = {}, asked: string[] = []
-const real = globalThis.fetch
-globalThis.fetch = (async (u: any) => { const host = new URL(String(u)).hostname; asked.push(String(u)); if (!web[host]) throw new TypeError('no network'); return web[host]!() }) as any
-const site = (bank: number, eur?: number) => { web = { 'www.sudanakhbar.com': () => Response.json(news(bank, eur)), 'cbos.gov.sd': () => new Response(CBOS) } }
+let web: Record<string, () => { status?: number; location?: string; text?: string }> = {}, asked: string[] = []
+network.get = async (u) => { asked.push(u.href); if (!web[u.hostname]) throw new Error('no network'); const r = web[u.hostname]!(); return { status: r.status ?? 200, location: r.location, body: Readable.from([Buffer.from(r.text ?? '')]) } }
+const site = (bank: number, eur?: number) => { web = { 'www.sudanakhbar.com': () => ({ text: JSON.stringify(news(bank, eur)) }), 'cbos.gov.sd': () => ({ text: CBOS }) } }
 
 let s: Awaited<ReturnType<typeof start>>, a: Client
 before(async () => { s = await start(); a = s.admin })
-after(async () => { globalThis.fetch = real; await s.stop() })
+after(async () => { await s.stop() })
 const rates = async () => Object.fromEntries((await a.get('/currencies')).rows.map((c: any) => [c.code, Number(c.rate)]))
 
 test('bulletins are read whatever the order of their columns, and doubtful figures are left out', () => {
@@ -41,9 +41,9 @@ test('bulletins are read whatever the order of their columns, and doubtful figur
 
 test('only public https addresses are read', async () => {
   for (const u of ['http://93.184.216.34/', 'https://127.0.0.1/', 'https://localhost/', 'https://10.1.2.3/', 'https://192.168.1.1/', 'https://169.254.169.254/latest', 'https://[::1]/', 'https://[::ffff:10.0.0.1]/', 'https://[fd00::1]/', 'https://8.8.8.8:8443/']) await assert.rejects(read(u), /private|https/, u)
-  web = { '93.184.216.34': () => new Response(null, { status: 302, headers: { location: 'https://127.0.0.1/' } }) }
+  web = { '93.184.216.34': () => ({ status: 302, location: 'https://127.0.0.1/' }) }
   await assert.rejects(read('https://93.184.216.34/'), /private/, 'a redirect is checked as well')
-  web = { '93.184.216.34': () => new Response('x'.repeat(4_100_000)) }; await assert.rejects(read('https://93.184.216.34/'), /too large/)
+  web = { '93.184.216.34': () => ({ text: 'x'.repeat(4_100_000) }) }; await assert.rejects(read('https://93.184.216.34/'), /too large/)
   web = {}; const r = await collect(null, D0); assert.equal(r.readings.length, 0); assert.equal(Object.keys(r.errors).length, 3, 'every failure is told, none is thrown')
 })
 
@@ -59,7 +59,7 @@ test('rates entered by hand are used at once; an earlier day is kept as history'
   const log = (await a.get('/rates/changes?currency=USD')).rows; assert.deepEqual([Number(log[0].old_rate), Number(log[0].new_rate), log[0].source, log[0].creator !== null], [4500, 4600, 'manual', true])
 })
 
-test('a chosen bank is followed on its own; a jump waits for a person; earlier documents keep their rate', async (t) => {
+test('a chosen bank is followed on its own; a jump waits for a person; earlier documents keep their rate', async () => {
   const c = (await a.post('/partners', { code: 'P', name: 'عميل', is_customer: true, currency: 'USD' })).id, acc = Object.fromEntries((await a.get('/lookups')).accounts.map((x: any) => [x.code, x.id]))
   const inv = await a.post('/sales/invoices', { partner_id: c, date: D0, lines: [{ description: 'x', account_id: acc['4102'], qty: 1, price: 100, tax_id: 2 }] })
   site(5000)
@@ -80,13 +80,12 @@ test('a chosen bank is followed on its own; a jump waits for a person; earlier d
   assert.equal(Number((await a.get(`/sales/invoices/${inv.id}`)).base_total), 460_000)
   const h = await a.get('/rates/history'); assert.equal(Number(h.at(-1).market), 10000)
   const seller = await user(s.app, a, 'seller', 'Sales representative'); await seller.fails(403, 'GET', '/rates'); await seller.fails(403, 'POST', '/rates/refresh')
-  void t
 })
 
 test('a link of your choice, and books kept in dollars', async () => {
   await a.fails(422, 'PUT', '/rates/settings', { source: 'link' }); await a.fails(400, 'PUT', '/rates/settings', { source: 'link', link: { url: 'http://x.example' } })
   await a.put('/rates/settings', { source: 'link', link: { url: 'https://93.184.216.34/r.json', marker: '"SDG":' } })
-  web = { '93.184.216.34': () => new Response('{"rates":{"SDG":9100}}') }; await refreshDue(); assert.equal((await rates()).USD, 9100)
+  web = { '93.184.216.34': () => ({ text: '{"rates":{"SDG":9100}}' }) }; await refreshDue(); assert.equal((await rates()).USD, 9100)
   const co = await a.post('/companies', { name: 'بالدولار', base_currency: 'USD' })
   const { useSchema } = await import('../src/db.ts'); const [{ schema }] = await db`select schema from public.companies where id = ${co.id}` as any
   await db.begin(async (q: any) => { await useSchema(q, schema); await q`insert into settings values ('fx_rates', ${q.json({ source: 'market_akhbar', side: 'sell' })})` })
