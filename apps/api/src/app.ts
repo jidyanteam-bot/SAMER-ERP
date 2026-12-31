@@ -28,6 +28,7 @@ import { masterRoutes } from './modules/master.ts'
 import { personalRoutes } from './modules/personal.ts'
 import { posRoutes } from './modules/pos.ts'
 import { qualityRoutes } from './modules/quality.ts'
+import { rateRoutes } from './modules/rates.ts'
 import { recurringRoutes } from './modules/recurring.ts'
 import { reportBuilderRoutes } from './modules/report-builder.ts'
 import { reservationRoutes } from './modules/reservations.ts'
@@ -85,11 +86,11 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SAMER ERP API', version: '0.8.2', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SAMER ERP API', version: '0.8.3', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
     for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, deliveryRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
-      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes, reservationRoutes, movementRoutes, shippingRoutes, outputRoutes]) r(api)
+      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, rateRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes, reservationRoutes, movementRoutes, shippingRoutes, outputRoutes]) r(api)
     api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
   })
   await app.register(trialRoutes)

@@ -9,7 +9,7 @@ const esc = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => `&#${c.ch
 // ───────────── Notifications ─────────────
 /** Tells a user, or everyone who holds a permission, that something needs them; also by e-mail when that is switched on. */
 export async function notify({ sql, user }: Ctx, n: { perm?: string; users?: number[]; ar: string; en: string; link?: string }) {
-  const to = await sql`select u.id, u.email from users u join roles r on r.id = u.role_id where u.active and u.id <> ${user.id} and ${n.users ? sql`u.id = any(${n.users})` : sql`r.permissions && ${['*', n.perm!]}`}`
+  const to = await sql`select u.id, u.email from users u join roles r on r.id = u.role_id where u.active and u.id is distinct from ${user.id} and ${n.users ? sql`u.id = any(${n.users})` : sql`r.permissions && ${['*', n.perm!]}`}`
   if (!to.length) return
   await sql`insert into notifications ${sql(to.map((u) => ({ user_id: u.id, ar: n.ar, en: n.en, link: n.link ?? null })))}`
   if ((await setting(sql, 'email_notifications')) && (await setting(sql, 'smtp'))?.host)
