@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-452 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+454 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -462,6 +462,8 @@
 | `FEBAN` | التسوية البنكية | Bank reconciliation |
 | `FF_5` | استيراد كشف بنك | Import bank statement |
 | `FF7A` | التدفقات النقدية | Cash flow |
+| `TBD4` | أسعار الصرف: يدوي أو من نشرات البنوك والسوق الموازي | Exchange rates: by hand, or from the banks and the parallel market |
+| `TBDM` | تحديث أسعار الصرف الآن | Update exchange rates now |
 | `FAGL_FC_VAL` | إعادة تقييم العملات | Foreign currency valuation |
 | `ZOB1` | إنشاء عملة وسعر صرف | Create currency and rate |
 | `ZOB2` | تغيير عملة وسعر صرف | Change currency and rate |

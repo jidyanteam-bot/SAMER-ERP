@@ -96,7 +96,8 @@ export const STATUS: Record<string, [...Label, 'good' | 'warn' | 'bad' | 'mute' 
   new: ['جديدة', 'New', 'mute'], qualified: ['مؤهلة', 'Qualified', 'brand'], proposal: ['عرض سعر', 'Proposal', 'brand'], negotiation: ['تفاوض', 'Negotiation', 'warn'], won: ['مكسوبة', 'Won', 'good'], lost: ['خاسرة', 'Lost', 'bad'],
 }
 export const ENUM: Record<string, Label> = {
-  SDG: ['جنيه سوداني (SDG)', 'Sudanese pound (SDG)'], USD: ['دولار أمريكي (USD)', 'US dollar (USD)'],
+  SDG: ['جنيه سوداني (SDG)', 'Sudanese pound (SDG)'], USD: ['دولار أمريكي (USD)', 'US dollar (USD)'], EUR: ['يورو (EUR)', 'Euro (EUR)'], GBP: ['جنيه إسترليني (GBP)', 'Pound sterling (GBP)'], SAR: ['ريال سعودي (SAR)', 'Saudi riyal (SAR)'], AED: ['درهم إماراتي (AED)', 'UAE dirham (AED)'], QAR: ['ريال قطري (QAR)', 'Qatari riyal (QAR)'],
+  KWD: ['دينار كويتي (KWD)', 'Kuwaiti dinar (KWD)'], BHD: ['دينار بحريني (BHD)', 'Bahraini dinar (BHD)'], OMR: ['ريال عماني (OMR)', 'Omani rial (OMR)'], JOD: ['دينار أردني (JOD)', 'Jordanian dinar (JOD)'], EGP: ['جنيه مصري (EGP)', 'Egyptian pound (EGP)'], TRY: ['ليرة تركية (TRY)', 'Turkish lira (TRY)'], JPY: ['ين ياباني (JPY)', 'Japanese yen (JPY)'], CNY: ['يوان صيني (CNY)', 'Chinese yuan (CNY)'], CHF: ['فرنك سويسري (CHF)', 'Swiss franc (CHF)'], CAD: ['دولار كندي (CAD)', 'Canadian dollar (CAD)'],
   goods: ['بضاعة', 'Goods'], raw: ['مادة خام', 'Raw material'], finished: ['منتج مصنّع', 'Finished good'], service: ['خدمة', 'Service'],
   asset: ['أصول', 'Asset'], liability: ['التزامات', 'Liability'], equity: ['حقوق ملكية', 'Equity'], income: ['إيرادات', 'Income'], expense: ['مصروفات', 'Expense'],
   annual: ['سنوية', 'Annual'], sick: ['مرضية', 'Sick'], unpaid: ['بدون راتب', 'Unpaid'], transfer: ['تحويل', 'Transfer'], cash: ['نقداً', 'Cash'], cheque: ['شيك', 'Cheque'], card: ['بطاقة', 'Card'],

@@ -1,6 +1,6 @@
 import { Bell as BellIcon, Download, Paperclip, Trash2 } from 'lucide-react'
 import { useContext, useEffect, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { ApiError, ENUM, UserContext, api, lang, query, queryClient, saveFile, t, useApi, useCan, useSend, type Row } from '../lib.tsx'
 import { Action, Alert, Form, List, Loading, Modal, Table, Title, type Field } from '../ui.tsx'
 
@@ -87,6 +87,7 @@ export function Currency() {
             { key: 'usd_rate', label: ['سعر الدولار بالجنيه', 'Pounds for one dollar'], type: 'number', hint: ['كم جنيهاً يساوي الدولار الواحد. لازم للتعامل بالعملتين معاً، ويمكن تحديثه كل يوم؛ المستندات السابقة لا تتأثر.', 'How many pounds one dollar is worth. Needed to deal in both currencies; update it as often as you like, earlier documents are not affected.'] }]}
           transform={(b) => ({ base: b.base ?? d.base, usd_rate: b.usd_rate })} />}
         {saved && <p role="status" className="text-good mt-2">{t(['تم الحفظ', 'Saved'])}</p>}
+        <p className="text-mute mt-4">{t(['لبقية العملات، أو لتحديث الأسعار تلقائياً من نشرات البنوك والسوق الموازي، افتح', 'For other currencies, or to follow the banks or the parallel market automatically, open'])} <Link className="underline text-brand" to="/rates">{t(['أسعار الصرف (TBD4)', 'Exchange rates (TBD4)'])}</Link>.</p>
       </section> : !error && <Loading />}
     </>
   )
