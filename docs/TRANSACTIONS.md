@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-454 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+459 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -745,6 +745,11 @@
 | `LSMW` | استيراد من إكسل | Import from Excel |
 | `ZDASH` | لوحة المتابعة | Dashboard |
 | `ZADV` | المستشار الذكي | Smart adviser |
+| `ZRCA` | كاشف الأسباب الجذرية وعلاجها | Root cause finder and repair |
+| `ZRCA_RUN` | فحص الأسباب الجذرية الآن | Look for root causes now |
+| `ZRCA_TOP` | الأسباب الأكثر أثراً | Causes with the most effect |
+| `ZRCA_HIST` | المشكلات التي انتهت وعلاجها | Finished problems and their remedies |
+| `ZRCA_SET` | إعداد العلاج التلقائي | Automatic repair settings |
 | `SQ01` | منشئ التقارير | Report builder |
 | `SE93` | دليل أكواد العمليات | Transaction codes |
 | `S000` | القائمة الرئيسية | Easy access |

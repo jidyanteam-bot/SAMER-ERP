@@ -14,6 +14,7 @@ import { PosSession, Till } from './pages/pos.tsx'
 import { LandedCosts, Rfq } from './pages/sourcing.tsx'
 import { Bank, Eos, Fx } from './pages/treasury.tsx'
 import { Rates } from './pages/rates.tsx'
+import { RootCause } from './pages/rca.tsx'
 import { BinStock, Inspection, Putaway, Shipment } from './pages/warehouse.tsx'
 import { Advisor, CashForecast } from './pages/insights.tsx'
 import { Import } from './pages/import.tsx'
@@ -49,7 +50,7 @@ function Shell({ user }: { user: User }) {
           <Route path="/rfqs/:id" element={<Rfq />} /><Route path="/landed-costs" element={<LandedCosts />} /><Route path="/putaway" element={<Putaway />} /><Route path="/bin-stock" element={<BinStock />} /><Route path="/deliveries/:id" element={<Delivery />} /><Route path="/shipments/:id" element={<Shipment />} /><Route path="/quality/inspections/:id" element={<Inspection />} />
           <Route path="/pos" element={<Till />} /><Route path="/pos/sessions/:id" element={<PosSession />} /><Route path="/bank" element={<Bank />} /><Route path="/fx" element={<Fx />} /><Route path="/rates" element={<Rates />} /><Route path="/eos" element={<Eos />} /><Route path="/companies" element={<Companies />} /><Route path="/emails" element={<Emails />} />
           <Route path="/payments" element={<Payments />} /><Route path="/mrp" element={<Mrp />} /><Route path="/integrity" element={<Integrity />} /><Route path="/periods" element={<Periods />} /><Route path="/users" element={<Users />} /><Route path="/settings" element={<Settings />} />
-          <Route path="/me" element={<Me />} /><Route path="/me/zakat" element={<Zakat />} /><Route path="/import" element={<Import />} /><Route path="/advisor" element={<Advisor />} /><Route path="/cash-forecast" element={<CashForecast />} /><Route path="/report-builder" element={<ReportBuilder />} />
+          <Route path="/me" element={<Me />} /><Route path="/me/zakat" element={<Zakat />} /><Route path="/import" element={<Import />} /><Route path="/rca" element={<RootCause />} /><Route path="/advisor" element={<Advisor />} /><Route path="/cash-forecast" element={<CashForecast />} /><Route path="/report-builder" element={<ReportBuilder />} />
           <Route path="/work-orders/:id" element={<WorkOrder />} /><Route path="/tickets/:id" element={<Ticket />} /><Route path="/claims/:id" element={<Claim />} />
           <Route path="/migo" element={<Migo />} /><Route path="/material-docs/:source/:id" element={<MaterialDoc />} /><Route path="/reservations/:id" element={<Reservation />} /><Route path="/picking" element={<Picking />} />
           <Route path="/shipping/:id" element={<ShippingBill />} /><Route path="/shipping/return" element={<EndOfDay />} /><Route path="/shipping/cockpit" element={<Cockpit />} /><Route path="/shipping/transport" element={<Transport />} /><Route path="/shipping/warehouse" element={<VanWarehouse />} /><Route path="/shipping/requests" element={<Requests />} /><Route path="/shipping/import" element={<BillFiles />} /><Route path="/shipping/report" element={<ShipReport />} /><Route path="/shipping/day" element={<DayTotal />} /><Route path="/shipping/plan" element={<LoadPlan />} /><Route path="/shipping/crates" element={<Crates />} /><Route path="/shipping/performance" element={<Performance />} />

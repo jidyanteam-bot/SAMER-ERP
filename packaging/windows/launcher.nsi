@@ -5,10 +5,10 @@ OutFile "${OUT}"
 Icon "${ICON}"
 RequestExecutionLevel user
 SilentInstall silent
-VIProductVersion "0.8.5.0"
+VIProductVersion "0.8.6.0"
 VIAddVersionKey ProductName "SAMER ERP"
 VIAddVersionKey FileDescription "SAMER ERP"
-VIAddVersionKey FileVersion "0.8.5"
+VIAddVersionKey FileVersion "0.8.6"
 VIAddVersionKey LegalCopyright "Apache-2.0"
 Section
   SetOutPath "$EXEDIR"
