@@ -66,8 +66,8 @@ export async function saveFile(name: string, data: string | Blob, type = 'text/p
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name })
   a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
 }
-/** Puts the cursor in a scan or search box, unless someone is in the middle of typing elsewhere, such as the next code. */
-export const claimFocus = (box: HTMLInputElement | null) => { const at = document.activeElement; if (!(at instanceof HTMLInputElement && at !== box && at.value)) box?.focus() }
+/** Puts the cursor in a scan or search box, unless the cursor is already in another field, such as the one for the next code. */
+export const claimFocus = (box: HTMLInputElement | null) => { const at = document.activeElement; if (at === box || !at?.matches('input, textarea, select')) box?.focus() }
 export const printPage = () => (android ? android.print() : print())
 
 export type User = { id: number; name: string; username: string; email: string; role: string; permissions: string[]; company_id: number; companies: { id: number; name: string }[] }
