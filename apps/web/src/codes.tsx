@@ -11,6 +11,9 @@ const load = () => (reader ??= import('zxing-wasm/reader').then(({ prepareZXingM
   return async (img: Blob | ImageData, many = false) => (await readBarcodes(img, { textMode: 'Plain', maxNumberOfSymbols: many ? 10 : 1 })).filter((x) => x.isValid && x.text).map((x) => x.text)
 }).catch((e) => { reader = undefined; throw e }))
 
+/** Every code in a picture. */
+export const readCodes = async (img: Blob) => (await load())(img, true)
+
 /** Reads barcodes with the phone camera: live over https, from a photo where the browser forbids live video (plain http). */
 export function CameraButton({ onCode }: { onCode: (code: string) => void }) {
   const [open, setOpen] = useState(false), [live, setLive] = useState(false), [codes, setCodes] = useState<string[]>([]), [err, setErr] = useState<unknown>(), [busy, setBusy] = useState(false)

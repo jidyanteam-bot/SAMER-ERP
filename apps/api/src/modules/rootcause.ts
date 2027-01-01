@@ -1,5 +1,6 @@
 import { availableParallelism, loadavg } from 'node:os'
 import type { FastifyInstance } from 'fastify'
+import { changedAll } from '../live.ts'
 import { z } from 'zod'
 import { D, addDays, can, fail, need, one, route, setting, today, zDate, zId, type Ctx } from '../core.ts'
 import { companySchemas, db, useSchema, type Row, type Tx } from '../db.ts'
@@ -363,7 +364,8 @@ export async function sweepAll() {
 export function startRootCause(log: (e: unknown) => void) {
   let busy = false
   const guard = (fn: () => Promise<unknown>) => async () => { if (busy) return; busy = true; try { await fn() } catch (e) { log(e) } finally { busy = false } }
-  const first = setTimeout(guard(sweepAll), 45_000), minute = setInterval(guard(writeEvents), 60_000), round = setInterval(guard(sweepAll), 15 * 60_000 + 7_000)
+  const round_ = async () => { await sweepAll(); void changedAll() }
+  const first = setTimeout(guard(round_), 45_000), minute = setInterval(guard(writeEvents), 60_000), round = setInterval(guard(round_), 15 * 60_000 + 7_000)
   return () => { clearTimeout(first); clearInterval(minute); clearInterval(round) }
 }
 

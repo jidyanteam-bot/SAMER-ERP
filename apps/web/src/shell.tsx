@@ -1,7 +1,8 @@
-import { ArrowLeft, FlaskConical, Building2, ChartPie, Check, ChevronRight, CircleCheck, CircleHelp, CircleX, Factory, FileText, Folder, Gauge, House, KeyRound, Landmark, Languages, LayoutGrid, ListTree, LogOut, Monitor, Package, Printer, RefreshCw, Save, Search, Server, Settings, ShoppingCart, SquareKanban, SquarePlus, Star, TriangleAlert, Users, Warehouse, Headset, Wallet, Wrench, X, type LucideIcon } from 'lucide-react'
+import { ArrowLeft, FlaskConical, Building2, ChartPie, Check, ChevronRight, CircleCheck, CircleHelp, CircleX, Factory, FileText, Folder, Gauge, House, KeyRound, Landmark, Languages, LayoutGrid, ListTree, LogOut, Monitor, Package, Printer, QrCode, RefreshCw, Save, Search, Server, Settings, ShoppingCart, SquareKanban, SquarePlus, Star, TriangleAlert, Users, Warehouse, Headset, Wallet, Wrench, X, type LucideIcon } from 'lucide-react'
 import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
 import { ApiError, UserContext, android, api, hush, lang, nameOf, printPage, query, queryClient, say, saveFile, setLang, t, unsaved, useApi, useCan, useMessage, type Label, type Row, type User } from './lib.tsx'
+import { LinkEntry, Live } from './pages/devices.tsx'
 import { Bell } from './pages/platform.tsx'
 import { Qr } from './pages/pos.tsx'
 import { pending } from './pages/reports.tsx'
@@ -11,7 +12,7 @@ import { Action, Alert, Form, List, Table, Title, downloadCsv, wasAnswered, type
 
 const client = (id: number) => String(id).padStart(3, '0')
 const store = { get: (k: string) => localStorage.getItem(k), set: (k: string, v: string) => localStorage.setItem(k, v) }
-export const logoff = () => void api('/auth/logout', 'POST').catch(() => {}).finally(() => location.assign('/'))
+export const logoff = () => { sessionStorage.setItem('off', '1'); void api('/auth/logout', 'POST').catch(() => {}).finally(() => location.assign('/')) }
 /** The SAMER ERP mark, alone or with its name. `light` is the version for navy surfaces. */
 function Logo({ size = 22, name, light }: { size?: number; name?: boolean; light?: boolean }) {
   const [leaf, stroke, dot, erp] = light ? ['#fff', '#0c1d3a', '#d98200', '#a9c1e8'] : ['var(--navy)', 'var(--card)', 'var(--amber)', 'var(--steel)'], word = light ? '#fff' : 'var(--navy)'
@@ -77,7 +78,7 @@ export function Logon() {
             <p className="opacity-85">{t(['اكتب كود العملية مثل VA01، أو ابحث باسمها.', 'Type a transaction code such as VA01, or search by name.'])}</p></div>
           <div className="logon-system"><Monitor size={20} className="shrink-0" /><div className="min-w-0"><b>{t(['نظام SAMER ERP', 'SAMER ERP system'])}</b><div className="num truncate opacity-85">SAMER · {location.host}</div></div>{android && <button type="button" className="ms-auto rounded-full p-2 hover:bg-white/15" aria-label={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} title={t(['الاتصال والنسخ الاحتياطي', 'Connection and backup'])} onClick={() => android!.changeServer()}><Server size={18} /></button>}</div>
         </aside>
-        {demo?.mode === 'demo' ? <DemoLogon demo={demo} /> : <form id="logon" className="p-6 sm:p-10 space-y-4 self-center" onSubmit={async (e) => {
+        {demo?.mode === 'demo' ? <DemoLogon demo={demo} /> : <LinkEntry><form id="logon" className="p-6 sm:p-10 space-y-4 self-center" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setError(undefined)
           const f = new FormData(e.currentTarget), id = Number(f.get('client'))
           try {
@@ -94,7 +95,7 @@ export function Logon() {
           <Alert error={error} />
           <button className="btn btn-main field-lg w-full justify-center" disabled={busy}>{t(['دخول', 'Log on'])}</button>
           {demo?.mode === 'offer' && <Offer exists={demo.exists} />}
-        </form>}
+        </form></LinkEntry>}
       </section>
     </main>
   )
@@ -204,6 +205,7 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
   const starred = !!tx && favs.includes(tx.code)
   return (
     <div className="sap-frame">
+      <Live who={`${user.id}-${user.company_id}`} />
       {demo?.mode === 'demo' && <div className="no-print flex flex-wrap items-center justify-center gap-x-4 px-4 py-1 text-sm font-medium" style={{ background: '#f5a524', color: '#12284c' }}><span>{t(['شركة تجريبية: بيانات غير حقيقية، منفصلة عن بياناتك', 'Sample company: data that is not real, separate from yours'])}</span><button type="button" className="underline" onClick={logoff}>{t(['تبديل الوظيفة', 'Change role'])}</button>{android ? <button type="button" className="underline" onClick={() => android!.changeServer()}>{t(['الخروج من التجربة', 'Leave the sample'])}</button> : demo.home && <a className="underline" href={demo.home}>{t(['العودة إلى نظامك', 'Back to your system'])}</a>}</div>}
       <header className="shell no-print">
         <Link to="/" className="flex items-center gap-2 shrink-0 rounded-lg" aria-label={t(['الرئيسية', 'Home'])} onClick={(e) => { e.preventDefault(); home() }}><span className="lg:hidden"><Logo size={32} light /></span><span className="hidden lg:block"><Logo size={26} name light /></span></Link>
@@ -211,10 +213,10 @@ export function Frame({ user, children }: { user: User; children: ReactNode }) {
         <CommandField field={field} run={run} />
         <div className="flex items-center gap-0.5 ms-auto" role="toolbar" aria-label={t(['شريط الأدوات', 'Toolbar'])}>
           <Tool icon={Save} label={['حفظ', 'Save']} hint="Ctrl+S" run={save} tone="max-md:hidden" /><Tool icon={RefreshCw} label={['تنفيذ / تحديث', 'Execute / refresh']} hint="F8" run={execute} tone="max-md:hidden" /><Tool icon={Printer} label={['طباعة', 'Print']} hint="Ctrl+P" run={printNow} tone="max-md:hidden" />
-          <Tool icon={CircleHelp} label={['الأكواد والاختصارات', 'Codes and shortcuts']} hint="F1" run={() => open('/codes')} tone="max-md:hidden" /><Bell />
+          <Tool icon={CircleHelp} label={['الأكواد والاختصارات', 'Codes and shortcuts']} hint="F1" run={() => open('/codes')} tone="max-md:hidden" /><Tool icon={QrCode} label={['ربط الأجهزة', 'Linked devices']} run={() => open('/devices')} tone="max-sm:hidden" /><Bell />
         </div>
         <UserMenu user={user} items={[
-          [['لوحة المتابعة', 'Dashboard'], () => open('/dashboard'), 'ZDASH', Gauge], [['دليل الأكواد', 'Transaction codes'], () => open('/codes'), 'F1', CircleHelp], [['بياناتي وكلمة المرور', 'Own data'], () => open('/profile'), 'SU3', KeyRound], ...(android ? [[['الاتصال والنسخ الاحتياطي', 'Connection and backup'], () => android!.changeServer(), '', Server] as Entry] : []), ...(demo?.mode === 'offer' ? [[['تجربة ببيانات جاهزة', 'Try with sample data'], () => { if (!keep()) return; say('W', t(['يجري تجهيز الشركة التجريبية…', 'Preparing the sample company…'])); void openDemo().catch((e) => say('E', e.message)) }, undefined, FlaskConical] as Entry] : []), null,
+          [['لوحة المتابعة', 'Dashboard'], () => open('/dashboard'), 'ZDASH', Gauge], [['دليل الأكواد', 'Transaction codes'], () => open('/codes'), 'F1', CircleHelp], [['بياناتي وكلمة المرور', 'Own data'], () => open('/profile'), 'SU3', KeyRound], [['ربط الأجهزة', 'Linked devices'], () => open('/devices'), 'ZLINK', QrCode], ...(android ? [[['الاتصال والنسخ الاحتياطي', 'Connection and backup'], () => android!.changeServer(), '', Server] as Entry] : []), ...(demo?.mode === 'offer' ? [[['تجربة ببيانات جاهزة', 'Try with sample data'], () => { if (!keep()) return; say('W', t(['يجري تجهيز الشركة التجريبية…', 'Preparing the sample company…'])); void openDemo().catch((e) => say('E', e.message)) }, undefined, FlaskConical] as Entry] : []), null,
           [['بحث في الشاشة', 'Find on screen'], find, undefined, Search], [['طباعة', 'Print'], printNow, 'Ctrl+P', Printer], ...(android ? [] : [[['نافذة جديدة', 'New session'], () => window.open('/'), '/o', SquarePlus] as Entry]), [lang === 'ar' ? ['English', 'English'] : ['العربية', 'العربية'], () => keep() && setLang(lang === 'ar' ? 'en' : 'ar'), undefined, Languages],
           ...(user.companies.length > 1 ? [null, ...user.companies.map((c): Entry => [[c.name, c.name], () => company(c.id), client(c.id), c.id === user.company_id ? Check : Building2])] : []), null, [['تسجيل الخروج', 'Log off'], logoff, '/nex', LogOut]]} />
       </header>

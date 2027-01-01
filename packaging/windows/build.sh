@@ -32,4 +32,5 @@ vc=${3:-$w/vc_redist.x64.exe}
 if [ ! -f "$vc" ]; then curl -fsSLo "$vc" "https://download.visualstudio.microsoft.com/download/pr/ced55bd0-7b56-4221-832d-ba87f2f40e8c/${VC^^}/VC_redist.x64.exe"; fi
 echo "$VC  $vc" | sha256sum -c
 makensis -V2 "-DOUT=$s/SAMER ERP.exe" "-DICON=$here/icon.ico" "$here/launcher.nsi"
+makensis -V2 "-DOUT=$s/network.exe" "-DICON=$here/icon.ico" "$here/network.nsi"
 makensis -V2 "-DOUT=$out/SAMER-ERP-Setup.exe" "-DICON=$here/icon.ico" "-DSIDE=$here/side.bmp" "-DSRC=$s" "-DVC=$vc" "$here/installer.nsi"

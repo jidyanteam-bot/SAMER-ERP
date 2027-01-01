@@ -19,9 +19,11 @@ export const t = (l: Label) => (lang === 'ar' ? l[0] : l[1])
 export const nameOf = (r: Row, key = 'name') => (lang === 'en' && r[`${key}_en`]) || r[key]
 
 export class ApiError extends Error { status: number; constructor(m: string, s: number) { super(m); this.status = s } }
+/** This window. The server tells the others about a change, and this one knows its own. */
+export const tab = crypto.getRandomValues(new Uint32Array(3)).join('-')
 /** `check` asks the server to do everything and undo it again: the answer says whether it would work. */
 export async function api<T = any>(path: string, method = 'GET', body?: unknown, check = false): Promise<T> {
-  const r = await fetch(`/api${path}`, { method, headers: { ...(body !== undefined && { 'content-type': 'application/json' }), ...(check && { 'x-rehearse': '1' }) }, ...(body !== undefined && { body: JSON.stringify(body) }) }).catch(() => {
+  const r = await fetch(`/api${path}`, { method, headers: { ...(body !== undefined && { 'content-type': 'application/json' }), ...(check && { 'x-rehearse': '1' }), ...(method !== 'GET' && { 'x-tab': tab }) }, ...(body !== undefined && { body: JSON.stringify(body) }) }).catch(() => {
     throw new ApiError(t(['تعذر الاتصال بالخادم', 'Cannot reach the server']), 0)
   })
   const data = await r.json().catch(() => null)
@@ -54,7 +56,7 @@ export const useSend = (onDone?: (r: any) => void) =>
   })
 
 /** Present only inside the Android app, whose WebView can neither download blobs nor print by itself. */
-export const android = (window as any).SSERPAndroid as { saveFile(name: string, text: string): void; saveData?(name: string, mime: string, base64: string): void; print(): void; changeServer(): void } | undefined
+export const android = (window as any).SSERPAndroid as { saveFile(name: string, text: string): void; saveData?(name: string, mime: string, base64: string): void; print(): void; changeServer(): void; unlinked?(): void } | undefined
 /** Hands a file to the user: a normal download, or the save dialog of the Android app. */
 export async function saveFile(name: string, data: string | Blob, type = 'text/plain') {
   const blob = typeof data === 'string' ? new Blob([data], { type }) : data
@@ -101,6 +103,7 @@ export const STATUS: Record<string, [...Label, 'good' | 'warn' | 'bad' | 'mute' 
   new: ['جديدة', 'New', 'mute'], qualified: ['مؤهلة', 'Qualified', 'brand'], proposal: ['عرض سعر', 'Proposal', 'brand'], negotiation: ['تفاوض', 'Negotiation', 'warn'], won: ['مكسوبة', 'Won', 'good'], lost: ['خاسرة', 'Lost', 'bad'],
 }
 export const ENUM: Record<string, Label> = {
+  phone: ['هاتف', 'Phone'], computer: ['كمبيوتر', 'Computer'], browser: ['متصفح', 'Browser'],
   error: ['خطأ', 'Error'], refused: ['مرفوض', 'Refused'], slow: ['بطيء', 'Slow'],
   SDG: ['جنيه سوداني (SDG)', 'Sudanese pound (SDG)'], USD: ['دولار أمريكي (USD)', 'US dollar (USD)'], EUR: ['يورو (EUR)', 'Euro (EUR)'], GBP: ['جنيه إسترليني (GBP)', 'Pound sterling (GBP)'], SAR: ['ريال سعودي (SAR)', 'Saudi riyal (SAR)'], AED: ['درهم إماراتي (AED)', 'UAE dirham (AED)'], QAR: ['ريال قطري (QAR)', 'Qatari riyal (QAR)'],
   KWD: ['دينار كويتي (KWD)', 'Kuwaiti dinar (KWD)'], BHD: ['دينار بحريني (BHD)', 'Bahraini dinar (BHD)'], OMR: ['ريال عماني (OMR)', 'Omani rial (OMR)'], JOD: ['دينار أردني (JOD)', 'Jordanian dinar (JOD)'], EGP: ['جنيه مصري (EGP)', 'Egyptian pound (EGP)'], TRY: ['ليرة تركية (TRY)', 'Turkish lira (TRY)'], JPY: ['ين ياباني (JPY)', 'Japanese yen (JPY)'], CNY: ['يوان صيني (CNY)', 'Chinese yuan (CNY)'], CHF: ['فرنك سويسري (CHF)', 'Swiss franc (CHF)'], CAD: ['دولار كندي (CAD)', 'Canadian dollar (CAD)'],

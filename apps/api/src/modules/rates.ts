@@ -1,4 +1,5 @@
 import type { FastifyInstance } from 'fastify'
+import { changedAll } from '../live.ts'
 import { z } from 'zod'
 import { D, addDays, can, fail, list, need, route, setting, today, transact, zDate, zList, zRate, type Ctx } from '../core.ts'
 import { companySchemas, db, useSchema, type Row, type Tx } from '../db.ts'
@@ -82,7 +83,7 @@ export async function refreshDue() {
 }
 export function startRates(log: (e: unknown) => void) {
   let busy = false
-  const run = async () => { if (busy) return; busy = true; try { await refreshDue() } catch (e) { log(e) } finally { busy = false } }
+  const run = async () => { if (busy) return; busy = true; try { await refreshDue(); void changedAll() } catch (e) { log(e) } finally { busy = false } }
   const first = setTimeout(run, 10_000), timer = setInterval(run, 5 * 60_000)
   return () => { clearTimeout(first); clearInterval(timer) }
 }

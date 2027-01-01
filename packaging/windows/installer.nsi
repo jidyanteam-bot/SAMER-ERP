@@ -2,6 +2,7 @@ Unicode true
 !include MUI2.nsh
 !include x64.nsh
 !include FileFunc.nsh
+!include Sections.nsh
 Name "SAMER ERP"
 Var DATA
 Var OLD
@@ -23,28 +24,14 @@ SetCompressor /SOLID lzma
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "Arabic"
 !insertmacro MUI_LANGUAGE "English"
-LangString LAN ${LANG_ARABIC} "السماح للجوال وأجهزة الشبكة"
-LangString LAN ${LANG_ENGLISH} "Allow phones and computers on the network"
-VIProductVersion "0.8.7.0"
+LangString LAN ${LANG_ARABIC} "ربط الهواتف والحواسيب عبر الشبكة"
+LangString LAN ${LANG_ENGLISH} "Link phones and computers over the network"
+VIProductVersion "0.8.8.0"
 VIAddVersionKey ProductName "SAMER ERP"
 VIAddVersionKey FileDescription "SAMER ERP Setup"
-VIAddVersionKey FileVersion "0.8.7"
+VIAddVersionKey FileVersion "0.8.8"
 VIAddVersionKey LegalCopyright "Apache-2.0"
 
-Function .onInit
-  ${IfNot} ${RunningX64}
-    MessageBox MB_ICONSTOP "SAMER ERP: Windows 64-bit required / يتطلب ويندوز 64 بت" /SD IDOK
-    Abort
-  ${EndIf}
-  SetShellVarContext all
-  ; the product was called SS ERP before 0.4.1 and SAM ERP before 0.7.2: its data folder stays where it is
-  StrCpy $DATA "$APPDATA\SAMER ERP"
-  ${If} ${FileExists} "$APPDATA\SS ERP\*.*"
-    StrCpy $DATA "$APPDATA\SS ERP"
-  ${ElseIf} ${FileExists} "$APPDATA\SAM ERP\*.*"
-    StrCpy $DATA "$APPDATA\SAM ERP"
-  ${EndIf}
-FunctionEnd
 Function un.onInit
   SetShellVarContext all
 FunctionEnd
@@ -94,11 +81,11 @@ Section "SAMER ERP"
   CreateShortcut "$DESKTOP\SAMER ERP.lnk" "$INSTDIR\SAMER ERP.exe"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKLM "${KEY}" DisplayName "SAMER ERP"
-  WriteRegStr HKLM "${KEY}" DisplayVersion "0.8.7"
+  WriteRegStr HKLM "${KEY}" DisplayVersion "0.8.8"
   WriteRegStr HKLM "${KEY}" DisplayIcon "$INSTDIR\SAMER ERP.exe"
   WriteRegStr HKLM "${KEY}" UninstallString '"$INSTDIR\uninstall.exe"'
 SectionEnd
-Section /o "$(LAN)" SecLan
+Section "$(LAN)" SecLan
   FileOpen $0 "$INSTDIR\lan.enabled" w
   FileClose $0
   nsExec::Exec 'netsh advfirewall firewall add rule name="SAMER ERP" dir=in action=allow protocol=TCP localport=3939 profile=private,domain remoteip=localsubnet'
@@ -111,6 +98,7 @@ Section "Uninstall"
   RMDir /r "$INSTDIR\pgsql"
   RMDir /r "$INSTDIR\phone"
   Delete "$INSTDIR\launcher.mjs"
+  Delete "$INSTDIR\network.exe"
   Delete "$INSTDIR\lan.enabled"
   Delete "$INSTDIR\SAMER ERP.exe"
   Delete "$INSTDIR\uninstall.exe"
@@ -121,3 +109,28 @@ Section "Uninstall"
   Pop $0
   DeleteRegKey HKLM "${KEY}"
 SectionEnd
+
+!macro WAS NAME
+  ${If} ${FileExists} "$PROGRAMFILES64\${NAME}\node\node.exe"
+  ${AndIfNot} ${FileExists} "$PROGRAMFILES64\${NAME}\lan.enabled"
+    !insertmacro UnselectSection ${SecLan}
+  ${EndIf}
+!macroend
+Function .onInit
+  ${IfNot} ${RunningX64}
+    MessageBox MB_ICONSTOP "SAMER ERP: Windows 64-bit required / يتطلب ويندوز 64 بت" /SD IDOK
+    Abort
+  ${EndIf}
+  SetShellVarContext all
+  ; the product was called SS ERP before 0.4.1 and SAM ERP before 0.7.2: its data folder stays where it is
+  StrCpy $DATA "$APPDATA\SAMER ERP"
+  ${If} ${FileExists} "$APPDATA\SS ERP\*.*"
+    StrCpy $DATA "$APPDATA\SS ERP"
+  ${ElseIf} ${FileExists} "$APPDATA\SAM ERP\*.*"
+    StrCpy $DATA "$APPDATA\SAM ERP"
+  ${EndIf}
+  ; an update keeps what was chosen before; a new installation offers the network, because phones are linked through it
+  !insertmacro WAS "SAMER ERP"
+  !insertmacro WAS "SAM ERP"
+  !insertmacro WAS "SS ERP"
+FunctionEnd

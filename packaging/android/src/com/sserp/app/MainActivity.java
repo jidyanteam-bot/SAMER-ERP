@@ -1,10 +1,12 @@
 package com.sserp.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.ClipData;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
@@ -20,11 +22,13 @@ import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.PermissionRequest;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
@@ -46,10 +50,11 @@ public class MainActivity extends Activity {
   static String tr(String ar, String en) { return ARABIC ? ar : en; }
   private FrameLayout root;
   private WebView web;
-  private static final String LOCAL = "local", DEMO = "demo"; // stored in place of an address: the system, or its sample company, runs on this device
+  private static final String LOCAL = "local", DEMO = "demo", LINK = "link"; // stored in place of an address: the system, or its sample company, runs on this device
   private boolean here() { return LOCAL.equals(choice) || DEMO.equals(choice); }
   private String choice; // LOCAL or the address of a server
   private String server; // scheme://host[:port] of what is shown now
+  private Link link; // the computer this phone is linked to; kept until one of the two ends it, also while the phone shows its own system
   private Thread work;
   private byte[] pendingFile;
   private ValueCallback<Uri[]> chooser;
@@ -65,14 +70,118 @@ public class MainActivity extends Activity {
     });
     setContentView(root);
     choice = getPreferences(MODE_PRIVATE).getString("server", null);
-    if (choice == null) welcome(null); else begin();
+    link = Link.load(getPreferences(MODE_PRIVATE).getString("link", null));
+    if (!invited(getIntent())) start();
+  }
+  private void start() { if (choice == null) welcome(null); else begin(); }
+  @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); invited(i); }
+  /** Opened through a link. Any web page can do that, so nothing happens before the user agrees. */
+  private boolean invited(Intent i) {
+    Uri u = i.getData();
+    if (u == null || !"samererp".equals(u.getScheme()) || (i.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
+    setIntent(new Intent());
+    Link.Invite v = Link.read(u.getQueryParameter("u"));
+    if (v == null || work != null) return false;
+    if (web == null) welcome(null);
+    offer(v);
+    return true;
   }
 
   private void choose(String c) { choice = c; getPreferences(MODE_PRIVATE).edit().putString("server", c).apply(); begin(); }
   private void begin() {
-    if (!here()) { server = choice; open(); }
+    if (LINK.equals(choice)) { if (link == null) welcome(null); else connect(); }
+    else if (!here()) { server = choice; open(); }
     else if (LOCAL.equals(choice) && !Engine.hasData(this)) firstUse(null);
     else startLocal(null, null);
+  }
+
+  // ── linked to a computer ──
+  private void offer(Link.Invite v) {
+    String m = tr("ربط هذا الجوال بـ «", "Link this phone to “") + v.name + tr("»؟\n", "”?\n") + v.addresses.get(0) + (link == null ? "" : tr("\n\nينتهي بذلك ربطه الحالي بـ «", "\n\nThis ends its present link to “") + link.name + tr("».", "”."));
+    new AlertDialog.Builder(this).setMessage(m).setPositiveButton(tr("ربط", "Link"), (d, w) -> {
+      Link old = link, made[] = { null };
+      background(tr("يجري الربط بالكمبيوتر…", "Linking to the computer…"), () -> {
+        made[0] = Link.join(v, android.os.Build.MANUFACTURER + " " + android.os.Build.MODEL, ARABIC);
+        if (made[0] == null) throw new Exception(tr("لا يمكن الوصول إلى الكمبيوتر. تأكد أنه يعمل، وأن الجوال على شبكة Wi-Fi نفسها، وأن الاتصال من الشبكة مسموح فيه.", "The computer cannot be reached. Check that it is on, that the phone is on the same Wi-Fi network, and that it allows connections from the network."));
+        if (old != null) old.leave();
+      }, () -> { if (old != null) forget(); keep(made[0]); choose(LINK); }, tr("لم يتم الربط.", "Not linked."));
+    }).setNegativeButton(tr("إلغاء", "Cancel"), null).show();
+  }
+  private void keep(Link l) { link = l; getPreferences(MODE_PRIVATE).edit().putString("link", l.save()).apply(); }
+  private void forget() {
+    if (link != null) for (String a : link.addresses) for (String c : new String[] { "dev", "sid" }) CookieManager.getInstance().setCookie(a, c + "=; Path=/; Max-Age=0");
+    link = null; android.content.SharedPreferences.Editor e = getPreferences(MODE_PRIVATE).edit().remove("link");
+    if (LINK.equals(choice)) { choice = null; e.remove("server"); }
+    e.apply();
+  }
+  /** Finds the computer, also when the router gave it another address, and opens its system already signed in. */
+  private void connect() {
+    Link l = link; Link.Found[] f = { null };
+    background(tr("يجري الاتصال بالكمبيوتر المرتبط…", "Connecting to the linked computer…"), () -> f[0] = l.find(), () -> {
+      if (l != link || !LINK.equals(choice)) return;
+      if (f[0].ended) { String n = l.name; forget(); welcome(tr("انتهى ربط هذا الجوال بـ «", "The link of this phone to “") + n + tr("». للربط من جديد امسح رمزاً جديداً.", "” has ended. To link again, scan a new code.")); return; }
+      if (f[0].address == null) { away(); return; }
+      if (!f[0].address.equals(l.addresses.get(0))) keep(l.at(f[0].address));
+      server = f[0].address;
+      CookieManager.getInstance().setCookie(server, "dev=" + l.key + "; Path=/; HttpOnly; SameSite=Strict" + (server.startsWith("https") ? "; Secure" : ""), ok -> { if (link != null && LINK.equals(choice)) open(); });
+    }, tr("تعذر الاتصال.", "Could not connect."));
+  }
+  private void away() {
+    LinearLayout box = page();
+    box.addView(text(tr("الكمبيوتر الرئيسي «", "The main computer “") + link.name + tr("» غير متاح الآن. تأكد أنه يعمل وأن الجوال على الشبكة نفسها. الربط باقٍ كما هو.", "” cannot be reached now. Check that it is on and that the phone is on the same network. The link stays as it is."), 15, 0xFF55647D));
+    button(box, tr("إعادة المحاولة", "Try again"), this::connect);
+    button(box, tr("خيارات أخرى", "Other options"), () -> welcome(null));
+  }
+  private void unlink() {
+    new AlertDialog.Builder(this).setMessage(tr("إنهاء ربط هذا الجوال بـ «", "End the link of this phone to “") + link.name + tr("»؟ للعودة يلزم مسح رمز جديد.", "”? To return, a new code must be scanned."))
+      .setPositiveButton(tr("إنهاء الربط", "Unlink"), (d, w) -> { Link l = link; background(tr("يجري إنهاء الربط…", "Ending the link…"), l::leave, () -> { forget(); welcome(null); }, ""); })
+      .setNegativeButton(tr("إلغاء", "Cancel"), null).show();
+  }
+
+  // ── the camera ──
+  private java.util.function.Consumer<Boolean> asked;
+  private void camera(java.util.function.Consumer<Boolean> then) {
+    if (checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) { then.accept(true); return; }
+    if (asked != null) asked.accept(false);
+    asked = then; requestPermissions(new String[] { Manifest.permission.CAMERA }, 7);
+  }
+  @Override public void onRequestPermissionsResult(int request, String[] names, int[] results) {
+    if (request != 7 || asked == null) return;
+    java.util.function.Consumer<Boolean> then = asked; asked = null; then.accept(results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED);
+  }
+  private static final String SCAN = "https://scan.samererp.invalid"; // not on the internet: answered from the app itself; the camera needs a https page
+  private void scan() {
+    page(); root.removeAllViews();
+    WebView v = web = new WebView(this);
+    v.getSettings().setJavaScriptEnabled(true); v.getSettings().setMediaPlaybackRequiresUserGesture(false); v.getSettings().setAllowFileAccess(false);
+    v.addJavascriptInterface(new Scan(), "SamerScan");
+    server = SCAN;
+    v.setWebViewClient(new WebViewClient() {
+      @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) { return true; }
+      @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
+        String f = r.getUrl().getPath(); f = f == null || f.equals("/") ? "index.html" : f.substring(1);
+        String type = f.endsWith(".html") ? "text/html" : f.endsWith(".js") ? "text/javascript" : f.endsWith(".wasm") ? "application/wasm" : null;
+        try { if (type != null && SCAN.equals(origin(r.getUrl())) && !f.contains("/")) return new WebResourceResponse(type, type.startsWith("text") ? "utf-8" : null, getAssets().open("scan/" + f)); } catch (java.io.IOException ignored) { }
+        return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", new java.util.HashMap<>(), new java.io.ByteArrayInputStream(new byte[0]));
+      }
+      @android.annotation.TargetApi(26) @Override public boolean onRenderProcessGone(WebView w, RenderProcessGoneDetail d) { if (w == web) welcome(null); else w.destroy(); return true; }
+    });
+    v.setWebChromeClient(new Chrome());
+    root.addView(v, new FrameLayout.LayoutParams(-1, -1));
+    v.loadUrl(SCAN + "/?ar=" + (ARABIC ? 1 : 0));
+  }
+  private class Scan {
+    /** True when this is the code of a computer; the camera then stops. */
+    @JavascriptInterface public boolean code(String text) { Link.Invite v = Link.read(text); if (v == null) return false; runOnUiThread(() -> { if (web == null || !SCAN.equals(server)) return; welcome(null); offer(v); }); return true; }
+    @JavascriptInterface public void back() { runOnUiThread(() -> welcome(null)); }
+    @JavascriptInterface public void paste() { runOnUiThread(() -> pasteLink()); }
+  }
+  private void pasteLink() {
+    LinearLayout box = page();
+    box.addView(text(tr("الصق رابط الربط كما وصلك من الكمبيوتر.", "Paste the link as you received it from the computer."), 15, 0xFF55647D));
+    EditText input = input(box, tr("رابط الربط", "Link"), "http://192.168.1.10:3939/link#…", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+    button(box, tr("ربط", "Link"), () -> { Link.Invite v = Link.read(input.getText().toString()); if (v == null) input.setError(tr("ليس رابط ربط صحيحاً", "Not a valid link")); else offer(v); });
+    button(box, tr("رجوع", "Back"), () -> welcome(null));
   }
 
   private interface Job { void run() throws Exception; }
@@ -154,6 +263,14 @@ public class MainActivity extends Activity {
     LinearLayout box = page();
     if (error != null) { TextView e = text(error, 14, 0xFFB3261E); e.setTextIsSelectable(true); box.addView(e); }
     boolean can = Engine.supported(this), has = Engine.hasData(this);
+    if (link != null) {
+      box.addView(text(tr("هذا الجوال مرتبط بـ «", "This phone is linked to “") + link.name + tr("».", "”."), 15, 0xFF14233D));
+      button(box, tr("فتح النظام المرتبط", "Open the linked system"), () -> choose(LINK));
+      button(box, tr("إنهاء الربط", "Unlink"), this::unlink);
+    } else {
+      box.addView(text(tr("ربط بالكمبيوتر: امسح الرمز الظاهر على الكمبيوتر، ويعمل الجميع على البيانات نفسها لحظة بلحظة.", "Link to a computer: scan the code on its screen, and everyone works on the same data at the same moment."), 15, 0xFF55647D));
+      button(box, tr("مسح رمز الكمبيوتر", "Scan the code of a computer"), this::scan);
+    }
     if (can) {
       box.addView(text(tr("على هذا الجهاز: النظام كاملاً مع بياناته في جوالك، ويعمل بلا إنترنت.", "On this device: the whole system and its data on your phone. Works without internet."), 15, 0xFF55647D));
       button(box, tr("استخدام النظام على هذا الجهاز", "Use the system on this device"), () -> choose(LOCAL));
@@ -202,7 +319,7 @@ public class MainActivity extends Activity {
     LinearLayout box = page();
     box.addView(text(tr("اكتب عنوان خادم SAMER ERP. تجده في شاشة الإعدادات على جهاز الكمبيوتر.", "Enter the address of the SAMER ERP server. You find it on the Settings screen of the computer."), 15, 0xFF55647D));
     EditText input = input(box, tr("عنوان الخادم", "Server address"), "http://192.168.1.10:3939", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-    if (choice != null && !here()) input.setText(choice);
+    if (choice != null && !here() && !LINK.equals(choice)) input.setText(choice);
     if (error != null) box.addView(text(error, 14, 0xFFB3261E));
     button(box, tr("اتصال", "Connect"), () -> {
       String s = input.getText().toString().trim();
@@ -244,32 +361,18 @@ public class MainActivity extends Activity {
       @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
         if (!r.isForMainFrame() || failed) return;
         failed = true;
-        root.post(() -> { if (v != web) return; if (here()) startLocal(null, null); else askServer(tr("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(", "Cannot reach the server. Check that it is running and that the phone is on the same network.\n(") + e.getDescription() + ")"); });
+        root.post(() -> { if (v != web) return; if (here()) startLocal(null, null); else if (LINK.equals(choice)) connect(); else askServer(tr("تعذر الاتصال بالخادم. تأكد أنه يعمل، وأن الجوال على الشبكة نفسها.\n(", "Cannot reach the server. Check that it is running and that the phone is on the same network.\n(") + e.getDescription() + ")"); });
       }
       // without this, Android closes the whole app when it reclaims or loses the page's process
       @android.annotation.TargetApi(26) @Override public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
-        if (v != web) v.destroy(); else if (here()) startLocal(null, null); else askServer(tr("توقفت الصفحة. اضغط «اتصال» لفتحها من جديد.", "The page stopped. Press “Connect” to open it again."));
+        if (v != web) v.destroy(); else if (here()) startLocal(null, null); else if (LINK.equals(choice)) connect(); else askServer(tr("توقفت الصفحة. اضغط «اتصال» لفتحها من جديد.", "The page stopped. Press “Connect” to open it again."));
         return true;
       }
       @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
         if (!url.startsWith("http") || !origin(Uri.parse(url)).equals(server)) v.stopLoading();
       }
     });
-    web.setWebChromeClient(new WebChromeClient() {
-      @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams params) {
-        if (chooser != null) chooser.onReceiveValue(null);
-        chooser = done;
-        Photo.file(MainActivity.this).delete();
-        Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, Photo.URI).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
-        camera.setClipData(ClipData.newRawUri("", Photo.URI));
-        Intent files = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(params.isCaptureEnabled() ? "image/*" : "*/*");
-        try {
-          if (params.isCaptureEnabled()) try { startActivityForResult(camera, 2); return true; } catch (ActivityNotFoundException e) { /* no camera app: offer the gallery */ }
-          startActivityForResult(Intent.createChooser(files, null).putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera }), 2);
-        } catch (ActivityNotFoundException e) { chooser = null; return false; }
-        return true;
-      }
-    });
+    web.setWebChromeClient(new Chrome());
     java.util.regex.Matcher m = java.util.regex.Pattern.compile("Chrome/(\\d+)").matcher(web.getSettings().getUserAgentString());
     if (m.find() && Integer.parseInt(m.group(1)) < 111) { // the interface needs a 2023 or newer engine
       welcome(tr("متصفح النظام على هذا الجهاز قديم. حدّث «Android System WebView» و«Chrome» من متجر Play ثم أعد المحاولة.", "The system browser on this device is out of date. Update “Android System WebView” and “Chrome” from the Play Store, then try again."));
@@ -279,8 +382,38 @@ public class MainActivity extends Activity {
     web.loadUrl(server + (DEMO.equals(choice) ? "/?demo" : "/")); // the sample company signs you in by itself
   }
 
+  private class Chrome extends WebChromeClient {
+    @Override public void onPermissionRequest(PermissionRequest r) {
+      runOnUiThread(() -> {
+        boolean mine = server != null && server.equals(origin(r.getOrigin())), video = r.getResources().length == 1 && PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r.getResources()[0]);
+        if (!mine || !video) { r.deny(); return; }
+        camera(ok -> { if (ok) r.grant(r.getResources()); else r.deny(); });
+      });
+    }
+    @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> done, FileChooserParams params) {
+      if (chooser != null) chooser.onReceiveValue(null);
+      chooser = done;
+      Photo.file(MainActivity.this).delete();
+      boolean capture = params.isCaptureEnabled();
+      if (SCAN.equals(server)) choose(false, false); else camera(ok -> choose(ok, capture)); // an app that names the camera permission must hold it to call the camera app
+      return true;
+    }
+    private void choose(boolean mayShoot, boolean capture) {
+      Intent camera = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, Photo.URI).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+      camera.setClipData(ClipData.newRawUri("", Photo.URI));
+      Intent files = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(capture ? "image/*" : "*/*");
+      try {
+        if (mayShoot && capture) try { startActivityForResult(camera, 2); return; } catch (ActivityNotFoundException e) { /* no camera app: offer the gallery */ }
+        Intent pick = Intent.createChooser(files, null);
+        if (mayShoot) pick.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[] { camera });
+        startActivityForResult(pick, 2);
+      } catch (ActivityNotFoundException e) { if (chooser != null) chooser.onReceiveValue(null); chooser = null; }
+    }
+  }
+
   @Override public void onBackPressed() {
-    if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
+    if (web != null && SCAN.equals(server)) welcome(null);
+    else if (web != null && web.canGoBack()) web.goBack(); else super.onBackPressed();
   }
   @Override protected void onPause() { super.onPause(); CookieManager.getInstance().flush(); }
 
@@ -322,5 +455,7 @@ public class MainActivity extends Activity {
       runOnUiThread(() -> { if (web != null) ((PrintManager) getSystemService(PRINT_SERVICE)).print("SAMER ERP", web.createPrintDocumentAdapter("SAMER ERP"), new PrintAttributes.Builder().build()); });
     }
     @JavascriptInterface public void changeServer() { runOnUiThread(() -> welcome(null)); }
+    /** The page heard that the link was ended; the computer is asked for proof before anything is forgotten. */
+    @JavascriptInterface public void unlinked() { runOnUiThread(() -> { if (LINK.equals(choice) && link != null && work == null) connect(); }); }
   }
 }

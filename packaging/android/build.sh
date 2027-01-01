@@ -50,6 +50,10 @@ cp -r "$repo"/apps/api/{package.json,src,migrations} "$s/apps/api/"; cp -r "$rep
 rm -f "$w/template/database/postmaster.pid"
 (cd "$w/template" && zip -qr9 -X "$w/assets/database.zip" database)
 
+# the screen that scans the code of a computer
+mkdir "$w/assets/scan"; cp "$here/scan/"* "$w/assets/scan/"
+cp "$repo/node_modules/zxing-wasm/dist/iife/reader/index.js" "$w/assets/scan/reader.js"; cp "$repo/node_modules/zxing-wasm/dist/reader/zxing_reader.wasm" "$w/assets/scan/reader.wasm"
+
 # ── the package
 "$BUILD_TOOLS/aapt2" compile --dir "$here/res" -o "$w/res.zip"
 "$BUILD_TOOLS/aapt2" link -I "$ANDROID_JAR" --manifest "$here/AndroidManifest.xml" --java "$w/gen" -A "$w/assets" -0 zip -o "$w/app.apk" "$w/res.zip"
