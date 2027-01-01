@@ -31,8 +31,10 @@ export const prorate = (total: Num, part: Num, whole: Num) => (D(part).eq(whole)
 export type User = { id: number; name: string; email: string; role: string; permissions: string[]; home_id: number; company: { id: number; schema: string } }
 export type Ctx = { sql: Tx; user: User }
 export const can = (u: User, perm: string) => u.permissions.includes('*') || u.permissions.includes(perm)
+/** Several permissions separated by | mean that any one of them is enough. */
 export function need(u: User, perm: string) {
-  if (!can(u, perm)) fail(`لا تملك صلاحية ${perm}`, `Missing permission ${perm}`, 403)
+  const any = perm.split('|')
+  if (!any.some((p) => can(u, p))) fail(`لا تملك صلاحية ${any[0]}`, `Missing permission ${any[0]}`, 403)
 }
 
 declare module 'fastify' {

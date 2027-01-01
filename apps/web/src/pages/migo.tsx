@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { Codes, ScanBox, countCodes, type Code } from '../codes.tsx'
 import { PrintDoc } from '../forms.tsx'
-import { ENUM, api, qty, query, queryClient, say, t, today, unsaved, useApi, useCan, useLookups, type Label, type Row, nameOf } from '../lib.tsx'
+import { ENUM, api, claimFocus, qty, query, queryClient, say, t, today, unsaved, useApi, useCan, useLookups, type Label, type Row, nameOf } from '../lib.tsx'
 import { TX } from '../tx.ts'
 import { Alert, Input, Loading, Table, Title, type Col, type Field } from '../ui.tsx'
 import { HeldButton, StockFacts, Tabs, VerdictBox, useHeld, useStock, type Tab, type Verdict } from '../work.tsx'
@@ -151,7 +151,7 @@ function LotsIn({ l, damage, lose, set }: { l: L; damage: boolean; lose: boolean
 function Waiting({ action, refKind, open, busy }: { action: string; refKind: string; open: (id: number) => void; busy: boolean }) {
   const [typed, setTyped] = useState(''), [q, setQ] = useState(''), box = useRef<HTMLInputElement>(null)
   useEffect(() => { const h = setTimeout(() => setQ(typed.trim()), 250); return () => clearTimeout(h) }, [typed])
-  useEffect(() => { if (matchMedia('(pointer: fine)').matches) box.current?.focus() }, [])
+  useEffect(() => { if (matchMedia('(pointer: fine)').matches) claimFocus(box.current) }, [])
   const { data, error } = useApi<Row[]>(`/migo/open${query({ action, ref: refKind, q })}`), enter = () => { const x = data?.find((r) => r.number.toLowerCase() === typed.trim().toLowerCase()) ?? (data?.length === 1 ? data[0] : undefined); if (x) open(x.id); else say('W', t(['اختر المستند من القائمة', 'Choose the document from the list'])) }
   const cols: Col[] = [{ key: 'number', label: ['المستند', 'Document'] }, { key: 'party', label: ['الجهة', 'Party'] }, { key: 'due', label: ['الموعد', 'Due'], render: (r) => r.due ? <span className={`num ${r.due < today() ? 'text-bad font-medium' : ''}`}>{r.due}</span> : '—' }, { key: 'warehouse', label: ['المستودع', 'Warehouse'] }, { key: 'date', label: ['التاريخ', 'Date'] }, { key: 'note', label: ['ملاحظات', 'Notes'] }]
   return <section className="card"><div className="work-tools"><h2>{t(['بانتظار التنفيذ', 'Waiting'])}: {t(REFS[refKind]!)} {data && <span className="tab-count num">{data.length}{data.length === 50 && '+'}</span>}</h2><label className="relative ms-auto w-full max-w-xs"><Search size={16} className="absolute start-2 top-1/2 -translate-y-1/2 text-mute" /><input ref={box} className="field ps-8" type="search" aria-label={t(['رقم المستند أو الجهة', 'Document number or party'])} placeholder={t(['رقم المستند أو الجهة', 'Document number or party'])} value={typed} onChange={(e) => setTyped(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); enter() } }} /></label></div>

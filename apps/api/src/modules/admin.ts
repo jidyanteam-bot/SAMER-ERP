@@ -35,7 +35,7 @@ const zPassword = z.string().min(10).max(200)
 
 /** The user's account inside a company, found by e-mail. Passwords and sign-in exist only in the first company. */
 const membership = async (sql: Tx, schema: string, email: string): Promise<Row | undefined> =>
-  (await sql`select u.id, u.name, u.email, r.name as role, r.name_en as role_en, r.permissions from ${sql(`${schema}.users`)} u join ${sql(`${schema}.roles`)} r on r.id = u.role_id where lower(u.email) = lower(${email}) and u.active`)[0]
+  (await sql`select u.id, u.name, u.username, u.email, r.name as role, r.name_en as role_en, r.permissions from ${sql(`${schema}.users`)} u join ${sql(`${schema}.roles`)} r on r.id = u.role_id where lower(u.email) = lower(${email}) and u.active`)[0]
 
 /** After the right password: the code of the user's authenticator app, or one of the recovery codes, each of which works once. */
 async function secondStep(user: number, given?: string) {
@@ -54,7 +54,7 @@ export function authRoutes(app: FastifyInstance) {
     req.user = null
     const token = req.cookies?.sid
     if (!token || !req.url.startsWith('/api')) return
-    const [u] = await db`select u.id, u.name, u.email, r.name as role, r.name_en as role_en, r.permissions, c.id as company_id, c.schema from public.sessions s join public.users u on u.id = s.user_id join public.roles r on r.id = u.role_id join public.companies c on c.id = s.company_id
+    const [u] = await db`select u.id, u.name, u.username, u.email, r.name as role, r.name_en as role_en, r.permissions, c.id as company_id, c.schema from public.sessions s join public.users u on u.id = s.user_id join public.roles r on r.id = u.role_id join public.companies c on c.id = s.company_id
       where s.token_hash = ${digest(token)} and s.expires_at > now() and u.active`
     if (!u) return
     const { company_id, schema, ...home } = u as Row
@@ -62,10 +62,11 @@ export function authRoutes(app: FastifyInstance) {
     // someone removed from a company falls back to their own, never to the other company's data
     req.user = member ? { ...member, home_id: home.id, company: { id: company_id, schema } } as any : { ...home, home_id: home.id, company: { id: 1, schema: 'public' } } as any
   })
-  app.post('/api/auth/login', { schema: { tags: ['Auth'], body: z.object({ email: z.string().max(200), password: z.string().max(200), code: z.string().trim().max(20).optional() }) }, config: { rateLimit: { max: Number(process.env.LOGIN_RATE_LIMIT ?? 10), timeWindow: '1 minute' } } }, async (req, reply) => {
-    const { email, password, code } = req.body as Row
-    const [u] = await db`select * from users where lower(email) = ${email.trim().toLowerCase()} and active`
-    if (!(await verify(password, u?.password_hash ?? DUMMY)) || !u) fail('البريد أو كلمة المرور غير صحيحة', 'Wrong e-mail or password', 401)
+  app.post('/api/auth/login', { schema: { tags: ['Auth'], summary: 'Sign in with a user name (or the e-mail it stands for) and a password', body: z.object({ username: z.string().max(200).optional(), email: z.string().max(200).optional(), password: z.string().max(200), code: z.string().trim().max(20).optional() }).refine((b) => b.username || b.email, { path: ['username'], message: 'required' }) }, config: { rateLimit: { max: Number(process.env.LOGIN_RATE_LIMIT ?? 10), timeWindow: '1 minute' } } }, async (req, reply) => {
+    const { username, email, password, code } = req.body as Row, who = String(username || email).trim().toLowerCase()
+    // a user name never holds an @, so the two cannot be confused
+    const [u] = await db`select * from users where ${who.includes('@') ? db`lower(email)` : db`username`} = ${who} and active`
+    if (!(await verify(password, u?.password_hash ?? DUMMY)) || !u) fail('اسم المستخدم أو كلمة المرور غير صحيحة', 'Wrong user name or password', 401)
     await secondStep(u!.id, code)
     const token = randomBytes(32).toString('base64url')
     await db`delete from sessions where expires_at < now()`
@@ -130,8 +131,14 @@ const lanAddresses = () => process.env.SHOW_LAN !== 'true' ? [] : Object.values(
 
 export function adminRoutes(app: FastifyInstance) {
   const tag = 'Administration', read = 'admin:read', write = 'admin:write'
-  route(app, { method: 'GET', url: '/users', perm: read, tag, summary: 'Users', query: zList }, ({ sql, query }) => list(sql, sql`select u.id, u.name, u.email, u.active, u.role_id, r.name as role, exists (select 1 from public.totp f join public.users h on h.id = f.user_id where h.email = u.email and f.enabled) as two_step from users u join roles r on r.id = u.role_id`, query, { search: ['name', 'email'] }))
-  const zUser = z.object({ name: z.string().trim().min(1).max(200), email: z.email().max(200), role_id: zId, active: z.boolean().default(true) })
+  route(app, { method: 'GET', url: '/users', perm: read, tag, summary: 'Users', query: zList }, ({ sql, query }) => list(sql, sql`select u.id, u.name, u.username, u.email, u.active, u.role_id, r.name as role, exists (select 1 from public.totp f join public.users h on h.id = f.user_id where h.email = u.email and f.enabled) as two_step from users u join roles r on r.id = u.role_id`, query, { search: ['name', 'username', 'email'] }))
+  const zUser = z.object({ name: z.string().trim().min(1).max(200), username: z.string().trim().toLowerCase().regex(/^([a-z0-9][a-z0-9._-]{1,49})?$/, 'user name of 2 to 50 Latin letters, digits, dot, dash').nullish(), email: z.email().max(200).nullish().or(z.literal('')), role_id: zId, active: z.boolean().default(true) })
+  /** The name and the e-mail belong together: with the company's domain set, either one gives the other. */
+  const linked = async <T extends { username?: string | null; email?: string | null }>(sql: Tx, b: T) => {
+    const domain = await setting(sql, 'email_domain') as string, { username, email, ...rest } = b
+    const full = email || (username && domain ? `${username}@${domain}` : fail('اكتب البريد، أو سجّل نطاق بريد الشركة في الإعدادات ليُكوَّن من اسم المستخدم', 'Enter the e-mail, or set the company e-mail domain in Settings so it is made from the user name', 400))
+    return { ...rest, email: full, ...(username && { username }) }
+  }
   // someone who is not a full administrator must not be able to mint one
   const guardRole = async (c: any, roleId: number) => {
     const r = await one(c.sql, c.sql`select permissions from roles where id = ${roleId}`)
@@ -145,20 +152,24 @@ export function adminRoutes(app: FastifyInstance) {
   })
   route(app, { method: 'POST', url: '/users', perm: write, tag, summary: 'Create user', body: zUser.extend({ password: zPassword.nullish().or(z.literal('')) }) }, async (c) => {
     await guardRole(c, c.body.role_id)
-    const { password, ...b } = c.body
+    const { password, ...given } = c.body
     if (c.user.company.id !== 1) {
       // members of another company sign in with their account in the first one
-      const [known] = await c.sql`select 1 from public.users where lower(email) = ${b.email.toLowerCase()} and active`
+      const [known] = await c.sql`select username, email from public.users where ${given.email ? c.sql`lower(email) = ${given.email.toLowerCase()}` : c.sql`username = ${given.username ?? ''}`} and active`
       if (!known) fail('أضف هذا المستخدم في الشركة الرئيسية أولاً؛ الدخول يكون بحسابه هناك', 'Add this user in the main company first; that is the account they sign in with')
-      return (await c.sql`insert into users ${c.sql({ ...b, password_hash: '-' })} returning id, name, email`)[0]
+      return (await c.sql`insert into users ${c.sql({ ...given, username: known!.username, email: known!.email, password_hash: '-' })} returning id, name, username, email`)[0]
     }
+    const b = await linked(c.sql, given)
     if (!password) fail('كلمة المرور مطلوبة', 'A password is required', 400)
-    return (await c.sql`insert into users ${c.sql({ ...b, password_hash: await hashPassword(password!) })} returning id, name, email`)[0]
+    return (await c.sql`insert into users ${c.sql({ ...b, password_hash: await hashPassword(password!) })} returning id, name, username, email`)[0]
   })
   route(app, { method: 'PUT', url: '/users/:id', perm: write, tag, summary: 'Update user', body: zUser.extend({ password: zPassword.nullish().or(z.literal('')) }) }, async (c) => {
-    const { password, ...b } = c.body
+    const { password, ...given } = c.body
     if (password && c.user.company.id !== 1) fail('تُغيّر كلمة المرور من الشركة الرئيسية', 'Passwords are changed in the main company')
     const old = await one(c.sql, c.sql`select * from users where id = ${c.id} for no key update`)
+    if (c.user.company.id !== 1 && ((given.username && given.username !== old.username) || (given.email && given.email.toLowerCase() !== old.email.toLowerCase()))) fail('يُغيَّر اسم المستخدم والبريد من الشركة الرئيسية', 'The user name and e-mail are changed in the main company')
+    const b = c.user.company.id === 1 ? await linked(c.sql, given) : { ...given, username: old.username as string, email: old.email as string }
+    if (c.user.company.id === 1) for (const o of await c.sql`select schema from public.companies where id <> 1`) await c.sql`update ${c.sql(`${o.schema}.users`)} set email = ${b.email}, username = ${b.username ?? old.username} where lower(email) = lower(${old.email})`
     await guardRole(c, old.role_id)
     await guardRole(c, b.role_id)
     if (c.id === c.user.id && (!b.active || b.role_id !== old.role_id)) fail('لا يمكنك إيقاف حسابك أو تغيير دورك بنفسك', 'You cannot disable yourself or change your own role')
@@ -182,6 +193,7 @@ export function adminRoutes(app: FastifyInstance) {
   const zSettings = z.object({
     company: z.object({ name: z.string().min(1).max(200), tax_number: z.string().max(50), address: z.string().max(500), phone: z.string().max(50),
       ...Object.fromEntries(['street', 'building', 'district', 'city', 'postal', 'cr_number', 'gln', 'zero_code', 'zero_reason'].map((k) => [k, z.string().max(200).optional()])) }),
+    email_domain: z.string().trim().toLowerCase().transform((v) => v.replace(/^@/, '')).pipe(z.string().max(100).regex(/^([a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+)?$/, 'domain such as company.com')),
     einvoicing: z.boolean(), email_notifications: z.boolean(), smtp: z.object({ host: z.string().trim().max(200), port: z.coerce.number().int().min(1).max(65535), secure: z.boolean(), user: z.string().max(200), from: z.string().max(200) }), smtp_password: z.string().max(500),
     four_eyes: z.boolean(), po_approval_limit: z.coerce.number().min(0), price_tolerance_pct: pct, insurance_employee_pct: pct, insurance_employer_pct: pct, overtime_factor: z.coerce.number().min(1).max(5),
     print: z.object({ paper: z.enum(['A4', 'A5', 'Letter', '80mm']), lang: z.enum(['screen', 'ar', 'en']), footer: z.string().max(1000), terms: z.string().max(4000), signatures: z.boolean(), logo: z.boolean(), image: z.string().max(200_000).regex(/^(data:image\/png;base64,[A-Za-z0-9+/=]+)?$/).default('') }),

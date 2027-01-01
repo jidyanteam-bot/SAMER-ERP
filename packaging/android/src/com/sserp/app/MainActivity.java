@@ -186,7 +186,7 @@ public class MainActivity extends Activity {
   private void firstUse(String error) {
     LinearLayout box = page();
     box.addView(text(tr("اختر بيانات الدخول إلى نظامك. احفظها جيداً: البيانات على جهازك وحده، ولا توجد جهة تستطيع استعادة كلمة المرور.", "Choose how you will sign in. Keep it safe: the data is on your device only, and nobody can recover the password."), 15, 0xFF55647D));
-    EditText email = input(box, tr("البريد الإلكتروني للدخول", "Sign-in e-mail"), "you@example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+    EditText email = input(box, tr("بريدك في الشركة (ما قبل @ هو اسم المستخدم للدخول)", "Your company e-mail (the part before @ is your user name)"), "you@example.com", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
     EditText pass = input(box, tr("كلمة المرور (10 أحرف فأكثر)", "Password (10 characters or more)"), "", PASSWORD);
     if (error != null) box.addView(text(error, 14, 0xFFB3261E));
     button(box, tr("بدء الاستخدام", "Start"), () -> {

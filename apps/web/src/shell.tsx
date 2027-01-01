@@ -81,13 +81,13 @@ export function Logon() {
           e.preventDefault(); setBusy(true); setError(undefined)
           const f = new FormData(e.currentTarget), id = Number(f.get('client'))
           try {
-            await api('/auth/login', 'POST', { email: f.get('email'), password: f.get('password'), ...(second && { code: f.get('code') }) })
+            await api('/auth/login', 'POST', { username: f.get('username'), password: f.get('password'), ...(second && { code: f.get('code') }) })
             if (id !== 1) try { await api('/auth/company', 'POST', { id }) } catch (x) { await api('/auth/logout', 'POST'); throw x }
             store.set('client', client(id)); queryClient.clear(); location.reload()
           } catch (x) { if ((x as ApiError).status === 428) setSecond(true); if ((x as ApiError).status !== 428 || second) setError(x as Error); setBusy(false) }
         }}>
           <div className="flex items-center justify-between gap-3"><h1 className="text-2xl font-semibold">{t(['تسجيل الدخول', 'Log on'])}</h1><button type="button" className="btn btn-quiet" onClick={() => setLang(lang === 'ar' ? 'en' : 'ar')}><Languages size={16} />{lang === 'ar' ? 'English' : 'العربية'}</button></div>
-          <label className="block"><span className="text-mute">{t(['البريد الإلكتروني', 'E-mail'])}</span><input name="email" type="email" dir="ltr" required autoFocus autoComplete="username" className="field field-lg mt-1" /></label>
+          <label className="block"><span className="text-mute">{t(['اسم المستخدم', 'User name'])}</span><input name="username" type="text" dir="ltr" required autoFocus autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} maxLength={200} className="field field-lg mt-1" /></label>
           <label className="block"><span className="text-mute">{t(['كلمة المرور', 'Password'])}</span><input name="password" type="password" dir="ltr" required autoComplete="current-password" className="field field-lg mt-1" /></label>
           {second && <label className="block"><span className="text-mute">{t(['رمز التحقق من تطبيق المصادقة، أو رمز احتياطي', 'Code from your authenticator app, or a recovery code'])}</span><input name="code" required autoFocus autoComplete="one-time-code" dir="ltr" maxLength={20} className="field field-lg num mt-1" /></label>}
           <label className="block"><span className="text-mute">{t(['رقم الشركة', 'Client'])}</span><input name="client" inputMode="numeric" pattern="0*[1-9][0-9]*" maxLength={6} required dir="ltr" defaultValue={store.get('client') ?? '001'} className="field field-lg mt-1" title={t(['001 للشركة الأولى', '001 is the first company'])} /></label>
@@ -335,7 +335,7 @@ export function Profile() {
   return (
     <>
       <Title>{t(['بياناتي وكلمة المرور', 'Own data and password'])}</Title>
-      <section className="card p-4 max-w-2xl mb-3"><dl className="space-y-1"><div className="sap-field"><dt>{t(['الاسم', 'Name'])}</dt><dd>{me.name}</dd></div><div className="sap-field"><dt>{t(['البريد', 'E-mail'])}</dt><dd className="num">{me.email}</dd></div><div className="sap-field"><dt>{t(['الدور', 'Role'])}</dt><dd>{nameOf(me, 'role')}</dd></div></dl></section>
+      <section className="card p-4 max-w-2xl mb-3"><dl className="space-y-1"><div className="sap-field"><dt>{t(['الاسم', 'Name'])}</dt><dd>{me.name}</dd></div><div className="sap-field"><dt>{t(['اسم المستخدم', 'User name'])}</dt><dd className="num">{me.username}</dd></div><div className="sap-field"><dt>{t(['البريد', 'E-mail'])}</dt><dd className="num">{me.email}</dd></div><div className="sap-field"><dt>{t(['الدور', 'Role'])}</dt><dd>{nameOf(me, 'role')}</dd></div></dl></section>
       <section className="card max-w-2xl"><h2 className="sap-group">{t(['تغيير كلمة المرور', 'Change password'])}</h2><div className="p-4"><Form action="/auth/password" submit={['تغيير كلمة المرور', 'Change password']} fields={[{ key: 'current', label: ['الحالية', 'Current'], type: 'password', required: true, full: true }, { key: 'next', label: ['الجديدة', 'New'], type: 'password', required: true, full: true, hint: ['10 أحرف فأكثر. ستسجل الدخول من جديد على كل أجهزتك.', '10 characters or more. You will log on again on all devices.'] }]} onDone={() => location.assign('/')} /></div></section>
       <TwoStep />
     </>

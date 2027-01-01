@@ -1,8 +1,8 @@
 import qrcode from 'qrcode-generator'
 import { Minus, Plus, Printer, Search, Trash2, WifiOff } from 'lucide-react'
-import { useContext, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useParams } from 'react-router'
-import { ApiError, UserContext, api, money, nameOf, printPage, qty, queryClient, t, useApi, useCan, useLookups, useSend, type Row } from '../lib.tsx'
+import { ApiError, UserContext, api, claimFocus, money, nameOf, printPage, qty, queryClient, t, useApi, useCan, useLookups, useSend, type Row } from '../lib.tsx'
 import { Action, Alert, Badge, Loading, Modal, Stat, Table, Title, On } from '../ui.tsx'
 import { CameraButton, Codes, countCodes, sendCodes, type Code } from '../codes.tsx'
 import { Card, NumBox, Wait } from './supply.tsx'
@@ -54,6 +54,8 @@ function Selling({ reg }: { reg: Row }) {
   const { data: items, error } = useApi<Row[]>(`/pos/items?register_id=${reg.id}`, { staleTime: 60_000 }), can = useCan(), look = useLookups()
   const [cart, setCart] = useState<Line[]>([]), [q, setQ] = useState(''), [msg, setMsg] = useState<string>(), [paying, setPaying] = useState(false), [serials, setSerials] = useState<number | null>(null), [customer, setCustomer] = useState(''), [slip, setSlip] = useState<Row | null>(null), [refunding, setRefunding] = useState(false)
   const key = useRef(newKey()), box = useRef<HTMLInputElement>(null)
+  // ready for the scanner once the items are here, unless someone is already typing elsewhere, such as a code above
+  useEffect(() => { if (items && !slip) claimFocus(box.current) }, [!items, !slip])
   if (!items) return <Wait error={error} />
   const by = new Map(items.map((x) => [x.id as number, x])), patch = (id: number, p: Partial<Line>) => setCart((s) => s.map((l) => (l.id === id ? { ...l, ...p } : l)))
   const add = (x: Row, count = 1, serial?: string) => {
@@ -86,7 +88,7 @@ function Selling({ reg }: { reg: Row }) {
         <Action label={['إغلاق الوردية', 'Close session']} path={`/pos/sessions/${reg.session_id}/close`} fields={[{ key: 'counted_cash', label: ['النقد المعدود في الدرج', 'Cash counted in the drawer'], type: 'number', required: true, full: true }]} /></>}>{reg.name}</Title>
       <div className="grid lg:grid-cols-[1fr_24rem] gap-4 items-start">
         <section>
-          <div className="flex gap-2 mb-3"><label className="relative grow"><Search size={16} className="absolute start-2.5 top-2.5 text-mute" /><input ref={box} autoFocus className="field ps-8" autoComplete="off" placeholder={t(['امسح الباركود أو ابحث بالاسم', 'Scan a barcode or search'])} aria-label={t(['بحث أو باركود', 'Search or barcode'])} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (words && shown.length === 1 && !/^\d{6,}$/.test(q.trim())) { add(shown[0]!); setQ('') } else void scan(q) } }} /></label><CameraButton onCode={(c) => void scan(c)} /></div>
+          <div className="flex gap-2 mb-3"><label className="relative grow"><Search size={16} className="absolute start-2.5 top-2.5 text-mute" /><input ref={box} className="field ps-8" autoComplete="off" placeholder={t(['امسح الباركود أو ابحث بالاسم', 'Scan a barcode or search'])} aria-label={t(['بحث أو باركود', 'Search or barcode'])} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (words && shown.length === 1 && !/^\d{6,}$/.test(q.trim())) { add(shown[0]!); setQ('') } else void scan(q) } }} /></label><CameraButton onCode={(c) => void scan(c)} /></div>
           {msg && <p role="alert" className="text-bad mb-2">{msg}</p>}
           <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2">{shown.map((x) => <button key={x.id} className="card p-3 text-start hover:bg-hover active:scale-[.98]" onClick={() => { add(x); box.current?.focus() }}><div className="font-medium line-clamp-2 min-h-10">{nameOf(x)}</div><div className="flex justify-between items-end mt-1"><span className="num font-semibold">{money(x.shelf)}</span>{x.type !== 'service' && <span className={`text-xs num ${Number(x.on_hand) > 0 ? 'text-mute' : 'text-bad'}`}>{qty(x.on_hand)}</span>}</div></button>)}</div>
           {!shown.length && <p className="text-mute p-4">{t(['لا نتائج', 'No matches'])}</p>}
