@@ -64,7 +64,7 @@ async function main() {
   for (let i = 0; !(await healthy()); i++) { if (dead || i > 240) throw new Error('The server did not start'); await new Promise((r) => setTimeout(r, 250)) }
   if (c.admin) {
     const f = join(data, 'login.txt')
-    writeFileSync(f, `\ufeffSAM ERP\r\n\r\nبيانات الدخول الأولى:\r\nالبريد: admin@example.com\r\nكلمة المرور: ${c.admin}\r\n\r\nغيّر كلمة المرور من: الإدارة ← المستخدمون والصلاحيات، ثم احذف هذا الملف.\r\n\r\nYour first sign-in:\r\nE-mail: admin@example.com\r\nPassword: ${c.admin}\r\n\r\nChange the password under Admin > Users, then delete this file.\r\n\r\n${f}\r\n`)
+    writeFileSync(f, `\ufeffSAMER ERP\r\n\r\nبيانات الدخول الأولى:\r\nاسم المستخدم: admin\r\nكلمة المرور: ${c.admin}\r\n\r\nغيّر كلمة المرور من: الإدارة ← المستخدمون والصلاحيات، ثم احذف هذا الملف.\r\n\r\nYour first sign-in:\r\nUser name: admin\r\nPassword: ${c.admin}\r\n\r\nChange the password under Admin > Users, then delete this file.\r\n\r\n${f}\r\n`)
     writeFileSync(conf, JSON.stringify({ db: c.db }))
     notepad(f)
   }

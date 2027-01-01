@@ -68,7 +68,7 @@ export async function saveFile(name: string, data: string | Blob, type = 'text/p
 }
 export const printPage = () => (android ? android.print() : print())
 
-export type User = { id: number; name: string; email: string; role: string; permissions: string[]; company_id: number; companies: { id: number; name: string }[] }
+export type User = { id: number; name: string; username: string; email: string; role: string; permissions: string[]; company_id: number; companies: { id: number; name: string }[] }
 export const UserContext = createContext<User>(null!)
 export function useCan() {
   const u = useContext(UserContext)
