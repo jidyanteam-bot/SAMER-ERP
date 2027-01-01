@@ -243,6 +243,9 @@ export async function fill(PASSWORD: string) {
   await cfo('POST', `/claims/${trip.id}/decide`, { approve: true })
   await a('POST', '/claims', { employee_id: staff[1], purpose: 'أدوات مكتبية', date: today(), lines: [{ date: today(), description: 'أحبار وورق', account_id: acc['5304'], amount: 230 * K, tax: 30 * K }] })
   await a('POST', '/saved-reports', { name: 'المبيعات الشهرية', shared: true, definition: { source: 'sales', group: ['date'], values: [{ key: 'net', how: 'sum' }, { key: 'number', how: 'count' }] } })
+  // invented certificates: one in order, one about to expire, one that fails the tests
+  const cert = (number: string, standard: string, edition: number, partner_id: number | null, from: number, days: number, more: any = {}) => add('/certificates', { number, standard, edition, partner_id, issuer: 'جهة منح تجريبية', accreditor: 'جهة اعتماد تجريبية', issued_on: addDays(today(), -from), expires_on: addDays(today(), days - from), scope: 'تصنيع الأثاث المكتبي وتوريده', notes: 'بيان تجريبي', ...more })
+  await cert('DEMO-QMS-001', 'ISO 9001', 2015, null, 400, 1095, { last_audit_on: addDays(today(), -40) }); await cert('DEMO-EMS-114', 'ISO 14001', 2015, wood, 1055, 1095, { last_audit_on: addDays(today(), -330) }); await cert('DEMO-X-77', 'ISO 9001', 2008, metal, 200, 1825, { issuer: 'ISO', accreditor: null })
   // the owner's own money, which only this user can see
   const cashbox = await add('/me/wallets', { name: 'النقد', kind: 'cash', opening: 1200 * K }), salary = await add('/me/wallets', { name: 'حساب الراتب', kind: 'bank', opening: 18500 * K })
   for (const back of [2, 1, 0]) {

@@ -1,13 +1,16 @@
 import { availableParallelism, loadavg } from 'node:os'
 import type { FastifyInstance } from 'fastify'
 import { z } from 'zod'
-import { D, addDays, can, fail, need, one, route, setting, today, type Ctx } from '../core.ts'
+import { D, addDays, can, fail, need, one, route, setting, today, zDate, zId, type Ctx } from '../core.ts'
 import { companySchemas, db, useSchema, type Row, type Tx } from '../db.ts'
 import { observe, placeOf, writeEvents, writeEventsOf } from '../watch.ts'
 import { notify } from './comms.ts'
 import { config as rateConfig } from './rates.ts'
 import { integrity } from './reports.ts'
+import { certificates, uncovered } from './iso.ts'
+import { preventions } from './prevention.ts'
 import { savePr } from './supply.ts'
+import { measure } from '../processes.ts'
 
 /**
  * Finds why things go wrong, and removes the reason.
@@ -141,7 +144,7 @@ const stockout: Rule = { key: 'stockout', name: ['نقص في المخزون', '
       (select json_build_object('number', o.number, 'id', o.id, 'days', ${on}::date - o.expected_date, 'supplier', v.name) from orders o join order_lines l on l.order_id = o.id join partners v on v.id = o.partner_id where l.product_id = p.id and o.side = 'purchase' and o.status = 'confirmed' and l.moved_qty < l.qty and o.expected_date < ${on} order by o.expected_date limit 1) as late,
       (select json_build_object('number', r.number, 'id', r.id, 'days', ${on}::date - r.date) from requisitions r join requisition_lines l on l.requisition_id = r.id where l.product_id = p.id and r.status = 'pending' and r.date < ${on}::date - 1 order by r.date limit 1) as waiting,
       (select json_build_object('number', x.number, 'qty', x.q) from (select o.number, l.qty - l.moved_qty as q from order_lines l join orders o on o.id = l.order_id where l.product_id = p.id and o.side = 'sale' and o.status = 'confirmed' union all select r.number, l.qty - l.issued_qty from reservation_lines l join reservations r on r.id = l.reservation_id where l.product_id = p.id and r.status = 'open' and not l.closed) x order by x.q desc limit 1) as biggest
-    from p where p.free < p.need order by p.free / nullif(p.need, 0) nulls first limit 25`
+    from p where p.free < p.need order by p.free / nullif(p.need, 0) nulls first limit 300`
   const [site] = await sql`select id from warehouses where active and kind in ('depot','warehouse') order by kind = 'depot' desc, id limit 1`
   return rows.filter((r) => D(r.free).plus(r.incoming).lt(r.need) || r.late || r.waiting).map((r) => {
     const gap = D(r.need).minus(r.free).minus(r.incoming), target = D(r.daily).times(r.lead_time_days + 3).ceil(), low = target.gt(0) && D(r.reorder_point).lt(target.times(0.8)), uncovered = gap.gt(0), order = D(r.reorder_qty).gt(0) ? r.reorder_qty : D(r.daily).times(14).ceil(), pack = D(r.pack_qty ?? 1).gt(0) ? D(r.pack_qty) : D(1)
@@ -234,11 +237,35 @@ const counts: Rule = { key: 'counts', name: ['فروقات جرد متكررة',
       { key: 'place', m: 'method', cause: ['لا مكان ثابتاً له في المستودع', 'It has no fixed place in the warehouse'], score: r.bin ? 0 : 55, proof: r.bin ? ['له رف محدد', 'It has a bin'] : ['لا رف محدداً له', 'No bin is set for it'], link: '/bins', advice: ['حدّد له رفاً ثابتاً.', 'Give it a fixed bin.'], whys: [one_, [['لماذا لا يُعدّ كله؟', 'Why is not all of it counted?'], ['قد يوجد في أكثر من مكان.', 'It may lie in more than one place.']]] }] } })
 } }
 
-export const RULES: Rule[] = [errors, slow, refusals, mail, rates, ledger, stockout, suppliers, approvals, trucks, machines, counts]
+// ───────────── Early signs ─────────────
+const drifts: Rule = { key: 'drift', name: ['عمليات تتراجع عن معتادها', 'Processes getting worse than usual'], perm: 'admin:read', write: 'admin:write', find: async ({ sql }) => (await measure(sql)).filter((m) => m.drift && m.drift.now > m.drift.usual).map((m) => {
+  const d = m.drift!, pc = (v: number) => `${Math.round(v * 1000) / 10}%`, odds = d.chance < 1e-6 ? 1_000_000 : Math.round(1 / d.chance), write = m.perm.replace('read', 'write')
+  const first: [L, L] = [['لماذا ننتبه الآن؟', 'Why look at it now?'], [`${m.bad_name[0]}: المعتاد ${pc(d.usual)}، والآن ${pc(d.now)}.`, `${m.bad_name[1]}: usually ${pc(d.usual)}, now ${pc(d.now)}.`]], real: [L, L] = [['هل هي مصادفة؟', 'Could it be chance?'], [`احتمال المصادفة أقل من 1 في ${odds}.`, `The odds of chance are below 1 in ${odds}.`]], when: [L, L] = [['متى بدأ؟', 'When did it begin?'], [`في ${d.since}.`, `On ${d.since}.`]]
+  const c = (key: 'jump' | 'shift' | 'trend', branch: Branch, cause: L, advice: L): Cause => ({ key, m: branch, cause, score: d.kind === key ? 75 : 0, proof: d.kind === key ? [`منذ ${d.since}: ${pc(d.now)} مقابل ${pc(d.usual)}`, `Since ${d.since}: ${pc(d.now)} against ${pc(d.usual)}`] : ['شكل التغير لا يدل عليه', 'The pattern does not point to it'], whys: [first, real, when, [['ما الذي يسبب هذا الشكل عادةً؟', 'What usually causes this pattern?'], cause]], advice, link: m.link })
+  return { subject: m.key, title: [`تراجع: ${m.name[0]}`, `Getting worse: ${m.name[1]}`] as L, link: m.link, perm: m.perm, write, severity: 6, occurrence: Math.min(10, 2 + Math.ceil(d.now * 20)), detection: 8, causes: [
+    c('jump', 'environment', ['حدث واحد غير معتاد في ذلك اليوم', 'A single unusual event on that day'], [`ابحث عما اختلف في ${d.since}: شخص أو مورد أو عطل.`, `Look for what differed on ${d.since}: a person, a supplier, a breakdown.`]),
+    c('shift', 'method', ['تغيّر ثابت في الطريقة أو المورد أو الجهاز', 'A lasting change of method, supplier or machine'], [`راجع ما تغيّر قرب ${d.since}، فالمستوى كله انتقل.`, `Review what was changed around ${d.since}; the whole level has moved.`]),
+    c('trend', 'machine', ['تآكل أو تراكم تدريجي', 'Gradual wear or build-up'], ['تدخل الآن قبل أن يبلغ الحد؛ التغير يزداد كل مرة.', 'Act now, before it reaches the limit: it grows each time.'])] }
+}) }
+const papers: Rule = { key: 'certificates', name: ['شهادات ISO والمطابقة', 'ISO and compliance certificates'], perm: 'purchase:read', write: 'purchase:write', find: async ({ sql }) => {
+  const out: Found[] = []
+  for (const c of await certificates(sql)) { const has = (k: string, ...l: string[]) => c.checks.find((x: Row) => x.key === k && l.includes(x.level)), soon = has('expiry', 'bad', 'warn'), edition = has('edition', 'bad', 'warn'), doubt = ['guide', 'issuer', 'issued', 'cycle', 'number', 'verified', 'state'].map((k) => has(k, 'bad')).find(Boolean)
+    if (!soon && !doubt && !(edition && edition.level === 'bad')) continue
+    const first: [L, L] = [['لماذا لا يُعتمد عليها؟', 'Why can it not be relied on?'], (doubt ?? soon ?? edition)!.text], who: L = [`${c.standard} رقم ${c.number} باسم ${c.holder}`, `${c.standard} no. ${c.number} held by ${c.holder}`]
+    out.push({ subject: `c${c.id}`, title: [`شهادة تحتاج انتباهاً: ${who[0]}`, `Certificate needs attention: ${who[1]}`], link: `/certificates/${c.id}`, severity: doubt ? 8 : c.days_left < 0 ? 8 : c.days_left <= 90 ? 6 : 4, occurrence: c.days_left < 0 || doubt ? 7 : 4, detection: 6, causes: [
+      { key: 'doubt', m: 'material', cause: ['بيانات الشهادة لا تستقيم', 'The details of the certificate do not hold together'], score: doubt ? 90 : 0, proof: doubt?.text ?? ['لا تناقض في البيانات', 'Nothing contradictory in the details'], whys: [first, [['لماذا قُبلت؟', 'Why was it accepted?'], ['سُجلت دون مقارنتها بسجل الجهة المانحة.', "It was recorded without comparing it with the issuer's register."]]], advice: ['اطلب من صاحبها الأصل، وتحقق لدى الجهة المانحة قبل الاعتماد عليها.', 'Ask the holder for the original, and check with the issuer before relying on it.'], link: `/certificates/${c.id}` },
+      { key: 'renewal', m: 'method', cause: ['لم يبدأ التجديد في وقته', 'Renewal was not started in time'], score: soon ? 85 : 0, proof: soon?.text ?? c.checks.find((x: Row) => x.key === 'expiry').text, whys: [first, [['لماذا لم تُجدَّد؟', 'Why was it not renewed?'], ['لا موعد تدقيق تجديد مسجلاً قبل تاريخ الانتهاء.', 'No renewal audit is recorded before the expiry date.']]], link: `/certificates/${c.id}`, fix: remind(`remind-${c.expires_on}`, 'purchase:write', `${who[0]}: ${soon?.text[0] ?? ''}`, `${who[1]}: ${soon?.text[1] ?? ''}`, `/certificates/${c.id}`, 24 * 14) },
+      { key: 'edition', m: 'environment', cause: ['تغيّرت نسخة المعيار', 'The standard has a new edition'], score: edition ? (edition.level === 'bad' ? 85 : 55) : 0, proof: edition?.text ?? ['النسخة حالية', 'The edition is current'], whys: [first, [['ما الذي تغيّر؟', 'What changed?'], edition?.text ?? ['—', '—']]], advice: ['اتفق مع الجهة المانحة على موعد الانتقال إلى النسخة الجديدة.', 'Agree with your certification body on a date for moving to the new edition.'], link: `/certificates/${c.id}` }] })
+  }
+  for (const m of await uncovered(sql)) out.push({ subject: `s${m.id}`, title: [`مورد بلا شهادة ${m.standard}: ${m.name}`, `Supplier without ${m.standard}: ${m.name}`], link: '/certificates', severity: 7, occurrence: 6, detection: 7, causes: [{ key: 'missing', m: 'material', cause: ['الشهادة المطلوبة غير مسجلة أو غير صالحة', 'The required certificate is not recorded, or not usable'], score: 85, proof: [`آخر أمر شراء ${m.last}`, `Last purchase order ${m.last}`], whys: [[['لماذا هذا خطر؟', 'Why is this a risk?'], [`نشتري من ${m.name} وشهادة ${m.standard} شرط عليه.`, `We buy from ${m.name}, who must hold ${m.standard}.`]], [['لماذا لا توجد؟', 'Why is there none?'], ['لا توجد له شهادة صالحة في السجل.', 'The register has no usable certificate for them.']]], fix: remind('ask-certificate', 'purchase:write', `اطلب شهادة ${m.standard} من ${m.name}`, `Ask ${m.name} for the ${m.standard} certificate`, '/certificates', 24 * 7) }] })
+  return out
+} }
+
+export const RULES: Rule[] = [errors, slow, refusals, mail, rates, ledger, stockout, suppliers, approvals, trucks, machines, counts, drifts, papers]
 const ruleOf = (key: string) => RULES.find((r) => r.key === key)!
 
 // ───────────── Plan, do, check, act ─────────────
-const REMINDER = /^(remind|chase|approve|approvals|service)/
+const REMINDER = /^(remind|chase|approve|approvals|service|ask-certificate)/
 type Action = { at: string; fix: string; ar: string; en: string; by: number | null; changes: Change[]; result: 'waiting' | 'worked' | 'failed' | 'undone' }
 const words = (c: Cause) => ({ key: c.key, m: c.m, cause: c.cause, proof: c.proof, score: c.score, whys: c.whys, advice: c.advice ?? null, link: c.link ?? null, fix: c.fix ? { key: c.fix.key, label: c.fix.label, level: c.fix.level } : null })
 
@@ -247,10 +274,27 @@ async function remedy(c: Ctx, k: Row, f: Fix) {
   k.actions = [...k.actions, a]
   await c.sql`update rca_cases set status = 'fixing', actions = ${c.sql.json(k.actions)}, fixed_at = now(), check_at = greatest(check_at, now() + ${f.hours} * interval '1 hour') where id = ${k.id}`
 }
+/** What experience says about each remedy and each finding in this company. */
+type Learned = Map<string, { worked: number; failed: number; undone: number }>
+async function learned(sql: Tx): Promise<{ fixes: Learned; quiet: Set<string> }> {
+  const fixes: Learned = new Map()
+  for (const r of await sql`select k.rule, a->>'fix' as fix, a->>'result' as result, count(*)::int as n from rca_cases k cross join lateral jsonb_array_elements(k.actions) a where a->>'result' <> 'waiting' group by 1, 2, 3`) {
+    const key = `${r.rule}.${String(r.fix).replace(/-[\d-]+$/, '')}`, x = fixes.get(key) ?? { worked: 0, failed: 0, undone: 0 }
+    x[r.result as 'worked'] += r.n; fixes.set(key, x)
+  }
+  const no = await sql`select rule || '.' || (causes->0->>'key') as key from rca_cases where last_at > now() - interval '180 days' group by 1 having count(*) filter (where status = 'dismissed') >= 3 and count(*) filter (where status = 'dismissed') * 2 > count(*)`
+  return { fixes, quiet: new Set(no.map((r) => r.key)) }
+}
+const record = (l: Learned, rule: string, fix: string) => l.get(`${rule}.${fix.replace(/-[\d-]+$/, '')}`) ?? { worked: 0, failed: 0, undone: 0 }
+/** A remedy that fails more often than it works here is offered to a person, no longer applied alone. */
+const trusted = (x: { worked: number; failed: number; undone: number }) => { const n = x.worked + x.failed + x.undone; return n < 3 || (x.worked + 1) / (n + 2) >= 0.5 }
+const SURE = new Set(['errors', 'slow', 'refusals', 'mail', 'rates']) // counted events: seen once is seen
+
 /** One round: look, explain, act, and judge what was done before. */
 export async function sweep(c: Ctx): Promise<{ found: number; fixed: number; resolved: number; failed: string[] }> {
   const { sql } = c, mode = ((await setting(sql, 'root_cause'))?.auto ?? 'full') as 'off' | 'safe' | 'full', out = { found: 0, fixed: 0, resolved: 0, failed: [] as string[] }, told = new Map<string, number>()
   await sql`select pg_advisory_xact_lock(4716)`
+  const { fixes, quiet } = await learned(sql)
   for (const rule of RULES) {
     try {
       await sql.savepoint(async (s) => {
@@ -263,17 +307,20 @@ export async function sweep(c: Ctx): Promise<{ found: number; fixed: number; res
           live.add(f.subject); out.found++
           const causes = f.causes.sort((a, b) => b.score - a.score), again = k && ['resolved', 'dismissed'].includes(k.status)
           const head = { perm: f.perm ?? rule.perm, write_perm: f.write ?? rule.write, ar: f.title[0].slice(0, 300), en: f.title[1].slice(0, 300), link: f.link ?? null, severity: f.severity, occurrence: Math.min(10, f.occurrence + (k?.recurrences ?? 0) + (again ? 1 : 0)), detection: f.detection, causes: q.json(causes.map(words) as any) }
-          k = (k ? await q`update rca_cases set ${q(head)}, last_at = now() ${again ? q`, status = 'open', recurrences = recurrences + 1, first_at = now(), resolved_at = null, check_at = null, told_at = null, tried = ${recent(k)}` : q``} where id = ${k.id} returning *` : await q`insert into rca_cases ${q({ rule: rule.key, subject: f.subject, ...head })} returning *`)[0]! as Row
+          k = (k ? await q`update rca_cases set ${q(head)}, last_at = now(), seen = case when ${!!again} then 1 when seen_at < now() - interval '5 minutes' then seen + 1 else seen end, seen_at = case when ${!!again} or seen_at < now() - interval '5 minutes' then now() else seen_at end ${again ? q`, status = 'open', recurrences = recurrences + 1, first_at = now(), resolved_at = null, check_at = null, told_at = null, tried = ${recent(k)}` : q``} where id = ${k.id} returning *` : await q`insert into rca_cases ${q({ rule: rule.key, subject: f.subject, ...head })} returning *`)[0]! as Row
           if (k.status === 'fixing' && new Date(k.check_at) <= new Date()) { // the remedy had its time and the problem is still here
             k.tried = [...new Set([...k.tried, ...k.actions.filter((a: Action) => a.result === 'waiting').map((a: Action) => a.fix)])]
             k.actions = k.actions.map((a: Action) => (a.result === 'waiting' ? { ...a, result: 'failed' } : a)); k.status = 'open'
             await q`update rca_cases set tried = ${k.tried}, actions = ${q.json(k.actions)}, status = 'open', check_at = null where id = ${k.id}`
           }
-          const busy = k.actions.filter((a: Action) => a.result === 'waiting').map((a: Action) => a.fix), todo = causes.filter((x) => x.score >= CONFIRMED && x.fix && !k!.tried.includes(x.fix.key) && !busy.includes(x.fix.key) && !k!.actions.some((a: Action) => a.fix === x.fix!.key && a.result === 'undone')).map((x) => x.fix!).filter((x, i, all) => all.findIndex((y) => y.key === x.key) === i && (mode === 'full' || (mode === 'safe' && x.level === 'safe')))
+          const sure = SURE.has(rule.key) || k.seen >= 2, hush = causes[0]!.score >= CONFIRMED && quiet.has(`${rule.key}.${causes[0]!.key}`)
+          const busy = k.actions.filter((a: Action) => a.result === 'waiting').map((a: Action) => a.fix), todo = causes.filter((x) => x.score >= CONFIRMED && x.fix && !k!.tried.includes(x.fix.key) && !busy.includes(x.fix.key) && !k!.actions.some((a: Action) => a.fix === x.fix!.key && a.result === 'undone')).map((x) => x.fix!).filter((x, i, all) => all.findIndex((y) => y.key === x.key) === i && (mode === 'full' || (mode === 'safe' && x.level === 'safe')) && !hush && trusted(record(fixes, rule.key, x.key)) && (sure || x.level === 'safe'))
           for (const x of todo) { await remedy(at, k, x); k.status = 'fixing'; out.fixed++ }
-          if (k.status === 'open') { await q`update rca_cases set status = 'person' where id = ${k.id}`; if (!k.told_at) { await q`update rca_cases set told_at = now() where id = ${k.id}`; told.set(head.perm, (told.get(head.perm) ?? 0) + 1) } }
+          if (sure) await prevent(at, k, causes, false)
+          if (k.status === 'open' && sure) { await q`update rca_cases set status = 'person' where id = ${k.id}`; if (!k.told_at && !hush) { await q`update rca_cases set told_at = now() where id = ${k.id}`; told.set(head.perm, (told.get(head.perm) ?? 0) + 1) } }
         }
-        for (const k of known.values()) if (!live.has(k.subject) && ['open', 'fixing', 'person'].includes(k.status)) {
+        for (const k of known.values()) if (!live.has(k.subject) && k.status === 'open' && k.seen < 2 && !k.actions.length && !k.recurrences) await q`delete from rca_cases where id = ${k.id}` // gone before it was confirmed: a passing moment, not a problem
+        else if (!live.has(k.subject) && ['open', 'fixing', 'person'].includes(k.status)) {
           if (k.status === 'fixing' && new Date(k.check_at) > new Date() && k.actions.some((a: Action) => a.result === 'waiting' && !REMINDER.test(a.fix))) continue // gone, but the remedy has not proved itself yet
           await q`update rca_cases set status = 'resolved', resolved_at = now(), check_at = null, actions = ${q.json(k.actions.map((a: Action) => (a.result === 'waiting' ? { ...a, result: 'worked' } : a)))} where id = ${k.id}`; out.resolved++
         }
@@ -284,9 +331,23 @@ export async function sweep(c: Ctx): Promise<{ found: number; fixed: number; res
     }
   }
   for (const [perm, count] of told) await notify(c, { perm: perm.split('|')[0]!, ar: `كاشف الأسباب الجذرية: ${count} مشكلة تحتاج قرارك`, en: `Root cause finder: ${count} problems need your decision`, link: '/rca' })
+  await followUp(c)
   await sql`delete from rca_events where day < current_date - 90`
   await sql`update rca_state set last_at = now(), checks = checks + 1`
   return out
+}
+/** Adopts the strongest preventive action when a problem is serious or has come back. */
+async function prevent(c: Ctx, k: Row, causes: { key: string; score: number }[], all: boolean) {
+  if (!all && k.rpn < 200 && !k.recurrences) return
+  for (const x of causes.filter((y) => y.score >= CONFIRMED).slice(0, all ? 9 : 1).flatMap((y) => preventions(k.rule, y.key)).slice(0, all ? 9 : 1))
+    await c.sql`insert into rca_preventions ${c.sql({ case_id: k.id, ...x, due_on: addDays(today(), 14), auto: true })} on conflict do nothing`
+}
+/** Did the preventive action hold? The problem itself answers, a month after the action was carried out. */
+async function followUp(c: Ctx) {
+  const { sql } = c
+  await sql`update rca_preventions p set status = case when k.status not in ('resolved','dismissed') or k.recurrences > 0 and k.first_at > p.done_on + interval '1 day' then 'ineffective' else 'effective' end from rca_cases k where k.id = p.case_id and p.status = 'done' and p.check_on <= ${today()}`
+  for (const p of await sql`update rca_preventions p set reminded_at = now() from rca_cases k where k.id = p.case_id and p.status = 'open' and p.due_on < ${today()} and (p.reminded_at is null or p.reminded_at < now() - interval '7 days') returning p.ar, p.en, p.owner_id, k.write_perm`)
+    await notify(c, { ...(p.owner_id ? { users: [p.owner_id] } : { perm: p.write_perm.split('|')[0] }), ar: `إجراء وقائي فات موعده: ${p.ar}`.slice(0, 300), en: `Preventive action overdue: ${p.en}`.slice(0, 300), link: '/rca?t=ZRCA_PREV' })
 }
 /** A remedy that was tried and did not last a month is not tried again first. */
 const recent = (k: Row) => (k.resolved_at && Date.now() - new Date(k.resolved_at).getTime() < 30 * 864e5 ? k.actions.filter((a: Action) => a.result !== 'undone' && !REMINDER.test(a.fix) && !/^(request|resend|ask-again|analyze|free)$/.test(a.fix)).map((a: Action) => a.fix) : [])
@@ -311,11 +372,14 @@ export function rootCauseRoutes(app: FastifyInstance) {
   const mine = (u: Ctx['user'], k: Row) => k.perm.split('|').some((p: string) => can(u, p))
   const open = async (c: Ctx, id: number) => { const k = await one(c.sql, c.sql`select * from rca_cases where id = ${id} for update`); need(c.user, k.write_perm); return k }
   route(app, { method: 'GET', url: '/rca', perm, tag, summary: 'Problems found, their root causes, and what was done about them' }, async ({ sql, user }) => {
-    const rows = (await sql`select * from rca_cases where status not in ('resolved','dismissed') or resolved_at > now() - interval '60 days' order by array_position(array['person','open','fixing','resolved','dismissed'], status), rpn desc, id limit 500`).filter((k) => mine(user, k)), names = new Map((await sql`select id, name from users`).map((u) => [u.id, u.name]))
-    const cases = rows.map((k) => ({ ...k, rule_name: ruleOf(k.rule)?.name, may: k.write_perm.split('|').some((p: string) => can(user, p)), actions: k.actions.map((a: Action) => ({ ...a, by: a.by ? names.get(a.by) : null, undo: a.changes.length > 0 && a.result !== 'undone', changes: undefined })) }))
+    const { fixes } = await learned(sql)
+    const plans = await sql`select p.*, u.name as owner from rca_preventions p left join users u on u.id = p.owner_id order by p.status <> 'open', p.due_on, p.id`
+    const own = new Set(plans.filter((p) => p.owner_id === user.id && p.status === 'open').map((p) => p.case_id))
+    const rows = (await sql`select * from rca_cases where status not in ('resolved','dismissed') or resolved_at > now() - interval '60 days' order by array_position(array['person','open','fixing','resolved','dismissed'], status), rpn desc, id limit 500`).filter((k) => mine(user, k) || own.has(k.id)), names = new Map((await sql`select id, name from users`).map((u) => [u.id, u.name]))
+    const cases = rows.map((k) => ({ ...k, causes: k.causes.map((c: Row) => ({ ...c, record: c.fix ? record(fixes, k.rule, c.fix.key) : null })), suggest: k.causes.filter((c: Row) => c.score >= CONFIRMED).flatMap((c: Row) => preventions(k.rule, c.key)), plans: plans.filter((p) => p.case_id === k.id).map((p) => ({ ...p, mine: p.owner_id === user.id })), rule_name: ruleOf(k.rule)?.name, may: k.write_perm.split('|').some((p: string) => can(user, p)), actions: k.actions.map((a: Action) => ({ ...a, by: a.by ? names.get(a.by) : null, undo: a.changes.length > 0 && a.result !== 'undone', changes: undefined })) }))
     const pareto = [...Map.groupBy(cases.filter((k: Row) => k.status !== 'dismissed' && k.causes[0]?.score >= CONFIRMED), (k: Row) => `${k.rule}|${k.causes[0].key}`)].map(([, xs]) => ({ cause: cause(xs as Row[]), rule: (xs[0] as Row).rule_name, count: xs.length, rpn: xs.reduce((s: number, k: Row) => s + k.rpn * (1 + k.recurrences), 0) })).sort((a, b) => b.rpn - a.rpn)
     const all = pareto.reduce((s, x) => s + x.rpn, 0); let run = 0
-    return { auto: (await setting(sql, 'root_cause'))?.auto ?? 'full', ...(await sql`select last_at, checks from rca_state`)[0], rules: RULES.filter((r) => r.perm.split('|').some((p) => can(user, p))).map((r) => ({ key: r.key, name: r.name })), cases, pareto: pareto.map((x) => { run += x.rpn; return { ...x, share: Math.round((run / all) * 100) } }) }
+    return { users: can(user, 'admin:read') || can(user, 'inventory:write') || can(user, 'purchase:write') ? await sql`select id, name from users where active order by name` : [], auto: (await setting(sql, 'root_cause'))?.auto ?? 'full', ...(await sql`select last_at, checks from rca_state`)[0], rules: RULES.filter((r) => r.perm.split('|').some((p) => can(user, p))).map((r) => ({ key: r.key, name: r.name })), cases, pareto: pareto.map((x) => { run += x.rpn; return { ...x, share: Math.round((run / all) * 100) } }) }
   })
   const cause = (xs: Row[]): L => (new Set(xs.map((k) => k.causes[0].cause[1])).size === 1 ? xs[0]!.causes[0].cause : [xs[0]!.causes[0].cause[0].split(':')[0], xs[0]!.causes[0].cause[1].split(':')[0]])
   route(app, { method: 'POST', url: '/rca/run', perm, tag, summary: 'Look for problems now' }, async (c) => { await writeEventsOf(c.sql, c.user.company.schema); return sweep({ ...c, user: { ...c.user, id: null } as any }) })
@@ -337,6 +401,25 @@ export function rootCauseRoutes(app: FastifyInstance) {
     }
     a!.result = 'undone'
     await sql`update rca_cases set actions = ${sql.json(k.actions)}, status = case when status = 'fixing' then 'person' else status end, told_at = now() where id = ${k.id}`
+  })
+  route(app, { method: 'GET', url: '/rca/processes', perm, tag, summary: 'How often each kind of work goes right: sigma level and control chart' }, ({ sql, user }) => measure(sql, (p) => can(user, p)))
+  route(app, { method: 'POST', url: '/rca/:id/prevent', perm, tag, summary: 'Adopt a preventive action', body: z.object({ key: z.string().max(60).nullish(), text: z.string().trim().min(5).max(500).nullish(), owner_id: zId.nullish(), due_on: zDate }).refine((b) => b.key || b.text, 'key | text') }, async (c) => {
+    const k = await open(c, c.id), b = c.body, x = b.key ? k.causes.flatMap((y: Row) => preventions(k.rule, y.key)).find((y: Row) => y.key === b.key) : { key: `own-${Date.now()}`, strength: 'proof', ar: b.text, en: b.text }
+    if (!x) fail('الإجراء غير موجود', 'No such action', 404)
+    const r = (await c.sql`insert into rca_preventions ${c.sql({ case_id: k.id, ...x, owner_id: b.owner_id ?? null, due_on: b.due_on, created_by: c.user.id })} on conflict (case_id, key) do update set owner_id = excluded.owner_id, due_on = excluded.due_on, status = 'open', done_on = null, check_on = null, evidence = null returning *`)[0]!
+    if (b.owner_id && b.owner_id !== c.user.id) await notify(c, { users: [b.owner_id], ar: `إجراء وقائي مسند إليك حتى ${b.due_on}: ${x.ar}`.slice(0, 300), en: `Preventive action for you by ${b.due_on}: ${x.en}`.slice(0, 300), link: '/rca?t=ZRCA_PREV' })
+    return r
+  })
+  route(app, { method: 'POST', url: '/rca/preventions/:id/done', perm, tag, summary: 'A preventive action was carried out', body: z.object({ evidence: z.string().trim().min(3).max(1000) }) }, async (c) => {
+    const p = await one(c.sql, c.sql`select p.*, k.write_perm from rca_preventions p join rca_cases k on k.id = p.case_id where p.id = ${c.id} for update of p`)
+    if (p.owner_id !== c.user.id) need(c.user, p.write_perm)
+    if (p.status !== 'open') fail('الإجراء ليس مفتوحاً', 'The action is not open')
+    await c.sql`update rca_preventions set status = 'done', evidence = ${c.body.evidence}, done_on = ${today()}, check_on = ${addDays(today(), 30)} where id = ${c.id}`
+  })
+  route(app, { method: 'POST', url: '/rca/preventions/:id/cancel', perm, tag, summary: 'A preventive action is not needed', body: z.object({ evidence: z.string().trim().min(3).max(1000) }) }, async (c) => {
+    const p = await one(c.sql, c.sql`select p.*, k.write_perm from rca_preventions p join rca_cases k on k.id = p.case_id where p.id = ${c.id} for update of p`); need(c.user, p.write_perm)
+    if (p.status !== 'open') fail('الإجراء ليس مفتوحاً', 'The action is not open')
+    await c.sql`update rca_preventions set status = 'cancelled', evidence = ${c.body.evidence} where id = ${c.id}`
   })
   route(app, { method: 'POST', url: '/rca/:id/dismiss', perm, tag, summary: 'Not a problem: do not show it for a month', body: z.object({ note: z.string().trim().min(3).max(500) }) }, async (c) => { const k = await open(c, c.id); await c.sql`update rca_cases set status = 'dismissed', note = ${c.body.note}, resolved_at = now(), closed_by = ${c.user.id} where id = ${k.id}` })
 }

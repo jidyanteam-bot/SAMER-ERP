@@ -77,7 +77,7 @@ async function invoiceMail({ sql }: Ctx, id: number) {
 // document type → [table, module whose permission applies]; the row must exist and the user must be able to see it
 const DOCS: Record<string, [string, string]> = {
   sale_order: ['orders', 'sales'], purchase_order: ['orders', 'purchase'], sale_invoice: ['invoices', 'sales'], purchase_invoice: ['invoices', 'purchase'], requisition: ['requisitions', 'purchase'], rfq: ['rfqs', 'purchase'], contract: ['contracts', 'purchase'],
-  delivery: ['deliveries', 'inventory'], transfer: ['transfers', 'inventory'], reservation: ['reservations', 'inventory'], inspection: ['inspections', 'inventory'], product: ['products', 'inventory'], partner: ['partners', 'partners'], payment: ['payments', 'finance'], journal: ['journal_entries', 'finance'], employee: ['employees', 'hr'], asset: ['assets', 'assets'], project: ['projects', 'projects'], work_order: ['work_orders', 'assets'], equipment: ['equipment', 'assets'], ticket: ['tickets', 'crm'],
+  delivery: ['deliveries', 'inventory'], transfer: ['transfers', 'inventory'], reservation: ['reservations', 'inventory'], inspection: ['inspections', 'inventory'], product: ['products', 'inventory'], partner: ['partners', 'partners'], certificate: ['certificates', 'purchase'], payment: ['payments', 'finance'], journal: ['journal_entries', 'finance'], employee: ['employees', 'hr'], asset: ['assets', 'assets'], project: ['projects', 'projects'], work_order: ['work_orders', 'assets'], equipment: ['equipment', 'assets'], ticket: ['tickets', 'crm'],
 }
 const MAX_FILE = 10 * 1024 * 1024
 async function docAccess(c: Ctx, type: string, id: number, write: boolean) {

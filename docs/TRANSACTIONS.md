@@ -2,7 +2,7 @@
 
 # أكواد العمليات
 
-459 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
+503 كوداً، منها ما يماثل أكواد SAP المعروفة، وما يبدأ بـ Z خاص بـ SAMER ERP. هذا الملف مولّد من `apps/web/src/tx.ts`.
 
 اكتب الكود في حقل الأوامر أعلى الشاشة: `VA01`، أو `VA03 SO-2026-00001` لفتح مستند مباشرة، أو `/oVA01` لنافذة جديدة، و`/n` للقائمة الرئيسية، و`/nex` للخروج.
 
@@ -701,6 +701,59 @@
 | `PFCG` | إنشاء دور وصلاحياته | Create role |
 | `SU3` | بياناتي وكلمة المرور | Own data and password |
 
+### تقارير الأداء
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZPAN` | تحليل العمليات وتقريره | Process analysis and report |
+| `ZRM_ALL` | التقرير الشهري: الشركة ككل | Monthly report: the whole company |
+| `ZRD_ALL` | التقرير اليومي: الشركة ككل | Daily report: the whole company |
+| `ZRY_ALL` | التقرير السنوي: الشركة ككل | Yearly report: the whole company |
+| `ZRM_SD` | التقرير الشهري: المبيعات | Monthly report: sales |
+| `ZRD_SD` | التقرير اليومي: المبيعات | Daily report: sales |
+| `ZRY_SD` | التقرير السنوي: المبيعات | Yearly report: sales |
+| `ZRM_MM` | التقرير الشهري: المشتريات | Monthly report: purchasing |
+| `ZRD_MM` | التقرير اليومي: المشتريات | Daily report: purchasing |
+| `ZRY_MM` | التقرير السنوي: المشتريات | Yearly report: purchasing |
+| `ZRM_LE` | التقرير الشهري: المخزون | Monthly report: inventory |
+| `ZRD_LE` | التقرير اليومي: المخزون | Daily report: inventory |
+| `ZRY_LE` | التقرير السنوي: المخزون | Yearly report: inventory |
+| `ZRM_TR` | التقرير الشهري: الشحن والتوزيع | Monthly report: shipping |
+| `ZRD_TR` | التقرير اليومي: الشحن والتوزيع | Daily report: shipping |
+| `ZRY_TR` | التقرير السنوي: الشحن والتوزيع | Yearly report: shipping |
+| `ZRM_PP` | التقرير الشهري: الإنتاج | Monthly report: production |
+| `ZRD_PP` | التقرير اليومي: الإنتاج | Daily report: production |
+| `ZRY_PP` | التقرير السنوي: الإنتاج | Yearly report: production |
+| `ZRM_FI` | التقرير الشهري: المالية | Monthly report: finance |
+| `ZRD_FI` | التقرير اليومي: المالية | Daily report: finance |
+| `ZRY_FI` | التقرير السنوي: المالية | Yearly report: finance |
+| `ZRM_HR` | التقرير الشهري: الموارد البشرية | Monthly report: human resources |
+| `ZRD_HR` | التقرير اليومي: الموارد البشرية | Daily report: human resources |
+| `ZRY_HR` | التقرير السنوي: الموارد البشرية | Yearly report: human resources |
+| `ZRM_PM` | التقرير الشهري: الصيانة | Monthly report: maintenance |
+| `ZRD_PM` | التقرير اليومي: الصيانة | Daily report: maintenance |
+| `ZRY_PM` | التقرير السنوي: الصيانة | Yearly report: maintenance |
+| `ZRM_CS` | التقرير الشهري: العملاء والخدمة | Monthly report: customers and service |
+| `ZRD_CS` | التقرير اليومي: العملاء والخدمة | Daily report: customers and service |
+| `ZRY_CS` | التقرير السنوي: العملاء والخدمة | Yearly report: customers and service |
+| `ZRM_PS` | التقرير الشهري: المشاريع | Monthly report: projects |
+| `ZRD_PS` | التقرير اليومي: المشاريع | Daily report: projects |
+| `ZRY_PS` | التقرير السنوي: المشاريع | Yearly report: projects |
+| `ZRM_QM` | التقرير الشهري: الجودة | Monthly report: quality |
+| `ZRD_QM` | التقرير اليومي: الجودة | Daily report: quality |
+| `ZRY_QM` | التقرير السنوي: الجودة | Yearly report: quality |
+
+### الجودة وشهادات ISO
+
+| الكود | العملية | Transaction |
+|---|---|---|
+| `ZISO1` | إنشاء شهادة مطابقة | Create certificate |
+| `ZISO2` | تغيير شهادة مطابقة | Change certificate |
+| `ZISO3` | عرض شهادة مطابقة | Display certificate |
+| `ZISO` | قائمة الشهادات وفحصها | List of certificates and their checks |
+| `ZISO_VER` | تسجيل التحقق من شهادة | Record a certificate check |
+| `ZISO_CHK` | فحص الجاهزية لشهادات ISO | ISO readiness check |
+
 ### الطباعة والمخرجات
 
 | الكود | العملية | Transaction |
@@ -749,6 +802,7 @@
 | `ZRCA_RUN` | فحص الأسباب الجذرية الآن | Look for root causes now |
 | `ZRCA_TOP` | الأسباب الأكثر أثراً | Causes with the most effect |
 | `ZRCA_HIST` | المشكلات التي انتهت وعلاجها | Finished problems and their remedies |
+| `ZRCA_PREV` | الإجراءات الوقائية ومتابعتها | Preventive actions and follow-up |
 | `ZRCA_SET` | إعداد العلاج التلقائي | Automatic repair settings |
 | `SQ01` | منشئ التقارير | Report builder |
 | `SE93` | دليل أكواد العمليات | Transaction codes |

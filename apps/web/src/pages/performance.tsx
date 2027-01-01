@@ -1,0 +1,116 @@
+import { ArrowDown, ArrowUp, CircleAlert, CircleCheck, Info, Minus } from 'lucide-react'
+import { useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router'
+import { api, money, nameOf, qty, query, t, today, useApi, whole, type Label, type Row } from '../lib.tsx'
+import { upright } from '../out/bidi.ts'
+import { Output, OutputDialog, type Spec } from '../output.tsx'
+import { codeOf, TX } from '../tx.ts'
+import { Alert, Loading, Table, Title, type Col } from '../ui.tsx'
+import { Bars } from './parts.tsx'
+import { Card } from './supply.tsx'
+
+const PERIODS: [string, Label, Label][] = [['day', ['يومي', 'Daily'], ['التقرير اليومي', 'Daily report']], ['month', ['شهري', 'Monthly'], ['التقرير الشهري', 'Monthly report']], ['year', ['سنوي', 'Yearly'], ['التقرير السنوي', 'Yearly report']]]
+const show = (type: string, v: any) => (v === null || v === undefined ? '—' : type === 'money' ? money(v) : type === 'pct' ? `${qty(v)}%` : type === 'int' ? whole(v) : qty(v))
+/** How much a figure changed; percentages change by points. */
+function change(k: Row, from: any): { text: string; tone: string; up: boolean | null } | null {
+  if (k.value === null || from === null || from === undefined) return null
+  const a = Number(k.value), b = Number(from), d = a - b
+  if (!d) return { text: t(['دون تغيير', 'No change']), tone: 'text-mute', up: null }
+  const text = k.type === 'pct' ? t([`${qty(Math.abs(Math.round(d * 10) / 10))} نقطة`, `${qty(Math.abs(Math.round(d * 10) / 10))} points`]) : !b ? t(['بعد صفر', 'From zero']) : b > 0 ? `${whole(Math.abs(Math.round((d / b) * 100)))}%` : show(k.type, Math.abs(d))
+  return { text, up: d > 0, tone: !k.better ? 'text-mute' : (d > 0 ? 1 : -1) === k.better ? 'text-good' : 'text-bad' }
+}
+const Change = ({ k, from }: { k: Row; from: any }) => { const c = change(k, from), Icon = !c || c.up === null ? Minus : c.up ? ArrowUp : ArrowDown; return c ? <span className={`inline-flex items-center gap-1 ${c.tone}`}><Icon size={14} aria-label={c.up === null ? undefined : t(c.up ? ['ارتفع', 'Up'] : ['انخفض', 'Down'])} /><span>{c.text}</span></span> : <span className="text-mute">—</span> }
+const compared = (d: Row): Label => (d.period === 'day' ? ['اليوم نفسه من الأسبوع السابق', 'Same weekday last week'] : d.period === 'month' ? ['الشهر السابق', 'Month before'] : ['السنة السابقة', 'Year before'])
+const range = (d: Row) => (d.from === d.to ? d.from : `${d.from} – ${d.to}`)
+const LEVEL = { good: [CircleCheck, 'text-good'], bad: [CircleAlert, 'text-bad'], info: [Info, 'text-brand'] } as const
+const Findings = ({ rows }: { rows: Row[] }) => <ul className="p-4 space-y-2">{rows.map((f, n) => { const [Icon, tone] = LEVEL[f.level as keyof typeof LEVEL]; return <li key={n} className="flex gap-2"><Icon size={18} className={`${tone} shrink-0 mt-0.5`} /><span>{f.dept && <b className="font-medium">{t(f.dept)}: </b>}{upright(t(f.text))}</span></li> })}</ul>
+
+const colsOf = (d: Row): Col[] => [{ key: 'name', label: ['المؤشر', 'Measure'], text: (k) => t(k.name) }, { key: 'value', label: ['الفترة', 'This period'], text: (k) => show(k.type, k.value) }, { key: 'before', label: compared(d), text: (k) => show(k.type, k.before) }, { key: 'change', label: ['التغير', 'Change'], text: (k) => { const c = change(k, k.before); return c ? `${c.up === null ? '' : c.up ? '+ ' : '− '}${c.text}` : '—' } },
+  ...(d.kpis?.some((k: Row) => k.year !== null) ? [{ key: 'year', label: ['الشهر نفسه من السنة السابقة', 'Same month last year'], text: (k: Row) => show(k.type, k.year) } as Col] : [])]
+const title = (d: Row, name: Label): Label => { const p = PERIODS.find(([k]) => k === d.period)![2]; return [`${p[0]}: ${name[0]}`, `${p[1]}: ${name[1]}`] }
+const meta = (d: Row): [Label, any][] => [[['الفترة', 'Period'], range(d)], [['المقارنة مع', 'Compared with'], d.before_from === d.before_to ? d.before_from : `${d.before_from} – ${d.before_to}`], [['العملة', 'Currency'], d.currency], ...(d.whole ? [] : [[['ملاحظة', 'Note'], t(['الفترة لم تكتمل', 'The period is not complete'])] as [Label, any]])]
+const found = (rows: Row[]): Spec['tables'] => (rows.length ? [{ title: ['ما تغيّر', 'What changed'], cols: [{ key: 'text', label: ['الملاحظة', 'Finding'], text: (f) => `${f.dept ? `${t(f.dept)}: ` : ''}${t(f.text)}` }, { key: 'level', label: ['الأثر', 'Effect'], text: (f) => t(({ good: ['تحسّن', 'Better'], bad: ['تراجع', 'Worse'], info: ['للعلم', 'For information'] } as Record<string, Label>)[f.level]!) }], rows }] : [])
+const tableCols = (x: Row): Col[] => x.cols.map((c: Row) => (c.key === 'name' ? { key: 'name', label: c.label, text: (r: Row) => nameOf(r), render: (r: Row) => nameOf(r) } : c))
+const deptSpec = (d: Row): Spec => ({ title: title(d, d.name), meta: meta(d), tables: [{ cols: colsOf(d), rows: d.kpis }, ...found(d.findings), ...(d.period !== 'day' ? [{ title: d.chart.name, cols: [{ key: 'label', label: d.period === 'year' ? ['الشهر', 'Month'] : ['اليوم', 'Day'] }, { key: 'value', label: ['القيمة', 'Value'], type: d.chart.money ? 'money' : 'qty' }] as Col[], rows: d.chart.points.filter((p: Row) => p.value) }] : []), ...d.tables.map((x: Row) => ({ title: x.title, cols: tableCols(x), rows: x.rows }))] })
+const companySpec = (d: Row): Spec => ({ title: title(d, ['أداء الشركة ككل', 'Company performance']), meta: meta(d), signs: [['أعدّه', 'Prepared by'], ['المدير العام', 'General manager']], tables: [...found([...d.bad, ...d.good]), ...d.parts.map((p: Row) => ({ title: p.name, cols: colsOf({ ...d, kpis: p.kpis }), rows: p.kpis })), ...(d.risks.length ? [{ title: ['أهم المشكلات القائمة', 'Main current problems'] as Label, cols: [{ key: 'ar', label: ['المشكلة', 'Problem'] as Label, text: (r: Row) => t([r.ar, r.en]) }, { key: 'cause', label: ['السبب', 'Cause'] as Label, text: (r: Row) => (r.cause ? t(r.cause) : '—') }, { key: 'rpn', label: ['الأولوية', 'Priority'] as Label, type: 'int' as const }], rows: d.risks }] : [])] })
+
+const Kpis = ({ rows, d }: { rows: Row[]; d: Row }) => <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">{rows.map((k) => <div key={k.key} className="card px-4 py-3.5"><div className="text-mute">{t(k.name)}</div><div className="text-xl font-semibold mt-1"><span className="num">{show(k.type, k.value)}</span></div><div className="text-xs mt-1 flex flex-wrap gap-x-2"><Change k={k} from={k.before} /><span className="text-mute">{t(compared(d))} <span className="num">{show(k.type, k.before)}</span></span></div>{k.year !== null && k.year !== undefined && <div className="text-xs mt-0.5 text-mute">{t(['السنة الماضية', 'Last year'])} <span className="num">{show(k.type, k.year)}</span></div>}</div>)}</div>
+
+/** Reports of one department or of the whole company, for a day, a month or a year. */
+export function Performance({ dept }: { dept: string }) {
+  const loc = useLocation(), go = useNavigate(), asked = new URLSearchParams(loc.search), named = TX[asked.get('t') ?? '']?.init?.period as string | undefined
+  const period = named ?? asked.get('p') ?? 'month', given = asked.get('d') ?? '', date = /^\d{4}-\d\d-\d\d$/.test(given) ? given : today()
+  // period, day and department live in the address, so that the code on display is the right one and a report can be bookmarked
+  const at = (d: string, p: string, day: string) => { const path = d === 'company' ? 'performance' : `performance/${d}`, code = codeOf(path, 'go')?.replace('ZRM_', { day: 'ZRD_', year: 'ZRY_' }[p] ?? 'ZRM_'); return `/${path}?t=${code}${day === today() ? '' : `&d=${day}`}` }, setPeriod = (p: string) => go(at(dept, p, date), { replace: true }), setDate = (d: string) => go(at(dept, period, d), { replace: true })
+  const { data: list } = useApi<Row[]>('/performance/departments'), { data: d, error } = useApi<Row>(`/performance/${dept}${query({ period, date })}`, { placeholderData: undefined }), [all, setAll] = useState<Spec[] | null>(null), [busy, setBusy] = useState(false), [bad, setBad] = useState<unknown>()
+  const company = dept === 'company', name: Label = company ? ['أداء الشركة ككل', 'Company performance'] : list?.find((x) => x.key === dept)?.name ?? ['تقارير الأداء', 'Performance reports'], word = PERIODS.find(([k]) => k === period)![2]
+  const year = Number(date.slice(0, 4)), years = Array.from({ length: 8 }, (_, n) => Number(today().slice(0, 4)) - n)
+  const every = async () => { setBusy(true); setBad(undefined); try { const parts = []; for (const x of list ?? []) parts.push(await api(`/performance/${x.key}${query({ period, date })}`)); const whole = d!; setAll([companySpec(whole), ...parts.map(deptSpec)]) } catch (e) { setBad(e) } finally { setBusy(false) } }
+  return (
+    <>
+      <Title sub={d ? <><span className="num">{range(d)}</span>{!d.whole && <> · {t(['الفترة لم تكتمل، وتُقارن بعدد الأيام نفسه', 'Not complete yet; compared with the same number of days'])}</>} · {d.currency}</> : undefined} actions={d && <>{company && <button className="btn" disabled={busy || !list} onClick={() => void every()}>{t(busy ? ['يُجهَّز…', 'Preparing…'] : ['كل الأقسام في ملف واحد', 'All departments in one file'])}</button>}<Output code={codeOf(company ? 'performance' : `performance/${dept}`, 'go') ?? 'PERF'} title={title(d, name)} name={`${dept}-${period}-${d.from}`} build={() => (company ? companySpec(d) : deptSpec(d))} /></>}>{t([`${word[0]}: ${name[0]}`, `${word[1]}: ${name[1]}`])}</Title>
+      <div className="no-print flex flex-wrap items-center gap-2 mb-2">{PERIODS.map(([k, l]) => <button key={k} className="pill" aria-pressed={period === k} onClick={() => setPeriod(k)}>{t(l)}</button>)}
+        {period === 'year' ? <select className="field w-auto" aria-label={t(['السنة', 'Year'])} value={year} onChange={(e) => setDate(Number(e.target.value) === years[0] ? today() : `${e.target.value}-12-31`)}>{years.map((y) => <option key={y}>{y}</option>)}</select>
+          : period === 'month' ? <input className="field w-auto" type="month" aria-label={t(['الشهر', 'Month'])} max={today().slice(0, 7)} value={date.slice(0, 7)} onChange={(e) => e.target.value && setDate(e.target.value === today().slice(0, 7) ? today() : `${e.target.value}-01`)} />
+            : <input className="field w-auto" type="date" aria-label={t(['اليوم', 'Day'])} max={today()} value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />}</div>
+      <nav className="pills no-print" aria-label={t(['الأقسام', 'Departments'])}>{[...((list?.length ?? 0) > 1 && list!.some((x) => x.key === 'finance') ? [{ key: 'company', name: ['الشركة ككل', 'Whole company'] as Label }] : []), ...(list ?? [])].map((x) => <button key={x.key} className="pill" aria-pressed={x.key === dept} onClick={() => go(at(x.key, period, date))}>{t(x.name as Label)}</button>)}</nav>
+      <Alert error={error ?? bad} />{all && <OutputDialog code={codeOf('performance', 'go') ?? 'PERF'} title={title(d!, name)} name={`all-${period}-${d!.from}`} build={() => all} onClose={() => setAll(null)} />}
+      {!d ? !error && <Loading /> : company ? <>
+        <div className="grid lg:grid-cols-2 gap-x-4">{([['ما تراجع', 'What got worse', d.bad], ['ما تحسّن', 'What got better', d.good]] as [string, string, Row[]][]).map(([ar, en, rows]) => <Card key={en} title={[ar, en]}>{rows.length ? <Findings rows={rows} /> : <p className="p-4 text-mute">{t(d.parts.some((x: Row) => x.known) ? ['لا تغيّر يُذكر.', 'No change worth noting.'] : ['لا بيانات في الفترة السابقة للمقارنة بها.', 'The period before has no data to compare with.'])}</p>}</Card>)}</div>
+        {d.risks.length > 0 && <Card title={['أهم المشكلات القائمة وأسبابها', 'Main current problems and their causes']} side={<Link className="btn" to="/rca">{t(['فتح الكاشف', 'Open the finder'])}</Link>}><ul className="p-4 space-y-2">{d.risks.map((r: Row) => <li key={r.id}><b className="font-medium">{upright(t([r.ar, r.en]))}</b>{r.cause && <span className="text-mute"> · {upright(t(r.cause))}</span>}</li>)}</ul></Card>}
+        <div className="grid lg:grid-cols-2 gap-4 mt-4">{d.charts.map((x: Row) => <section key={x.name[1]} className="card"><Bars plain={!x.money} title={t(x.name)} data={x.points.map((p: Row) => ({ label: period === 'year' ? p.label : p.label.slice(5), value: p.value }))} /></section>)}</div>
+        {d.parts.map((p: Row) => <Card key={p.key} title={p.name} side={<button className="btn no-print" onClick={() => go(at(p.key, period, date))}>{t(['التفاصيل', 'Details'])}</button>}><Table rows={p.kpis} cols={colsOf({ ...d, kpis: p.kpis }).map((c) => ({ ...c, render: c.key === 'change' ? (k) => <Change k={k} from={k.before} /> : (k) => (c.key === 'name' ? t(k.name) : <span className="num">{c.text!(k) as string}</span>) }))} /></Card>)}
+      </> : <>
+        <div className="mt-2"><Kpis rows={d.kpis} d={d} /></div>
+        {!d.known && <p className="mt-3 text-mute">{t(['لا بيانات في الفترة السابقة للمقارنة بها.', 'The period before has no data to compare with.'])}</p>}
+        {d.findings.length > 0 && <Card title={['ما تغيّر ويستحق الانتباه', 'What changed and matters']}><Findings rows={d.findings} /></Card>}
+        <section className="card mt-4"><Bars plain={!d.chart.money} title={`${t(d.chart.name)}${period === 'day' ? ` · ${t(['آخر 14 يوماً', 'Last 14 days'])}` : ''}`} data={d.chart.points.map((p: Row) => ({ label: period === 'year' ? p.label : p.label.slice(5), value: p.value }))} /></section>
+        {d.tables.map((x: Row) => <Card key={x.title[1]} title={x.title}><Table rows={x.rows} cols={tableCols(x)} /></Card>)}
+      </>}
+    </>
+  )
+}
+
+const pct = (v: number) => `${qty(Math.round(v * 1000) / 10)}%`
+/** Share of work that went wrong, day by day, with the limit that chance alone would not cross. */
+function Control({ m }: { m: Row }) {
+  const [on, setOn] = useState<number | null>(null), xs = m.points as Row[], W = 640, H = 150, L = 44, B = 22, p = m.rate as number, lim = xs.map((x) => Math.min(1, p + 3 * Math.sqrt((p * (1 - p)) / x.n))), rates = xs.map((x) => x.bad / x.n), top = Math.max(...rates, ...lim, 0.01) * 1.1
+  const X = (i: number) => (xs.length === 1 ? (L + W) / 2 : L + 8 + (i / (xs.length - 1)) * (W - L - 16)), Y = (v: number) => 8 + (1 - v / top) * (H - B - 8), at = on === null ? null : xs[on]
+  return (
+    <figure className="p-3">
+      <div className="flex flex-wrap gap-x-4 text-xs text-mute">{([['var(--s1)', ['الواقع كل يوم', 'Each day'], ''], ['var(--mute)', ['المعتاد', 'Usual'], ''], ['var(--bad)', ['حد المصادفة', 'Limit of chance'], '4 3']] as [string, Label, string][]).map(([c, l, dash]) => <span key={c} className="inline-flex items-center gap-1.5"><svg width={18} height={4}><line x1={0} x2={18} y1={2} y2={2} stroke={c} strokeWidth={2} strokeDasharray={dash} /></svg>{t(l)}</span>)}</div>
+      <svg style={{ direction: 'ltr' }} viewBox={`0 0 ${W} ${H}`} className="block w-full max-w-3xl" role="img" aria-label={t(['مخطط ضبط العملية', 'Control chart of the process'])} onPointerLeave={() => setOn(null)} onPointerMove={(e) => { const b = e.currentTarget.getBoundingClientRect(), x = ((e.clientX - b.left) / b.width) * W; setOn(xs.reduce((best, _, i) => (Math.abs(X(i) - x) < Math.abs(X(best) - x) ? i : best), 0)) }}>
+        {[0, top / 2, top].map((v) => <g key={v}><line x1={L} x2={W} y1={Y(v)} y2={Y(v)} stroke="var(--grid)" /><text x={L - 6} y={Y(v) + 4} textAnchor="end" fontSize={11} fill="var(--mute)">{pct(v)}</text></g>)}
+        <line x1={L} x2={W} y1={Y(p)} y2={Y(p)} stroke="var(--mute)" strokeWidth={1.5} /><polyline points={lim.map((v, i) => `${X(i)},${Y(v)}`).join(' ')} fill="none" stroke="var(--bad)" strokeWidth={1.5} strokeDasharray="4 3" />
+        <polyline points={rates.map((v, i) => `${X(i)},${Y(v)}`).join(' ')} fill="none" stroke="var(--s1)" strokeWidth={2} strokeLinejoin="round" />{at && <circle cx={X(on!)} cy={Y(rates[on!]!)} r={5} fill="var(--s1)" stroke="var(--card)" strokeWidth={2} />}
+        {[...new Set([0, xs.length - 1])].map((i) => <text key={i} x={X(i)} y={H - 5} textAnchor={xs.length === 1 ? 'middle' : i ? 'end' : 'start'} fontSize={11} fill="var(--mute)">{xs[i]!.day}</text>)}
+      </svg>
+      <figcaption className="text-xs text-mute min-h-4">{at ? <><span className="num">{at.day}</span>: {t([`${at.bad} من ${at.n}`, `${at.bad} of ${at.n}`])} (<span className="num">{pct(at.bad / at.n)}</span>)</> : t(['مرّر على المخطط لرؤية كل يوم', 'Point at the chart to read each day'])}</figcaption>
+    </figure>
+  )
+}
+const KIND: Record<string, Label> = { jump: ['قفزة في يوم واحد', 'A jump on one day'], shift: ['انتقال دائم إلى مستوى أسوأ', 'A lasting move to a worse level'], trend: ['تدهور تدريجي', 'Gradual decline'] }
+const verdict = (m: Row): [Label, string] => (!m.n ? [['لا بيانات', 'No data'], 'text-mute'] : m.drift ? [KIND[m.drift.kind]!, 'text-bad'] : !m.enough ? [['بيانات قليلة', 'Little data'], 'text-mute'] : m.sigma >= 4 ? [['ممتازة', 'Excellent'], 'text-good'] : m.sigma >= 3 ? [['جيدة ومستقرة', 'Good and steady'], 'text-good'] : [['مستقرة لكن أخطاؤها كثيرة', 'Steady, but with many errors'], 'text-warn'])
+const slowest = (f: Row) => f.steps.filter((s: Row) => s.median !== null).sort((a: Row, b: Row) => b.median - a.median)[0]
+const stepCols: Col[] = [{ key: 'name', label: ['الخطوة', 'Step'], text: (s) => t(s.name), render: (s) => t(s.name) }, { key: 'n', label: ['الحالات', 'Cases'], type: 'int' }, { key: 'median', label: ['المعتاد (يوم)', 'Typical (days)'], type: 'qty' }, { key: 'slow', label: ['أبطأ 10% تتجاوز (يوم)', 'Slowest 10% take over (days)'], type: 'qty' }]
+const processSpec = (d: Row): Spec => ({ title: ['تقرير تحليل العمليات', 'Process analysis report'], meta: [[['الفترة', 'Period'], `${d.from} – ${d.to}`]], tables: [
+  { title: ['جودة العمليات', 'Quality of processes'], cols: [{ key: 'name', label: ['العملية', 'Process'], text: (m) => t(m.name) }, { key: 'n', label: ['الحالات', 'Cases'], type: 'int' }, { key: 'bad', label: ['الأخطاء', 'Errors'], type: 'int' }, { key: 'rate', label: ['النسبة', 'Rate'], text: (m) => (m.n ? pct(m.rate) : '—') }, { key: 'dpmo', label: ['لكل مليون', 'Per million'], text: (m) => (m.enough ? whole(m.dpmo) : '—') }, { key: 'sigma', label: ['مستوى سيجما', 'Sigma level'], text: (m) => (m.enough ? qty(m.sigma) : '—') }, { key: 'v', label: ['الحكم', 'Judgement'], text: (m) => t(verdict(m)[0]) }], rows: d.quality },
+  ...d.flows.map((f: Row) => ({ title: f.name, cols: stepCols, rows: f.steps }))] })
+const oneSpec = (m: Row, d: Row): Spec => ({ title: [`تحليل عملية: ${m.name[0]}`, `Process analysis: ${m.name[1]}`], meta: [[['الفترة', 'Period'], `${d.from} – ${d.to}`], [['الحالات', 'Cases'], whole(m.n)], [['الأخطاء', 'Errors'], `${whole(m.bad)} (${pct(m.rate)})`], [['المدى المؤكد 95%', '95% certain range'], `${pct(m.low)} – ${pct(m.high)}`], ...(m.enough ? [[['لكل مليون', 'Per million'], whole(m.dpmo)], [['مستوى سيجما', 'Sigma level'], qty(m.sigma)]] as [Label, any][] : []), [['الحكم', 'Judgement'], t(verdict(m)[0])]], tables: [{ title: ['يوماً بيوم', 'Day by day'], cols: [{ key: 'day', label: ['اليوم', 'Day'] }, { key: 'n', label: ['الحالات', 'Cases'], type: 'int' }, { key: 'bad', label: ['الأخطاء', 'Errors'], type: 'int' }, { key: 'rate', label: ['النسبة', 'Rate'], text: (x) => pct(x.bad / x.n) }], rows: m.points }] })
+
+/** ZPAN: where time is lost, and how often each kind of work goes right. */
+export function Processes() {
+  const [f, setF] = useState<Row>({ from: '', to: today() }), { data: d, error } = useApi<Row>(`/performance/processes${query(f)}`), [open, setOpen] = useState('')
+  return (
+    <>
+      <Title sub={t(['كم تستغرق كل خطوة، وكم مرة يتم العمل دون خطأ، وهل يتراجع عن معتاده.', 'How long each step takes, how often work is done without error, and whether it is getting worse.'])} actions={d && <Output code={codeOf('process-analysis', 'go') ?? 'ZPAN'} title={['تقرير تحليل العمليات', 'Process analysis report']} name={`processes-${d.from}-${d.to}`} build={() => processSpec(d)} />}>{t(['تحليل العمليات', 'Process analysis'])}</Title>
+      <div className="no-print flex flex-wrap gap-3 mb-3">{([['from', ['من', 'From']], ['to', ['إلى', 'To']]] as [string, Label][]).map(([k, l]) => <label key={k} className="flex items-center gap-2"><span className="text-mute">{t(l)}</span><input className="field w-auto" type="date" max={today()} value={f[k] || d?.[k] || ''} onChange={(e) => e.target.value && setF({ ...f, [k]: e.target.value })} /></label>)}</div>
+      <Alert error={error} />{!d ? !error && <Loading /> : <>
+        <Card title={['جودة العمليات', 'Quality of processes']}><p className="px-4 pt-4 text-mute">{t(['مستوى سيجما يقيس ندرة الخطأ: 6 تعني نحو 3.4 أخطاء في كل مليون. الحكم بالتراجع لا يصدر إلا إذا كان احتمال المصادفة أقل من 1%.', 'The sigma level measures how rare errors are: 6 means about 3.4 in a million. A process is called worse only when the odds of chance are below 1%.'])}</p>
+          <ul className="divide-y divide-line mt-2">{d.quality.map((m: Row) => { const [word, tone] = verdict(m), here = open === m.key; return <li key={m.key}><button className="w-full text-start px-4 py-3 flex flex-wrap items-center gap-x-4 gap-y-1 hover:bg-hover" aria-expanded={here} disabled={!m.n} onClick={() => setOpen(here ? '' : m.key)}><span className="grow basis-60"><b className="font-medium">{t(m.name)}</b><span className="block text-xs text-mute">{m.n ? t([`${whole(m.bad)} من ${whole(m.n)} (${pct(m.rate)})`, `${whole(m.bad)} of ${whole(m.n)} (${pct(m.rate)})`]) : t(['لم يُسجل شيء في هذه الفترة', 'Nothing recorded in this period'])}</span></span>{m.enough && <span>{t(['سيجما', 'Sigma'])} <b className="num">{qty(m.sigma)}</b></span>}<span className={`font-medium ${tone}`}>{t(word)}</span></button>
+            {here && <div className="px-2 pb-3">{m.points.length > 1 && <Control m={m} />}<p className="px-3">{t([`نحن على يقين بنسبة 95% أن الخطأ الحقيقي بين ${pct(m.low)} و${pct(m.high)}.`, `We are 95% certain that the true error rate lies between ${pct(m.low)} and ${pct(m.high)}.`])}{!m.enough && ` ${t(['الحالات قليلة، فلا تبنِ عليها قراراً.', 'There are few cases, so do not base a decision on them.'])}`}</p><div className="px-3 mt-3 flex flex-wrap gap-2"><Link className="btn" to={m.link}>{t(['فتح المستندات', 'Open the documents'])}</Link><Output code={codeOf('process-analysis', 'go') ?? 'ZPAN'} title={m.name} name={`process-${m.key}`} label={['تقرير هذه العملية', 'Report on this process']} build={() => oneSpec(m, d)} /></div></div>}</li> })}</ul></Card>
+        {d.flows.map((x: Row) => { const worst = x.steps.length > 1 ? slowest(x) : null, top = Math.max(0.1, ...x.steps.map((s: Row) => s.median ?? 0)); return <Card key={x.key} title={x.name}><ol className="p-4 space-y-3">{x.steps.map((s: Row) => <li key={s.name[1]}><div className="flex flex-wrap items-baseline gap-x-3"><span className={s === worst && s.median > 0 ? 'font-semibold' : ''}>{t(s.name)}</span>{s === worst && s.median > 0 && <span className="badge text-warn">{t(['الأبطأ', 'Slowest'])}</span>}<span className="ms-auto">{s.median === null ? t(['لا حالات', 'No cases']) : <><b className="num">{qty(s.median)}</b> {t(['يوم', 'days'])} <span className="text-mute">· {t([`${s.n} حالة، وأبطؤها فوق ${qty(s.slow)}`, `${s.n} cases, the slowest over ${qty(s.slow)}`])}</span></>}</span></div><div className="h-2.5 mt-1"><div className="h-full rounded-e bg-s1" style={{ width: `${((s.median ?? 0) / top) * 100}%` }} /></div></li>)}</ol></Card> })}
+      </>}
+    </>
+  )
+}
