@@ -9,6 +9,7 @@ import { D, can, fail, list, one, route, setting, zId, zList, zPrice } from '../
 import { BASES } from '../bootstrap.ts'
 import { db, type Row, type Tx } from '../db.ts'
 import { matchStep, newSecret } from '../totp.ts'
+import { deviceOf } from './link.ts'
 import { validVatNumber } from './einvoice.ts'
 
 /** Whether anything has been written that is worth money: from then on the currency of the books stands. */
@@ -51,13 +52,14 @@ async function secondStep(user: number, given?: string) {
 
 export function authRoutes(app: FastifyInstance) {
   app.addHook('onRequest', async (req) => {
-    req.user = null
+    req.user = null; req.device = null; req.sessionHash = null
     const token = req.cookies?.sid
     if (!token || !req.url.startsWith('/api')) return
-    const [u] = await db`select u.id, u.name, u.username, u.email, r.name as role, r.name_en as role_en, r.permissions, c.id as company_id, c.schema from public.sessions s join public.users u on u.id = s.user_id join public.roles r on r.id = u.role_id join public.companies c on c.id = s.company_id
+    const [u] = await db`select u.id, u.name, u.username, u.email, r.name as role, r.name_en as role_en, r.permissions, c.id as company_id, c.schema, s.device_id from public.sessions s join public.users u on u.id = s.user_id join public.roles r on r.id = u.role_id join public.companies c on c.id = s.company_id
       where s.token_hash = ${digest(token)} and s.expires_at > now() and u.active`
     if (!u) return
-    const { company_id, schema, ...home } = u as Row
+    const { company_id, schema, device_id, ...home } = u as Row
+    req.device = device_id; req.sessionHash = digest(token)
     const member = company_id === 1 ? home : await membership(db as unknown as Tx, schema, home.email)
     // someone removed from a company falls back to their own, never to the other company's data
     req.user = member ? { ...member, home_id: home.id, company: { id: company_id, schema } } as any : { ...home, home_id: home.id, company: { id: 1, schema: 'public' } } as any
@@ -70,7 +72,8 @@ export function authRoutes(app: FastifyInstance) {
     await secondStep(u!.id, code)
     const token = randomBytes(32).toString('base64url')
     await db`delete from sessions where expires_at < now()`
-    await db`insert into sessions values (${digest(token)}, ${u!.id}, now() + interval '12 hours')`
+    const device = await deviceOf(req.cookies.dev) // so that ending the link also ends a sign-in with a password on that device
+    await db`insert into sessions (token_hash, user_id, expires_at, device_id) values (${digest(token)}, ${u!.id}, now() + interval '12 hours', ${device && !device.ended_at ? device.id : null})`
     // SameSite=Strict keeps other sites from sending the cookie, which closes CSRF
     reply.setCookie('sid', token, { httpOnly: true, sameSite: 'strict', secure: process.env.COOKIE_SECURE === 'true', path: '/', maxAge: 43200 })
     return { ok: true }

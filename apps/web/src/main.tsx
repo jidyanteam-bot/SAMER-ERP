@@ -29,6 +29,7 @@ import { Labels, OutputLog, Outputs, PrintSettings } from './pages/outputs.tsx'
 import { Picking, Reservation } from './pages/reservations.tsx'
 import { BillFiles } from './pages/shipfile.tsx'
 import { Cockpit, Crates, DayTotal, EndOfDay, LoadPlan, Performance, Requests, ShipReport, ShippingBill, Transport, VanWarehouse } from './pages/shipping.tsx'
+import { Computers, Devices, LinkPage } from './pages/devices.tsx'
 import { Delivery } from './pages/delivery.tsx'
 import { Codes, EasyAccess, Frame, Initial, Logon, Profile } from './shell.tsx'
 import { Alert, Loading, ResourcePage } from './ui.tsx'
@@ -42,7 +43,7 @@ function Shell({ user }: { user: User }) {
   return (
     <Frame user={user}>
         <Routes>
-          <Route path="/" element={<EasyAccess />} /><Route path="/dashboard" element={<Dashboard />} /><Route path="/tx" element={<Initial />} /><Route path="/codes" element={<Codes />} /><Route path="/profile" element={<Profile />} />
+          <Route path="/" element={<EasyAccess />} /><Route path="/dashboard" element={<Dashboard />} /><Route path="/tx" element={<Initial />} /><Route path="/codes" element={<Codes />} /><Route path="/devices" element={<Devices />} /><Route path="/devices/computers" element={<Computers />} /><Route path="/profile" element={<Profile />} />
           {Object.entries(resources).map(([k, r]) => <Route key={k} path={`/${k}`} element={<ResourcePage key={k} k={k} r={r} can={can} />} />)}
           {Object.keys(REPORTS).map((k) => <Route key={k} path={`/reports/${k}`} element={<ReportPage key={k} id={k} />} />)}
           <Route path="/sales/orders/:id" element={<Order side="sale" />} /><Route path="/purchases/orders/:id" element={<Order side="purchase" />} />
@@ -70,4 +71,4 @@ function App() {
   if (error) return <div className="p-6"><Alert error={error} /></div>
   return data ? <UserContext value={data}><Shell user={data} /></UserContext> : <Loading />
 }
-createRoot(document.getElementById('root')!).render(<QueryClientProvider client={queryClient}><BrowserRouter><App /></BrowserRouter></QueryClientProvider>)
+createRoot(document.getElementById('root')!).render(<QueryClientProvider client={queryClient}><BrowserRouter>{location.pathname === '/link' ? <LinkPage /> : <App />}</BrowserRouter></QueryClientProvider>)
