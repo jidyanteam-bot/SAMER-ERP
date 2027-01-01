@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
-import { lang, money, t, useCan, type Label, type Row } from '../lib.tsx'
+import { lang, money, qty, t, useCan, type Label, type Row } from '../lib.tsx'
 import { Action, Modal, Table } from '../ui.tsx'
 
 export const stamp = (v: string) => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(v))
@@ -32,7 +32,7 @@ export function RepeatActions({ r, path, need, to }: { r: Row; path: string; nee
   )
 }
 /** One measure over a list, positive or negative, on one axis. Details of a bar appear on hover, touch or focus; the caller shows the same numbers in a table. */
-export function Bars({ title, data }: { title: string; data: { label: string; value: number; note?: string }[] }) {
+export function Bars({ title, data, plain }: { plain?: boolean; title: string; data: { label: string; value: number; note?: string }[] }) {
   const [hi, setHi] = useState<number | null>(null), top = Math.max(0, ...data.map((d) => d.value)), low = Math.min(0, ...data.map((d) => d.value))
   const step = [1, 2, 2.5, 5, 10].map((k) => k * 10 ** Math.floor(Math.log10(Math.max(1, top - low) / 4))).find((s) => s * 4 >= top - low) ?? 1
   const max = Math.ceil(top / step) * step, min = Math.floor(low / step) * step, span = max - min || 1, y = (v: number) => ((v - min) / span) * 100
@@ -45,10 +45,10 @@ export function Bars({ title, data }: { title: string; data: { label: string; va
         <div className="relative grow flex">
           {ticks.map((v) => <div key={v} className={`absolute inset-x-0 border-t ${v === 0 ? 'border-edge' : 'border-grid'}`} style={{ bottom: `${y(v)}%` }} />)}
           {data.map((d, i) => (
-            <div key={i} tabIndex={0} aria-label={`${d.label}: ${money(d.value)}`} onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)} onFocus={() => setHi(i)} onBlur={() => setHi(null)} className="relative grow basis-0 min-w-0">
+            <div key={i} tabIndex={0} aria-label={`${d.label}: ${plain ? qty(d.value) : money(d.value)}`} onMouseEnter={() => setHi(i)} onMouseLeave={() => setHi(null)} onFocus={() => setHi(i)} onBlur={() => setHi(null)} className="relative grow basis-0 min-w-0">
               <div className={`absolute left-1/2 -translate-x-1/2 w-3/5 max-w-9 bg-s1 ${d.value < 0 ? 'rounded-b' : 'rounded-t'} ${hi === i ? 'opacity-80' : ''}`} style={{ bottom: `${y(Math.min(0, d.value))}%`, height: `${(Math.abs(d.value) / span) * 100}%` }} />
               {i % every === 0 && <span className="absolute top-full left-1/2 -translate-x-1/2 mt-1.5 text-xs text-mute whitespace-nowrap max-w-24 truncate">{d.label}</span>}
-              {hi === i && <div role="tooltip" dir="auto" className={`absolute z-10 top-1 ${i < data.length / 2 ? 'left-1/2' : 'right-1/2'} card px-3 py-2 shadow-lg w-max max-w-64 pointer-events-none`}><b className="block">{d.label}</b><span className="num">{money(d.value)}</span>{d.note && <div className="text-mute">{d.note}</div>}</div>}
+              {hi === i && <div role="tooltip" dir="auto" className={`absolute z-10 top-1 ${i < data.length / 2 ? 'left-1/2' : 'right-1/2'} card px-3 py-2 shadow-lg w-max max-w-64 pointer-events-none`}><b className="block">{d.label}</b><span className="num">{plain ? qty(d.value) : money(d.value)}</span>{d.note && <div className="text-mute">{d.note}</div>}</div>}
             </div>
           ))}
         </div>

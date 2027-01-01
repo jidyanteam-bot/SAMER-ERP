@@ -15,6 +15,14 @@ export function observe(e: Event) {
   x.count++; x.at = new Date(); x.worst = Math.max(x.worst, Math.round(e.ms ?? 0)); if (e.user && x.users.size < 200) x.users.add(e.user)
   seen.set(key, x)
 }
+const traffic = new Map<string, { requests: number; errors: number }>()
+/** Every answer counts, so that errors can be judged against the work done. */
+export function answered(schema: string, failed: boolean) { const x = traffic.get(schema) ?? { requests: 0, errors: 0 }; x.requests++; if (failed) x.errors++; traffic.set(schema, x) }
+const count = async (sql: Tx, schema: string) => {
+  const x = traffic.get(schema); if (!x) return
+  traffic.delete(schema) // answers that arrive while this is written start a new count
+  await sql`insert into rca_traffic as t values (current_date, ${x.requests}, ${x.errors}) on conflict (day) do update set requests = t.requests + excluded.requests, errors = t.errors + excluded.errors`
+}
 /** Where in our own program an error came from: file and line, never data. */
 export const placeOf = (e: any) => /((?:modules\/|src\/)[\w.-]+:\d+)/.exec(String(e?.stack ?? '').split('\n').filter((l) => !l.includes('node_modules')).join('\n'))?.[1] ?? ''
 
@@ -25,13 +33,13 @@ const save = async (sql: Tx, xs: (typeof seen extends Map<string, infer V> ? V :
 /** What was seen in one company, written in a transaction that is already open: the phone edition has a single connection. */
 export async function writeEventsOf(sql: Tx, schema: string) {
   const mine = [...seen].filter(([, x]) => x.schema === schema)
-  await save(sql, mine.map(([, x]) => x))
+  await save(sql, mine.map(([, x]) => x)); await count(sql, schema)
   for (const [k] of mine) seen.delete(k)
 }
 export async function writeEvents() {
   const list = [...seen.values()]; let bad: unknown; seen.clear()
-  for (const [schema, xs] of Map.groupBy(list, (x) => x.schema)) {
-    try { await db.begin(async (s) => { const sql = s as unknown as Tx; await useSchema(sql, schema); await save(sql, xs) }) }
+  for (const schema of new Set([...list.map((x) => x.schema), ...traffic.keys()])) { const xs = list.filter((x) => x.schema === schema)
+    try { await db.begin(async (s) => { const sql = s as unknown as Tx; await useSchema(sql, schema); await save(sql, xs); await count(sql, schema) }) }
     catch (e) { for (const x of xs) if (!seen.has(key(x))) seen.set(key(x), x); bad = e } // kept for the next minute
   }
   if (bad) throw bad

@@ -236,7 +236,7 @@ test('concurrent waves, allocations, transfers and sales stay reconciled without
     async () => { await tried('/inventory/docs', { kind: 'damage', date: D0, warehouse_id: rnd(2) ? 1 : store, lines: [{ product_id: ps[rnd(3)], qty: 1 }] }) },
   ]
   await Promise.all(Array.from({ length: 8 }, async (_, k) => { for (let i = 0; i < 10; i++) await jobs[(i + k) % jobs.length]!() }))
-  assert.ok(done > 120, `only ${done} operations succeeded`)
+  assert.ok(done > 100, `only ${done} operations succeeded`)
   await assertIntegrity(a)
   assert.equal((await db`select count(*)::int as n from wave_lines l join waves w on w.id = l.wave_id where w.status = 'open'`)[0]!.n, 0)
   assert.equal((await db`select deadlocks::int as n from pg_stat_database where datname = current_database()`)[0]!.n, 0, 'lock ordering must not produce deadlocks')

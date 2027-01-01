@@ -35,8 +35,10 @@ import { reservationRoutes } from './modules/reservations.ts'
 import { movementRoutes } from './modules/movements.ts'
 import { outputRoutes } from './modules/output.ts'
 import { reportRoutes } from './modules/reports.ts'
+import { isoRoutes } from './modules/iso.ts'
+import { performanceRoutes } from './modules/performance.ts'
 import { rootCauseRoutes } from './modules/rootcause.ts'
-import { observe, placeOf } from './watch.ts'
+import { answered, observe, placeOf } from './watch.ts'
 import { serviceRoutes } from './modules/service.ts'
 import { shippingRoutes } from './modules/shipping.ts'
 import { sourcingRoutes } from './modules/sourcing.ts'
@@ -91,15 +93,16 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
     reply.headers({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' })
   })
   app.addHook('onResponse', async (req, reply) => {
+    if (req.user) answered(req.user.company.schema, reply.statusCode >= 500)
     if (reply.elapsedTime > SLOW && req.user && reply.statusCode < 400) observe({ schema: req.user.company.schema, kind: 'slow', route: `${req.method} ${req.routeOptions.url ?? '?'}`, user: req.user.id, ms: reply.elapsedTime })
   })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SAMER ERP API', version: '0.8.6', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SAMER ERP API', version: '0.8.7', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
     for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, deliveryRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
-      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, rateRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes, reservationRoutes, movementRoutes, shippingRoutes, outputRoutes, rootCauseRoutes]) r(api)
+      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, rateRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes, reservationRoutes, movementRoutes, shippingRoutes, outputRoutes, rootCauseRoutes, isoRoutes, performanceRoutes]) r(api)
     api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
   })
   await app.register(trialRoutes)

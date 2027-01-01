@@ -15,7 +15,7 @@ const blobOf = async (path: string, init?: RequestInit) => {
 /** Files kept with a document; whoever may open the document may open them. */
 export function Attachments({ type, id, own }: { type: string; id: number; own?: boolean }) {
   const path = `/attachments${query({ doc_type: type, doc_id: id })}`, { data, error } = useApi<Row[]>(path), can = useCan(), me = useContext(UserContext), pick = useRef<HTMLInputElement>(null), [busy, setBusy] = useState(false), [err, setErr] = useState<unknown>()
-  const mod = { sale: 'sales', purchase: 'purchase', requisition: 'purchase', rfq: 'purchase', contract: 'purchase', transfer: 'inventory', inspection: 'inventory', product: 'inventory', partner: 'partners', payment: 'finance', journal: 'finance', employee: 'hr', work: 'assets', equipment: 'assets', ticket: 'crm', claim: 'hr' }[type.split('_')[0]!] ?? type
+  const mod = { sale: 'sales', purchase: 'purchase', requisition: 'purchase', rfq: 'purchase', contract: 'purchase', transfer: 'inventory', inspection: 'inventory', product: 'inventory', partner: 'partners', payment: 'finance', journal: 'finance', employee: 'hr', work: 'assets', equipment: 'assets', ticket: 'crm', claim: 'hr', certificate: 'purchase' }[type.split('_')[0]!] ?? type
   const run = async (f: () => Promise<unknown>) => { setBusy(true); setErr(undefined); try { await f() } catch (e) { setErr(e) } finally { setBusy(false) } }
   const add = (files: FileList | null) => run(async () => {
     try {

@@ -283,7 +283,7 @@ export function Initial() {
   const r = tx && (tx.path === 'payments' ? vouchers : resources[tx.path])
   const open = (row: Row, replace = false) => {
     const code = `t=${encodeURIComponent(tx!.code)}`
-    if (r!.to) go(`${r!.to(row)}?${code}`, { replace })
+    if (r!.to && !(tx!.mode === 'edit' && 'form' in r! && r!.form)) go(`${r!.to(row)}?${code}`, { replace })
     else if (tx!.mode === 'act') go(`/${tx!.path}?${code}&q=${encodeURIComponent(row.number ?? row.code ?? row.name ?? '')}`, { replace, state: { id: row.id } })
     else go(`/${tx!.path}?${code}`, { replace, state: { row } })
   }

@@ -263,14 +263,14 @@ export function Action({ label, path, method, body, fields, main, bad, confirm, 
       <button className={`btn ${main ? 'btn-main' : ''} ${bad ? 'btn-bad' : ''}`} disabled={send.isPending} onClick={() => { send.reset(); ask ? setOpen(true) : send.mutate({ path, method, body }) }}>{t(label)}</button>
       {!ask && !open && send.error && <Modal title={t(label)} onClose={() => send.reset()}><Alert error={send.error} /></Modal>}
       {open && <Modal title={t(label)} onClose={() => setOpen(false)} wide={wide}>
-        {fields ? <Form fields={fields} initial={initial} action={path} method={method} submit={method === 'PUT' ? undefined : label} transform={transform} onDone={(r) => { setOpen(false); onDone?.(r) }} />
+        {fields ? <Form fields={fields} initial={initial} action={path} method={method} submit={method === 'PUT' ? undefined : label} transform={body ? (b) => ({ ...body, ...((transform ? transform(b) : b) as Row) }) : transform} onDone={(r) => { setOpen(false); onDone?.(r) }} />
           : <div className="space-y-4"><p>{t(confirm ?? ['تنفيذ هذه العملية؟', 'Carry out this step?'])}</p><Alert error={send.error} /><button className={`btn ${bad ? 'btn-bad' : 'btn-main'}`} disabled={send.isPending} onClick={() => send.mutate({ path, method, body })}>{t(label)}</button></div>}
       </Modal>}
     </>
   )
 }
 
-export type Resource = { title: Label; add?: Label; url: string; cols: Col[]; fields?: Field[]; editFields?: Field[]; write?: string | string[]; edit?: boolean | ((r: Row) => boolean); transform?: (b: Row) => unknown; filters?: Filter[]; to?: (r: Row) => string; wide?: boolean; idKey?: string; actions?: (r: Row) => ReactNode; extra?: ReactNode; note?: Label }
+export type Resource = { title: Label; add?: Label; url: string; cols: Col[]; fields?: Field[]; editFields?: Field[]; write?: string | string[]; edit?: boolean | ((r: Row) => boolean); transform?: (b: Row) => unknown; filters?: Filter[]; to?: (r: Row) => string; form?: boolean; wide?: boolean; idKey?: string; actions?: (r: Row) => ReactNode; extra?: ReactNode; note?: Label }
 /** List, and the form to create, change or display one record, described by data. The address says which: ?t=<transaction code>. */
 export function ResourcePage({ k, r, can }: { k: string; r: Resource; can: (p?: string) => boolean }) {
   const go = useNavigate(), loc = useLocation(), id = r.idKey ?? 'id'
