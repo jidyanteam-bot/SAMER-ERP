@@ -35,6 +35,8 @@ import { reservationRoutes } from './modules/reservations.ts'
 import { movementRoutes } from './modules/movements.ts'
 import { outputRoutes } from './modules/output.ts'
 import { reportRoutes } from './modules/reports.ts'
+import { rootCauseRoutes } from './modules/rootcause.ts'
+import { observe, placeOf } from './watch.ts'
 import { serviceRoutes } from './modules/service.ts'
 import { shippingRoutes } from './modules/shipping.ts'
 import { sourcingRoutes } from './modules/sourcing.ts'
@@ -44,6 +46,7 @@ import { treasuryRoutes } from './modules/treasury.ts'
 import { warehouseRoutes } from './modules/warehouse.ts'
 import { trialRoutes } from './trial.ts'
 
+const SLOW = 3000 // milliseconds a person should not have to wait
 const MESSAGES: [RegExp, string, string][] = [
   [/ERP_PERIOD_CLOSED: (.*)/, 'الفترة المالية $1 مقفلة', 'Fiscal period $1 is closed'],
   [/ERP_ACCOUNT_NOT_POSTABLE: (.*)/, 'الحساب $1 لا يقبل الترحيل', 'Account $1 cannot be posted to'],
@@ -78,19 +81,25 @@ export async function buildApp(opts: { logger?: boolean } = {}): Promise<Fastify
   app.setErrorHandler((e, req, reply) => {
     const [status, ar, en] = describe(e)
     if (status >= 500) req.log.error(e)
+    const place = { schema: req.user?.company.schema ?? 'public', route: `${req.method} ${req.routeOptions.url ?? '?'}`, user: req.user?.id }
+    if (status >= 500) observe({ ...place, kind: 'error', code: String((e as any)?.code ?? ''), en: String((e as any)?.message ?? e), place: placeOf(e) })
+    else if (req.user && [400, 403, 409, 422].includes(status)) observe({ ...place, kind: 'refused', code: String(status), ar, en })
     reply.status(status).send({ error: { ar, en } })
   })
   app.decorateRequest('user', null)
   app.addHook('onSend', async (_req, reply) => {
     reply.headers({ 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'same-origin' })
   })
+  app.addHook('onResponse', async (req, reply) => {
+    if (reply.elapsedTime > SLOW && req.user && reply.statusCode < 400) observe({ schema: req.user.company.schema, kind: 'slow', route: `${req.method} ${req.routeOptions.url ?? '?'}`, user: req.user.id, ms: reply.elapsedTime })
+  })
   await app.register(cookie)
   await app.register(rateLimit, { global: false })
-  await app.register(swagger, { openapi: { info: { title: 'SAMER ERP API', version: '0.8.5', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
+  await app.register(swagger, { openapi: { info: { title: 'SAMER ERP API', version: '0.8.6', license: { name: 'Apache-2.0' } } }, transform: jsonSchemaTransform })
   await app.register(scalar, { routePrefix: '/docs' })
   await app.register(async (api) => {
     for (const r of [authRoutes, adminRoutes, masterRoutes, tradeRoutes, deliveryRoutes, financeRoutes, inventoryRoutes, supplyRoutes, manufacturingRoutes, hrRoutes, assetRoutes, crmProjectRoutes, reportRoutes,
-      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, rateRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes, reservationRoutes, movementRoutes, shippingRoutes, outputRoutes]) r(api)
+      sourcingRoutes, qualityRoutes, warehouseRoutes, posRoutes, treasuryRoutes, rateRoutes, eosRoutes, einvoiceRoutes, commsRoutes, companyRoutes, personalRoutes, recurringRoutes, serviceRoutes, claimRoutes, importRoutes, insightRoutes, reportBuilderRoutes, reservationRoutes, movementRoutes, shippingRoutes, outputRoutes, rootCauseRoutes]) r(api)
     api.get('/api/health', { schema: { hide: true } }, async () => { await db`select 1`; return { ok: true } })
   })
   await app.register(trialRoutes)

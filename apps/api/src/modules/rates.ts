@@ -10,7 +10,7 @@ type Config = { source: string; side: 'buy' | 'mid' | 'sell'; every: number; max
 type Held = { code: string; old: string; rate: string; reason: 'jump' | 'old'; date: string }
 type State = { checked_at: Date | string | null; errors: Record<string, string>; held: Held[] }
 const DEFAULT: Config = { source: 'manual', side: 'mid', every: 6, max_change: 20, max_age: 7, link: null }
-const config = async (sql: Tx): Promise<Config> => ({ ...DEFAULT, ...(await setting(sql, 'fx_rates')) })
+export const config = async (sql: Tx): Promise<Config> => ({ ...DEFAULT, ...(await setting(sql, 'fx_rates')) })
 const state = async (sql: Tx) => (await sql`select checked_at, errors, held from fx_state`)[0] as unknown as State
 const note = (sql: Tx, s: Partial<State>) => sql`update fx_state set ${sql({ ...s, ...(s.errors && { errors: sql.json(s.errors) }), ...(s.held && { held: sql.json(s.held as any) }) } as Row)}`
 const named = (code: string) => SOURCES.find((s) => s.code === code)
