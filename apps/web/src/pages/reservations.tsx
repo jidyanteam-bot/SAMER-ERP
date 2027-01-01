@@ -37,7 +37,7 @@ export function Reservation() {
 
 /** The reservations of one order or project, and a new one already filled in for it. */
 export function Reserved({ by, init, add = true }: { by: Row; init: Row; add?: boolean }) {
-  const can = useCan(), go = useNavigate(), { data } = useApi(can('inventory:read') ? `/reservations${query({ ...by, limit: 50 })}` : null), may = add && MAY_RESERVE.some((p) => can(p)), rows: Row[] = data?.rows ?? []
+  const can = useCan(), go = useNavigate(), { data } = useApi(['inventory:read', ...MAY_RESERVE].some((p) => can(p)) ? `/reservations${query({ ...by, limit: 50 })}` : null), may = add && MAY_RESERVE.some((p) => can(p)), rows: Row[] = data?.rows ?? []
   if (!may && !rows.length) return null
   return <Card title={['المواد المحجوزة', 'Reserved material']} side={may && <button type="button" className="btn" onClick={() => go('/reservations?t=MB21', { state: { init } })}>{t(['حجز مواد', 'Reserve material'])}</button>}>{rows.length ? <Table rows={rows} onRow={(r) => go(`/reservations/${r.id}`)} cols={[{ key: 'number', label: ['الحجز', 'Reservation'] }, { key: 'need_date', label: ['مطلوب في', 'Needed on'] }, { key: 'recipient', label: ['المستلم', 'Recipient'] }, { key: 'items', label: ['الأصناف', 'Items'], type: 'int' }, { key: 'open', label: ['المتبقي', 'Open'], type: 'qty' }, { key: 'held', label: ['المحجوز', 'Held'], type: 'qty' }, { key: 'state', label: ['الحالة', 'Status'], type: 'status' }]} /> : <p className="p-4 text-mute">{t(['لا توجد مواد محجوزة.', 'No material is reserved.'])}</p>}</Card>
 }

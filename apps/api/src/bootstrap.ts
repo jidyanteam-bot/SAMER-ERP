@@ -72,7 +72,7 @@ const MAP: Record<string, string> = {
 }
 const all = (...m: string[]) => m.flatMap((x) => [`${x}:read`, `${x}:write`, `${x}:approve`])
 const read = (...m: string[]) => m.map((x) => `${x}:read`)
-const ROLES: [string, string, string[]][] = [
+export const ROLES: [string, string, string[]][] = [
   ['مدير النظام', 'Administrator', ['*']],
   ['مدير مالي', 'Finance manager', [...all('finance', 'assets'), 'partners:write', 'purchase:approve', 'purchase:write', 'sales:approve', 'hr:approve', 'inventory:approve', ...read('partners', 'sales', 'purchase', 'inventory', 'manufacturing', 'hr', 'projects')]],
   ['محاسب', 'Accountant', ['finance:read', 'finance:write', 'assets:read', 'assets:write', 'partners:read', 'partners:write', 'sales:read', 'purchase:read', 'purchase:write', 'inventory:read']],

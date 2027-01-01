@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { page } from '../../../scripts/transactions.ts'
+import { ROLES } from '../../api/src/bootstrap.ts'
 import { ALL, TX, allowed, codeOf, current, hrefOf, parse } from '../src/tx.ts'
 
 const src = new URL('../src/', import.meta.url), read = (f: string) => readFileSync(new URL(f, src), 'utf8')
@@ -37,5 +38,14 @@ test('permissions: either one, or both', () => {
   assert.ok(allowed(TX.ME51N!, only('inventory:write')))
   assert.ok(!allowed(TX.MD01!, only('manufacturing:write')))
   assert.ok(allowed(TX.MD01!, only('manufacturing:write', 'purchase:write')))
+})
+test('no role is offered a code whose screen it may not read', () => {
+  for (const [, role, has] of ROLES) {
+    const can = (p: string) => has.includes('*') || has.includes(p)
+    for (const x of ALL) {
+      const views = ALL.filter((v) => v.path === x.path && ['show', 'go'].includes(v.mode))
+      if (views.length && allowed(x, can)) assert.ok(views.some((v) => allowed(v, can)), `${role}: ${x.code}`)
+    }
+  }
 })
 test('the printed directory is up to date', () => assert.equal(readFileSync(new URL('../../../docs/TRANSACTIONS.md', import.meta.url), 'utf8'), page()))

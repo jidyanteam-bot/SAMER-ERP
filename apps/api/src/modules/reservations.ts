@@ -239,7 +239,7 @@ export const reservationLines = (sql: Tx, id: number) => sql`select l.*, p.sku, 
   left join site_products sp on sp.product_id = l.product_id and sp.warehouse_id = r.warehouse_id where l.reservation_id = ${id} order by l.id`
 
 export function reservationRoutes(app: FastifyInstance) {
-  const tag = 'Reservations', read = 'inventory:read', write = 'inventory:write'
+  const tag = 'Reservations', read = ['inventory:read', ...WANTS].join('|'), write = 'inventory:write'
   route(app, { method: 'GET', url: '/reservations', perm: read, tag, summary: 'Reservations', query: zList }, ({ sql, query }) =>
     list(sql, view(sql), query, { search: ['number', 'target', 'recipient', 'warehouse', 'notes'], filters: ['status', 'state', 'purpose', 'warehouse_id', 'production_id', 'work_order_id', 'project_id', 'cost_center_id'], order: "x.status = 'open' desc, x.id desc" }))
   route(app, { method: 'GET', url: '/reservations/lines', perm: read, tag, summary: 'Open reserved material line by line, with the stock that is there for it', query: zList }, ({ sql, query }) =>
